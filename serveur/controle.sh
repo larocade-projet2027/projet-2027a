@@ -7,15 +7,17 @@ PROBLEMES=()
 # 1. Docker tourne ?
 systemctl is-active --quiet docker || { systemctl restart docker; sleep 5; systemctl is-active --quiet docker || PROBLEMES+=("Docker ne redemarre pas"); }
 
-# 2. Recupere les nouveautes du projet et relance les logiciels
-if [ -d "$DOSSIER/.git" ]; then
-  git -C "$DOSSIER" pull --ff-only -q || PROBLEMES+=("Mise a jour du projet impossible")
-  if [ -f "$DOSSIER/docker-compose.yml" ]; then
-    docker compose -f "$DOSSIER/docker-compose.yml" up -d --remove-orphans -q || PROBLEMES+=("Logiciels non relances")
-  fi
+# 2. Le robot GitHub tourne ? (c'est lui qui recoit les travaux de Claude)
+for S in $(systemctl list-units --all --plain --no-legend 'actions.runner.*' | awk '{print $1}'); do
+  systemctl is-active --quiet "$S" || { systemctl restart "$S"; sleep 5; systemctl is-active --quiet "$S" || PROBLEMES+=("Robot GitHub arrete"); }
+done
+
+# 3. Logiciels du projet allumes ?
+if [ -f "$DOSSIER/docker-compose.yml" ]; then
+  docker compose -f "$DOSSIER/docker-compose.yml" up -d --remove-orphans >/dev/null 2>&1 || PROBLEMES+=("Logiciels non relances")
 fi
 
-# 3. Disque presque plein ?
+# 4. Disque presque plein ?
 UTILISE=$(df / --output=pcent | tail -1 | tr -dc '0-9')
 if [ "${UTILISE:-0}" -gt 85 ]; then
   docker system prune -af >/dev/null 2>&1
@@ -26,4 +28,5 @@ fi
 
 if [ ${#PROBLEMES[@]} -gt 0 ]; then
   echo "$(date '+%F %T') A REGARDER : ${PROBLEMES[*]}"
+  exit 1
 fi
