@@ -7,10 +7,17 @@ PROBLEMES=()
 # 1. Docker tourne ?
 systemctl is-active --quiet docker || { systemctl restart docker; sleep 5; systemctl is-active --quiet docker || PROBLEMES+=("Docker ne redemarre pas"); }
 
-# 2. Le robot GitHub tourne ? (c'est lui qui recoit les travaux de Claude)
-for S in $(systemctl list-units --all --plain --no-legend 'actions.runner.*' | awk '{print $1}'); do
-  systemctl is-active --quiet "$S" || { systemctl restart "$S"; sleep 5; systemctl is-active --quiet "$S" || PROBLEMES+=("Robot GitHub arrete"); }
-done
+# 2. Recupere les nouveaux travaux de Claude sur GitHub et les installe
+if [ -d "$DOSSIER/.git" ]; then
+  AVANT=$(git -C "$DOSSIER" rev-parse HEAD)
+  if git -C "$DOSSIER" fetch -q origin main && git -C "$DOSSIER" reset -q --hard origin/main; then
+    if [ "$AVANT" != "$(git -C "$DOSSIER" rev-parse HEAD)" ]; then
+      bash "$DOSSIER/serveur/installation.sh" >> /var/log/projet2027-installation.log 2>&1 || PROBLEMES+=("Installation des nouveautes echouee")
+    fi
+  else
+    PROBLEMES+=("GitHub injoignable")
+  fi
+fi
 
 # 3. Logiciels du projet allumes ?
 if [ -f "$DOSSIER/docker-compose.yml" ]; then

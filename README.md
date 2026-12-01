@@ -25,3 +25,12 @@ Les ordres donnés depuis le téléphone ou un ordinateur (ex. « prix La Métai
 ## Organisation des dossiers
 - `serveur/` : installation et réglages du serveur
 - `docs/` : explications en français simple
+
+## Important
+Ce dépôt est public : il ne contient **jamais** de données, de mots de passe ni de chiffres. Seulement les programmes.
+
+## Démarrage du serveur (une seule fois)
+```
+curl -fsSL https://raw.githubusercontent.com/larocade-projet2027/projet-2027a/main/serveur/demarrage.sh | sudo bash
+```
+Ensuite le serveur récupère tout seul les nouveautés toutes les 5 minutes.
