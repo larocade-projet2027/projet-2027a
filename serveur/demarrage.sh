@@ -7,9 +7,15 @@ DOSSIER=/opt/projet-2027
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y && apt-get install -y git
 if [ -d "$DOSSIER/.git" ]; then git -C "$DOSSIER" pull --ff-only; else git clone "$DEPOT" "$DOSSIER"; fi
-bash "$DOSSIER/serveur/installation.sh"
+bash "$DOSSIER/serveur/installation.sh" || echo "!! L'installation a rencontre un probleme (voir ci-dessus)"
 echo ""
 echo "=============================================="
-echo "  C'EST FINI. Le serveur Projet 2027 est pret."
-echo "  Vous pouvez fermer Termius."
+if curl -fsS -m 10 -o /dev/null http://127.0.0.1/; then
+  echo "  OK : LA PAGE TELEPHONE MARCHE."
+  echo "  Ouvrez http://200.234.73.222 sur le telephone."
+else
+  echo "  PROBLEME : la page telephone ne repond pas."
+  echo "  Faites une capture d'ecran et envoyez-la a Claude."
+  docker ps -a 2>&1 | tail -5
+fi
 echo "=============================================="

@@ -20,23 +20,27 @@ ufw allow 443/tcp
 ufw --force enable
 systemctl enable --now fail2ban
 
-echo "== 4. Docker (pour faire tourner les logiciels) =="
-if ! command -v docker >/dev/null; then
-  curl -fsSL https://get.docker.com | sh
+echo "== 4. Controle automatique toutes les 5 minutes (installe en premier) =="
+install -m 755 "$DOSSIER/serveur/controle.sh" /usr/local/bin/projet2027-controle
+cat > /etc/cron.d/projet2027 <<'EOF2'
+*/5 * * * * root /usr/local/bin/projet2027-controle >> /var/log/projet2027-controle.log 2>&1
+EOF2
+
+echo "== 5. Docker (pour faire tourner les logiciels) =="
+if ! docker compose version >/dev/null 2>&1; then
+  curl -fsSL https://get.docker.com | sh || true
+fi
+if ! docker compose version >/dev/null 2>&1; then
+  echo "Docker officiel indisponible pour cette version d'Ubuntu : paquets Ubuntu a la place"
+  apt-get install -y docker.io docker-compose-v2 || apt-get install -y docker.io docker-compose-plugin
 fi
 systemctl enable --now docker
 
-echo "== 5. Logiciels du projet =="
+echo "== 6. Logiciels du projet =="
 mkdir -p /var/lib/projet2027
 if [ -f "$DOSSIER/docker-compose.yml" ]; then
   docker compose -f "$DOSSIER/docker-compose.yml" up -d --remove-orphans
 fi
-
-echo "== 6. Controle automatique toutes les 5 minutes =="
-install -m 755 "$DOSSIER/serveur/controle.sh" /usr/local/bin/projet2027-controle
-cat > /etc/cron.d/projet2027 <<'EOF'
-*/5 * * * * root /usr/local/bin/projet2027-controle >> /var/log/projet2027-controle.log 2>&1
-EOF
 
 /usr/local/bin/projet2027-controle || true
 echo "== Termine. Le serveur est pret. =="
