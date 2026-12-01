@@ -27,6 +27,7 @@ fi
 systemctl enable --now docker
 
 echo "== 5. Logiciels du projet =="
+mkdir -p /var/lib/projet2027
 if [ -f "$DOSSIER/docker-compose.yml" ]; then
   docker compose -f "$DOSSIER/docker-compose.yml" up -d --remove-orphans
 fi
@@ -37,4 +38,5 @@ cat > /etc/cron.d/projet2027 <<'EOF'
 */5 * * * * root /usr/local/bin/projet2027-controle >> /var/log/projet2027-controle.log 2>&1
 EOF
 
+/usr/local/bin/projet2027-controle || true
 echo "== Termine. Le serveur est pret. =="

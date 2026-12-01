@@ -33,6 +33,24 @@ if [ "${UTILISE:-0}" -gt 85 ]; then
   [ "$UTILISE" -gt 90 ] && PROBLEMES+=("Disque plein a ${UTILISE}%")
 fi
 
+# 5. La page telephone repond ?
+if [ -f "$DOSSIER/docker-compose.yml" ] && ! curl -fsS -m 10 -o /dev/null http://127.0.0.1/; then
+  docker compose -f "$DOSSIER/docker-compose.yml" up -d --force-recreate >/dev/null 2>&1
+  sleep 10
+  curl -fsS -m 10 -o /dev/null http://127.0.0.1/ || PROBLEMES+=("Page telephone en panne")
+fi
+
+# 6. Etat affiche sur la page telephone
+mkdir -p /var/lib/projet2027
+LISTE=""
+for P in "${PROBLEMES[@]}"; do LISTE="${LISTE:+$LISTE,}\"$P\""; done
+VERSION=$(git -C "$DOSSIER" log -1 --format='%cd' --date=format:'%d/%m/%Y %H:%M' 2>/dev/null || echo "?")
+ALLUME=$(uptime -p 2>/dev/null | sed -e 's/up //' -e 's/weeks\?/sem./' -e 's/days\?/j/' -e 's/hours\?/h/' -e 's/minutes\?/min/')
+printf '{"date":"%s","problemes":[%s],"disque":%s,"allume":"%s","version":"%s"}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$LISTE" "${UTILISE:-0}" "$ALLUME" "$VERSION" > /var/lib/projet2027/etat.json.tmp
+mv /var/lib/projet2027/etat.json.tmp /var/lib/projet2027/etat.json
+chmod 644 /var/lib/projet2027/etat.json
+
 if [ ${#PROBLEMES[@]} -gt 0 ]; then
   echo "$(date '+%F %T') A REGARDER : ${PROBLEMES[*]}"
   exit 1

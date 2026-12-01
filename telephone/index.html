@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projet 2027</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #f4f1ea; color: #222; }
+  header { background: #1f3a5f; color: #fff; padding: 22px 18px; text-align: center; }
+  header h1 { margin: 0; font-size: 26px; }
+  header p { margin: 6px 0 0; font-size: 15px; opacity: .85; }
+  main { padding: 16px; max-width: 520px; margin: 0 auto; }
+  .etat { border-radius: 18px; padding: 22px; text-align: center; font-size: 22px; font-weight: 700; color: #fff; background: #888; margin-bottom: 8px; }
+  .etat.ok { background: #2e7d32; }
+  .etat.ko { background: #c62828; }
+  .detail { text-align: center; font-size: 15px; color: #555; margin-bottom: 22px; line-height: 1.5; }
+  .bouton { display: block; width: 100%; border: 0; border-radius: 18px; padding: 24px 18px; margin-bottom: 14px; font-size: 21px; font-weight: 700; text-align: left; background: #fff; color: #1f3a5f; box-shadow: 0 2px 6px rgba(0,0,0,.08); }
+  .bouton small { display: block; font-size: 14px; font-weight: 400; color: #888; margin-top: 4px; }
+  .bouton.bientot { opacity: .5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Projet 2027</h1>
+  <p>La Rocade · La Métairie</p>
+</header>
+<main>
+  <div id="etat" class="etat">Vérification…</div>
+  <div id="detail" class="detail"></div>
+
+  <button class="bouton" onclick="charger()">🔄 Actualiser<small>Revérifier le serveur maintenant</small></button>
+  <button class="bouton bientot">🧾 Factures 115 et Département<small>Bientôt</small></button>
+  <button class="bouton bientot">🛏️ Prix des chambres<small>Bientôt</small></button>
+  <button class="bouton bientot">📊 Comptabilité<small>Bientôt</small></button>
+</main>
+<script>
+function depuis(iso) {
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (min < 1) return "à l'instant";
+  if (min < 60) return "il y a " + min + " min";
+  return "il y a " + Math.round(min / 60) + " h";
+}
+async function charger() {
+  const e = document.getElementById("etat"), d = document.getElementById("detail");
+  e.className = "etat"; e.textContent = "Vérification…";
+  try {
+    const r = await fetch("etat/etat.json?t=" + Date.now(), { cache: "no-store" });
+    const s = await r.json();
+    const vieux = (Date.now() - new Date(s.date).getTime()) > 15 * 60000;
+    if (s.problemes.length === 0 && !vieux) {
+      e.className = "etat ok"; e.textContent = "✅ Tout fonctionne";
+    } else {
+      e.className = "etat ko";
+      e.textContent = "⚠️ " + (vieux ? "Le contrôle ne tourne plus" : s.problemes.join(", "));
+    }
+    d.innerHTML = "Dernier contrôle : " + depuis(s.date) + "<br>Disque utilisé : " + s.disque + " %<br>Allumé depuis : " + s.allume + "<br>Version : " + s.version;
+  } catch (err) {
+    e.className = "etat ko"; e.textContent = "⚠️ État introuvable";
+    d.textContent = "Le contrôle automatique n'a pas encore tourné.";
+  }
+}
+charger();
+setInterval(charger, 60000);
+</script>
+</body>
+</html>
