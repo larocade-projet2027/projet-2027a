@@ -116,6 +116,25 @@ def prevision(cat):
                     "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ancien_total": float(d.get("price_gross") or 0)})
     return debut, fin, out
 
+ECHEANCES = os.path.join(DATA, "echeances.json")
+
+def avancer(d, rep):
+    if rep in ("mensuel", "fin_mois"):
+        m = d.month % 12 + 1; a = d.year + (d.month == 12)
+        der = calendar.monthrange(a, m)[1]
+        return date(a, m, der if rep == "fin_mois" else min(d.day, der))
+    if rep == "trimestriel":
+        x = d
+        for _ in range(3): x = avancer(x, "mensuel")
+        return x
+    if rep == "annuel":
+        try: return d.replace(year=d.year + 1)
+        except ValueError: return d.replace(year=d.year + 1, day=28)
+    return None
+
+def echeances():
+    return sorted(lire(ECHEANCES, []), key=lambda e: e.get("date", ""))
+
 class App(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
@@ -155,6 +174,18 @@ class App(BaseHTTPRequestHandler):
                 with open(os.path.join(DATA, "etat.json"), "rb") as h: return self.envoyer(200, h.read(), "application/json")
             except Exception: return self.envoyer(404, "{}", "application/json")
         if ch == "/reglages": return self.page_reglages(m)
+        if ch == "/secretaire": return self.page_secretaire(m)
+        if ch == "/api/echeances":
+            if m == "POST":
+                n = int(self.headers.get("Content-Length") or 0)
+                nouv = json.loads(self.rfile.read(min(n, 500000)).decode())
+                liste = lire(ECHEANCES, [])
+                cles = {(e["date"], e["titre"]) for e in liste}
+                for e in nouv:
+                    if (e["date"], e["titre"]) not in cles:
+                        e.setdefault("id", secrets.token_hex(4)); liste.append(e)
+                ecrire(ECHEANCES, liste)
+            return self.envoyer(200, json.dumps(echeances(), ensure_ascii=False, indent=1), "application/json; charset=utf-8")
         if ch == "/factures": return self.page_factures()
         if ch == "/factures/brut": return self.page_brut()
         if ch == "/api/factures": return self.api_factures()
@@ -221,6 +252,38 @@ class App(BaseHTTPRequestHandler):
 {champ("vf_domaine", "Adresse VosFactures")}
 <button class="gros vert">Enregistrer et tester</button></form></div>'''
         self.envoyer(200, page("Réglages", corps))
+
+    def page_secretaire(self, m):
+        liste = lire(ECHEANCES, []); msg = ""
+        if m == "POST":
+            f = self.formulaire()
+            if f.get("fait"):
+                for e in liste:
+                    if e.get("id") == f["fait"]:
+                        suiv = avancer(date.fromisoformat(e["date"]), e.get("repetition", ""))
+                        e.setdefault("historique", []).append(date.today().isoformat())
+                        if suiv: e["date"] = suiv.isoformat()
+                        else: e["termine"] = True
+                msg = "<p class=ok>✅ Noté comme fait.</p>"
+            elif f.get("titre") and f.get("date"):
+                liste.append({"id": secrets.token_hex(4), "date": f["date"], "titre": f["titre"], "detail": f.get("detail", ""), "repetition": f.get("repetition", "")})
+                msg = "<p class=ok>✅ Ajouté.</p>"
+            ecrire(ECHEANCES, liste)
+        auj = date.today(); cartes = []
+        for e in sorted([e for e in liste if not e.get("termine")], key=lambda e: e["date"]):
+            d = date.fromisoformat(e["date"]); j = (d - auj).days
+            if j > 120: continue
+            coul = "#c62828" if j < 0 else "#e65100" if j <= 3 else "#f9a825" if j <= 10 else "#2e7d32"
+            quand = f"en retard de {-j} j" if j < 0 else "aujourd'hui" if j == 0 else "demain" if j == 1 else f"dans {j} jours"
+            rep = {"mensuel": "chaque mois", "fin_mois": "chaque fin de mois", "trimestriel": "chaque trimestre", "annuel": "chaque année"}.get(e.get("repetition", ""), "")
+            cartes.append(f'<div class=carte style="border-left:10px solid {coul}"><b style="font-size:19px">{html.escape(e["titre"])}</b><br>'
+                          f'<span style="color:{coul};font-weight:700">{d:%d/%m/%Y} · {quand}</span> <small>{rep}</small>'
+                          f'<p>{html.escape(e.get("detail", ""))}</p><form method=post><input type=hidden name=fait value="{e["id"]}"><button class="gros vert" style="padding:12px;font-size:17px;margin:0">✅ Fait</button></form></div>')
+        ajout = ('<div class=carte><h2>➕ Ajouter une échéance</h2><form method=post><label>Quoi</label><input name=titre><label>Date</label><input name=date type=date><label>Détail</label><input name=detail>'
+                 '<label>Répéter</label><select name=repetition style="width:100%;font-size:20px;padding:12px"><option value="">Une seule fois</option><option value=mensuel>Chaque mois</option>'
+                 '<option value=fin_mois>Chaque fin de mois</option><option value=trimestriel>Chaque trimestre</option><option value=annuel>Chaque année</option></select>'
+                 '<button class="gros vert">Ajouter</button></form></div>')
+        self.envoyer(200, page("📅 Secrétaire", msg + "".join(cartes or ["<div class=carte>Rien dans les 4 prochains mois.</div>"]) + ajout))
 
     def tests(self, r):
         out = []
