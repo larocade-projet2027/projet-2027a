@@ -40,6 +40,14 @@ if [ -f "$DOSSIER/docker-compose.yml" ] && ! curl -fsS -m 10 -o /dev/null http:/
   curl -fsS -m 10 -o /dev/null http://127.0.0.1/sante || PROBLEMES+=("Page telephone en panne")
 fi
 
+# 5b. Restaurant : la carte est la et se recopie bien depuis Pamiers ?
+if [ -f "$DOSSIER/app/restaurant.py" ]; then
+  [ -s /var/lib/projet2027/restaurant/menu.json ] || PROBLEMES+=("Carte du restaurant absente")
+  if grep -q '"erreur": "' /var/lib/projet2027/restaurant/etat.json 2>/dev/null; then
+    PROBLEMES+=("Carte restaurant : Pamiers injoignable (ordinateur eteint ?)")
+  fi
+fi
+
 # 6. Etat affiche sur la page telephone
 mkdir -p /var/lib/projet2027
 LISTE=""

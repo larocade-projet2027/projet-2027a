@@ -12,3 +12,9 @@
 		redir https://200-234-73-222.sslip.io{uri}
 	}
 }
+
+# Menu du restaurant (QR codes des tables)
+menu.200-234-73-222.sslip.io {
+	encode gzip
+	reverse_proxy app:8000
+}

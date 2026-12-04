@@ -163,6 +163,7 @@ class App(BaseHTTPRequestHandler):
 
     def route(self, m):
         ch = urllib.parse.urlparse(self.path).path
+        if (self.headers.get("Host") or "").startswith("menu."): return self.route_menu(m, ch)
         if ch == "/sante": return self.envoyer(200, "ok", "text/plain")
         r = lire(REGLAGES, {})
         if ch == "/entrer": return self.entrer(m, r)
@@ -175,6 +176,7 @@ class App(BaseHTTPRequestHandler):
             except Exception: return self.envoyer(404, "{}", "application/json")
         if ch == "/reglages": return self.page_reglages(m)
         if ch == "/secretaire": return self.page_secretaire(m)
+        if ch == "/restaurant": return self.page_restaurant(m)
         if ch == "/api/echeances":
             if m == "POST":
                 n = int(self.headers.get("Content-Length") or 0)
@@ -252,6 +254,57 @@ class App(BaseHTTPRequestHandler):
 {champ("vf_domaine", "Adresse VosFactures")}
 <button class="gros vert">Enregistrer et tester</button></form></div>'''
         self.envoyer(200, page("Réglages", corps))
+
+    def route_menu(self, m, ch):
+        # Site public du restaurant (QR codes des tables) : pas de code d'entree.
+        import restaurant as R
+        if ch == "/sante": return self.envoyer(200, "ok", "text/plain")
+        if ch in ("/", "/index.html") or ch.startswith("/fonts"):
+            f = "index.html" if ch in ("/", "/index.html") else ch.lstrip("/")
+            if ".." in f: return self.envoyer(404, "")
+            typ = {"css": "text/css", "woff2": "font/woff2"}.get(f.rsplit(".", 1)[-1], "text/html; charset=utf-8")
+            try:
+                with open(R.chemin(f), "rb") as h: return self.envoyer(200, h.read(), typ, (("Cache-Control", "public, max-age=3600"),) if "font" in typ else ())
+            except Exception: return self.envoyer(503, "La carte arrive, réessayez dans une minute.", "text/plain; charset=utf-8")
+        if ch == "/menu.json":
+            with open(R.chemin("menu.json"), "rb") as h: return self.envoyer(200, h.read(), "application/json; charset=utf-8")
+        if ch == "/api/epuises": return self.envoyer(200, json.dumps(R.lire(R.chemin("epuises.json"), [])), "application/json")
+        if ch == "/api/info":
+            return self.envoyer(200, json.dumps({"restaurant": "Restaurant - Hôtel La Rocade", "tables": 20, "url": "https://" + (self.headers.get("Host") or "")}), "application/json; charset=utf-8")
+        if ch == "/api/order" and m == "POST":
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                c = R.nouvelle_commande(json.loads(self.rfile.read(min(n, 100000)).decode()))
+                if c: return self.envoyer(200, json.dumps({"ok": True, "number": c["numero"]}), "application/json")
+            except Exception: pass
+            return self.envoyer(400, json.dumps({"ok": False}), "application/json")
+        self.envoyer(404, "")
+
+    def page_restaurant(self, m):
+        import restaurant as R
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if m == "POST":
+            f = self.formulaire()
+            if f.get("copier"): R.importer(True)
+            return self.aller("/restaurant")
+        if q.get("ticket"):
+            t = next((t for t in R.lire(R.chemin("tickets.json"), []) if str(t["numero"]) == q["ticket"][0]), None)
+            if not t: return self.envoyer(404, page("Ticket", "<div class=carte>Ticket introuvable.</div>"))
+            corps = R.STYLE_TICKET + '<button class=np onclick="print()" style="font-size:22px;padding:14px;width:100%">🖨 Imprimer les 3 tickets</button>' + "".join(R.ticket_html(t, s) for s in ("cuisine", "reception", "facture"))
+            return self.envoyer(200, f"<!DOCTYPE html><html lang=fr><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Ticket {t['numero']}</title></head><body>{corps}</body></html>")
+        e = R.etat(); tickets = R.lire(R.chemin("tickets.json"), [])[-40:][::-1]; att = [c for c in R.commandes() if not c.get("ticket")]
+        hote = (self.headers.get("Host") or "").split(":")[0]
+        menu = "https://menu." + hote
+        etat_c = f'<p class=ok>✅ Carte copiée depuis Pamiers le {e["derniere_copie"]}</p>' if e.get("derniere_copie") else ""
+        if e.get("erreur"): etat_c += f'<p class=ko>⚠️ {html.escape(e["erreur"])}</p>'
+        lst = "".join(f'<tr><td><a href="/restaurant?ticket={t["numero"]}">Bon {t["numero"]}</a></td><td>{R.nom_table(t["table"])}</td><td>{t["heure"][11:]}</td>'
+                      f'<td>{R.eur(sum(l["qte"] * l["prix"] for l in t["lignes"]))}</td></tr>' for t in tickets)
+        corps = (f'<div class=carte><h2>🍽️ Menu des clients</h2>{etat_c}<a class="gros gris" href="{menu}/?table=1" target=_blank>Voir le menu (table 1)</a>'
+                 f'<a class="gros gris" href="{menu}/?tablette=1" target=_blank>Mode tablette (choix de la table)</a>'
+                 f'<form method=post><input type=hidden name=copier value=1><button class="gros">🔄 Recopier la carte de Pamiers maintenant</button></form></div>'
+                 f'<div class=carte><h2>Commandes</h2><p>{len(att)} commande(s) en attente de regroupement (90 s par table).</p>'
+                 f'<table><tr><th>Bon</th><th>Table</th><th>Heure</th><th>Total</th></tr>{lst or "<tr><td colspan=4>Aucune commande pour l’instant.</td></tr>"}</table></div>')
+        self.envoyer(200, page("🍽️ Restaurant La Rocade", corps))
 
     def page_secretaire(self, m):
         liste = lire(ECHEANCES, []); msg = ""
@@ -343,4 +396,8 @@ class App(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     os.makedirs(DATA, exist_ok=True)
+    import sys, threading; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import restaurant
+    threading.Thread(target=restaurant.boucle_copie, daemon=True).start()
+    threading.Thread(target=restaurant.boucle_regroupe, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8000), App).serve_forever()
