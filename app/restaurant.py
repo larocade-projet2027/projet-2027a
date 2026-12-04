@@ -32,7 +32,7 @@ def importer(tout=True):
     e = etat()
     try:
         for f in (FICHIERS if tout or not os.path.exists(chemin("index.html")) else ["menu.json"]):
-            with urllib.request.urlopen(f"{SOURCE}/{f}", timeout=30) as h: b = h.read()
+            with urllib.request.urlopen(f"{SOURCE}/{'' if f == 'index.html' else f}", timeout=30) as h: b = h.read()
             if f == "menu.json": json.loads(b)  # verifie que la carte est valide avant de la remplacer
             os.makedirs(os.path.dirname(chemin(f)), exist_ok=True)
             with open(chemin(f) + ".tmp", "wb") as h: h.write(b)
