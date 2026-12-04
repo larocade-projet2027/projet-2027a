@@ -1,7 +1,7 @@
 # Projet 2027 - application du serveur (Python standard, sans dependances).
 # Code d'entree a 6 chiffres, reglages (cles gardees sur le serveur, jamais sur GitHub),
 # factures 115 et Conseil Departemental via VosFactures.
-import hashlib, hmac, html, json, os, secrets, smtplib, ssl, time, urllib.parse, urllib.request
+import hashlib, hmac, html, json, os, secrets, smtplib, ssl, time, urllib.error, urllib.parse, urllib.request
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -21,8 +21,9 @@ DEFAUTS = {
     "mots_cd": "département, departement",
     "client_115": "224377004, 288803423",
     "client_cd": "108938952",
+    "sms_login": "",
 }
-SECRETS_CHAMPS = ("vf_cle", "gmail_code")
+SECRETS_CHAMPS = ("vf_cle", "gmail_code", "sms_mdp")
 
 def lire(f, d):
     try:
@@ -135,6 +136,32 @@ def avancer(d, rep):
 def echeances():
     return sorted(lire(ECHEANCES, []), key=lambda e: e.get("date", ""))
 
+def numero_fr(n):
+    n = "".join(c for c in str(n) if c.isdigit() or c == "+")
+    if n.startswith("+330"): n = "+33" + n[4:]
+    if n.startswith("0") and len(n) == 10: n = "+33" + n[1:]
+    return n
+
+def envoyer_sms(r, numero, texte):
+    """SMS envoye par l'application SMS Gateway du telephone d'Ivo (mode Cloud)."""
+    import base64
+    if not (r.get("sms_login") and r.get("sms_mdp")): raise RuntimeError("application SMS Gateway pas encore reliée (Réglages, case 3)")
+    num = numero_fr(numero)
+    if len(num) < 11 or not texte: raise RuntimeError("numéro ou message vide")
+    auth = base64.b64encode(f"{r['sms_login']}:{r['sms_mdp']}".encode()).decode()
+    corps = json.dumps({"textMessage": {"text": texte}, "phoneNumbers": [num]}).encode()
+    derniere = None
+    for chemin in ("/3rdparty/v1/messages", "/3rdparty/v1/message"):
+        req = urllib.request.Request("https://api.sms-gate.app" + chemin, data=corps, method="POST",
+                                     headers={"Content-Type": "application/json", "Authorization": "Basic " + auth})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as h: return json.load(h)
+        except urllib.error.HTTPError as e:
+            derniere = e
+            if e.code == 401: raise RuntimeError("identifiant ou mot de passe SMS Gateway refusé")
+            if e.code != 404: raise RuntimeError(f"SMS Gateway a répondu {e.code}")
+    raise RuntimeError(f"SMS Gateway introuvable ({derniere})")
+
 class App(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
@@ -183,6 +210,7 @@ class App(BaseHTTPRequestHandler):
         if ch == "/secretaire": return self.page_secretaire(m)
         if ch == "/restaurant": return self.page_restaurant(m)
         if ch == "/taches": return self.page_taches(m)
+        if ch == "/sms": return self.page_sms(m)
         if ch == "/api/echeances":
             if m == "POST":
                 n = int(self.headers.get("Content-Length") or 0)
@@ -253,6 +281,8 @@ class App(BaseHTTPRequestHandler):
 <a class="gros gris" href="https://{html.escape(tout["vf_domaine"])}/account/integration" target=_blank>Ouvrir VosFactures à la bonne page</a>
 {champ("gmail_code", "2. Code Gmail spécial (16 lettres)", "Créé sur myaccount.google.com/apppasswords avec le compte " + html.escape(tout["gmail_adresse"]))}
 <a class="gros gris" href="https://myaccount.google.com/apppasswords" target=_blank>Ouvrir la page Google du code spécial</a>
+{champ("sms_login", "3. SMS Gateway : identifiant (Username)", "Dans l'application SMS Gateway du téléphone : rubrique « Cloud server », ligne Username")}
+{champ("sms_mdp", "3. SMS Gateway : mot de passe (Password)", "Même rubrique, ligne Password")}
 {champ("gmail_adresse", "Adresse Gmail d'envoi")}
 {champ("dest_115", "Destinataires factures 115")}
 {champ("dest_cd", "Destinataire Conseil Départemental")}
@@ -334,6 +364,22 @@ class App(BaseHTTPRequestHandler):
                           f'<button name=action value=lancer class="gros" style="margin:0;padding:12px;font-size:16px">▶ Lancer</button>'
                           f'<button name=action value={autre} class="gros gris" style="margin:0;padding:12px;font-size:16px">Passer en {"réel" if autre == "reel" else "essai"}</button></form></div>')
         self.envoyer(200, page("⚙️ Tâches automatiques", msg + "".join(cartes)))
+
+    def page_sms(self, m):
+        r = reglages(); msg = ""
+        if m == "POST":
+            f = self.formulaire()
+            num = f.get("numero", "").strip(); txt = f.get("texte", "").strip()
+            if f.get("essai"): num = "+33660898417"; txt = "Bonjour Ivo, ceci est un SMS d'essai envoyé par le serveur Projet 2027."
+            try:
+                envoyer_sms(r, num, txt); msg = f"<p class=ok>✅ SMS envoyé au {html.escape(num)}.</p>"
+            except Exception as e: msg = f"<p class=ko>❌ SMS pas envoyé : {html.escape(str(e))[:200]}</p>"
+        etat = "<p class=ok>✅ Application reliée</p>" if r.get("sms_login") and r.get("sms_mdp") else "<p class=ko>Application pas encore reliée : voir les Réglages (case 3).</p>"
+        corps = (f'<div class=carte>{msg}{etat}<form method=post><input type=hidden name=essai value=1><button class="gros vert">📱 Envoyer un SMS d\'essai à Ivo</button></form></div>'
+                 '<div class=carte><h2>Envoyer un SMS</h2><form method=post><label>Numéro</label><input name=numero placeholder="06 12 34 56 78">'
+                 '<label>Message</label><textarea name=texte rows=8 style="width:100%;font-size:18px;padding:12px;border:2px solid #ccc;border-radius:12px"></textarea>'
+                 '<button class="gros">Envoyer</button></form></div>')
+        self.envoyer(200, page("📱 SMS", corps))
 
     def page_secretaire(self, m):
         liste = lire(ECHEANCES, []); msg = ""
