@@ -48,6 +48,11 @@ if [ -f "$DOSSIER/app/restaurant.py" ]; then
   fi
 fi
 
+# 5c. Taches automatiques en echec ?
+if grep -q '"ok": false' /var/lib/projet2027/taches.json 2>/dev/null; then
+  PROBLEMES+=("Une tache automatique a echoue (voir Taches)")
+fi
+
 # 6. Etat affiche sur la page telephone
 mkdir -p /var/lib/projet2027
 LISTE=""

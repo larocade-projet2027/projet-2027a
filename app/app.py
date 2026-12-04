@@ -177,6 +177,7 @@ class App(BaseHTTPRequestHandler):
         if ch == "/reglages": return self.page_reglages(m)
         if ch == "/secretaire": return self.page_secretaire(m)
         if ch == "/restaurant": return self.page_restaurant(m)
+        if ch == "/taches": return self.page_taches(m)
         if ch == "/api/echeances":
             if m == "POST":
                 n = int(self.headers.get("Content-Length") or 0)
@@ -306,6 +307,29 @@ class App(BaseHTTPRequestHandler):
                  f'<table><tr><th>Bon</th><th>Table</th><th>Heure</th><th>Total</th></tr>{lst or "<tr><td colspan=4>Aucune commande pour l’instant.</td></tr>"}</table></div>')
         self.envoyer(200, page("🍽️ Restaurant La Rocade", corps))
 
+    def page_taches(self, m):
+        import taches as T
+        msg = ""
+        if m == "POST":
+            f = self.formulaire(); cle = f.get("cle")
+            if cle in T.FONCTIONS:
+                if f.get("action") == "lancer":
+                    t = T.lancer(cle, reglages()); msg = f"<p class={'ok' if t.get('ok') else 'ko'}>{html.escape(t.get('resultat', ''))}</p>"
+                elif f.get("action") in ("reel", "essai"):
+                    e = T.etat(); e.setdefault(cle, {})["mode"] = f["action"]; T.ecrire(T.FICH, e); msg = "<p class=ok>✅ Mode changé.</p>"
+        e = T.etat(); cartes = []
+        for cle, titre, quand, heures, defaut in T.TACHES:
+            t = e.get(cle, {}); mode = t.get("mode", defaut)
+            coul = "#2e7d32" if t.get("ok", True) else "#c62828"
+            autre = "essai" if mode == "reel" else "reel"
+            cartes.append(f'<div class=carte style="border-left:10px solid {coul}"><b style="font-size:19px">{html.escape(titre)}</b><br>'
+                          f'<small>Heures : {", ".join(heures)} · mode <b>{"RÉEL" if mode == "reel" else "ESSAI"}</b></small>'
+                          f'<p>Dernier passage : {html.escape(t.get("dernier", "pas encore"))}<br>{html.escape(t.get("resultat", ""))}</p>'
+                          f'<form method=post style="display:flex;gap:8px"><input type=hidden name=cle value={cle}>'
+                          f'<button name=action value=lancer class="gros" style="margin:0;padding:12px;font-size:16px">▶ Lancer</button>'
+                          f'<button name=action value={autre} class="gros gris" style="margin:0;padding:12px;font-size:16px">Passer en {"réel" if autre == "reel" else "essai"}</button></form></div>')
+        self.envoyer(200, page("⚙️ Tâches automatiques", msg + "".join(cartes)))
+
     def page_secretaire(self, m):
         liste = lire(ECHEANCES, []); msg = ""
         if m == "POST":
@@ -400,4 +424,6 @@ if __name__ == "__main__":
     import restaurant
     threading.Thread(target=restaurant.boucle_copie, daemon=True).start()
     threading.Thread(target=restaurant.boucle_regroupe, daemon=True).start()
+    import taches
+    threading.Thread(target=taches.boucle, args=(reglages,), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8000), App).serve_forever()
