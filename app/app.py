@@ -19,6 +19,8 @@ DEFAUTS = {
     "cc_cd": "daefp.dsd@ariege.fr",
     "mots_115": "herisson, hérisson, bellor",
     "mots_cd": "département, departement",
+    "client_115": "224377004, 288803423",
+    "client_cd": "108938952",
 }
 SECRETS_CHAMPS = ("vf_cle", "gmail_code")
 
@@ -68,10 +70,51 @@ def factures_recentes(jours=75):
     return tout
 
 def categorie(f, r):
+    cid = str(f.get("client_id") or "")
+    if cid and cid in [x.strip() for x in r["client_115"].split(",")]: return "115"
+    if cid and cid in [x.strip() for x in r["client_cd"].split(",")]: return "CD"
+    return None
     nom = (f.get("buyer_name") or "").lower()
     if any(m.strip() and m.strip() in nom for m in r["mots_115"].split(",")): return "115"
     if any(m.strip() and m.strip() in nom for m in r["mots_cd"].split(",")): return "CD"
     return None
+
+import calendar
+
+def periode_suivante(cat, auj=None):
+    auj = auj or date.today()
+    fin_mois = calendar.monthrange(auj.year, auj.month)[1]
+    if cat == "CD":
+        return date(auj.year, auj.month, 1), date(auj.year, auj.month, fin_mois)
+    if auj.day <= 15:
+        return date(auj.year, auj.month, 1), date(auj.year, auj.month, 15)
+    return date(auj.year, auj.month, 16), date(auj.year, auj.month, fin_mois)
+
+def chambre(f):
+    for p in f.get("positions") or []:
+        if (p.get("name") or "").lower().startswith("chambre"): return p
+    return None
+
+def prevision(cat):
+    """Derniere facture de chaque chambre pour ce client, recopiee sur la periode suivante."""
+    r = reglages(); debut, fin = periode_suivante(cat); nuits = (fin - debut).days + 1
+    liste = [f for f in factures_recentes(45) if categorie(f, r) == cat and f.get("kind") == "vat"]
+    if not liste: return debut, fin, []
+    derniere_date = max(f["issue_date"] for f in liste)
+    lot = [f for f in liste if f["issue_date"] == derniere_date]
+    out = []
+    for f in sorted(lot, key=lambda x: x.get("number") or ""):
+        d = vf(f"invoices/{f['id']}.json"); ch = chambre(d)
+        if not ch: out.append({"modele": d.get("number"), "erreur": "pas de ligne Chambre"}); continue
+        q0 = float(ch.get("quantity") or 0) or 1
+        lignes = []
+        for p in d.get("positions") or []:
+            q = round(float(p.get("quantity") or 0) / q0 * nuits, 2)
+            lignes.append({"nom": p.get("name"), "detail": p.get("description"), "quantite": q, "prix_ttc": float(p.get("price_gross") or 0),
+                           "tva": p.get("tax"), "total": round(q * float(p.get("price_gross") or 0), 2)})
+        out.append({"modele": d.get("number"), "chambre": ch.get("name"), "personne": ch.get("description"), "nuits": nuits,
+                    "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ancien_total": float(d.get("price_gross") or 0)})
+    return debut, fin, out
 
 class App(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -115,6 +158,10 @@ class App(BaseHTTPRequestHandler):
         if ch == "/factures": return self.page_factures()
         if ch == "/factures/brut": return self.page_brut()
         if ch == "/api/factures": return self.api_factures()
+        if ch == "/api/prevision":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); cat = q.get("cat", ["115"])[0]
+            try: d, fn, l = prevision(cat); return self.envoyer(200, json.dumps({"debut": str(d), "fin": str(fn), "factures": l}, ensure_ascii=False, indent=1), "application/json; charset=utf-8")
+            except Exception as e: return self.envoyer(200, json.dumps({"erreur": str(e)}), "application/json")
         self.envoyer(404, page("Page introuvable", "<div class=carte>Cette page n'existe pas.</div>"))
 
     def entrer(self, m, r):
@@ -194,6 +241,14 @@ class App(BaseHTTPRequestHandler):
         except Exception as e:
             return self.envoyer(200, page("Factures 115 et Département", f'<div class=carte><p class=ko>{html.escape(str(e))}</p><a class=gros href=/reglages>Aller aux réglages</a></div>'))
         blocs = []
+        for cat, titre in (("115", "115"), ("CD", "Conseil Départemental")):
+            try:
+                d, fn, l = prevision(cat)
+                tot = sum(x.get("total", 0) for x in l)
+                tr = "".join(f'<tr><td>{html.escape(str(x.get("chambre") or x.get("erreur")))}</td><td>{x.get("nuits", "")}</td><td>{x.get("total", 0):.2f} €</td><td><small>{html.escape(str(x.get("modele")))}</small></td></tr>' for x in l)
+                blocs.append(f'<div class=carte><h2>Prochaine facturation {titre}</h2><p>Du {d:%d/%m} au {fn:%d/%m} : <b>{len(l)} factures, {tot:.2f} €</b> (prévision, rien n\'est encore créé)</p><table><tr><th>Chambre</th><th>Nuits</th><th>Total</th><th>Modèle</th></tr>{tr}</table></div>')
+            except Exception as e:
+                blocs.append(f'<div class=carte><p class=ko>Prévision {titre} : {html.escape(str(e))[:200]}</p></div>')
         for cat, titre in (("115", "115 (Hérisson Bellor)"), ("CD", "Conseil Départemental")):
             lignes = [f for f in liste if categorie(f, r) == cat]
             tot = sum(float(f.get("price_gross") or 0) for f in lignes)
@@ -219,8 +274,7 @@ class App(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         try:
             f = vf(f"invoices/{int(q['id'][0])}.json")
-            garde = {k: f.get(k) for k in ("id", "number", "kind", "issue_date", "sell_date", "payment_to", "buyer_name", "client_id", "department_id",
-                                          "description", "internal_note", "status", "price_net", "price_gross", "positions")}
+            garde = {k: v for k, v in f.items() if "token" not in k and k not in ("view_url",)}
             self.envoyer(200, json.dumps(garde, ensure_ascii=False, indent=1), "application/json; charset=utf-8")
         except Exception as e: self.envoyer(200, json.dumps({"erreur": str(e)}), "application/json")
 
