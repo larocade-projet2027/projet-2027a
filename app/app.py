@@ -164,7 +164,12 @@ class App(BaseHTTPRequestHandler):
     def route(self, m):
         ch = urllib.parse.urlparse(self.path).path
         if (self.headers.get("Host") or "").startswith("menu."): return self.route_menu(m, ch)
-        if ch == "/sante": return self.envoyer(200, "ok", "text/plain")
+        if ch == "/sante":
+            # Etat public resume (aucune donnee client) : pour le controle de Claude tous les 15 jours.
+            e = lire(os.path.join(DATA, "etat.json"), {}); t = lire(os.path.join(DATA, "taches.json"), {})
+            return self.envoyer(200, json.dumps({"ok": True, "controle": e.get("date"), "problemes": e.get("problemes", []), "version": e.get("version"),
+                                                 "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode")} for k, v in t.items()}},
+                                                ensure_ascii=False), "application/json; charset=utf-8")
         r = lire(REGLAGES, {})
         if ch == "/entrer": return self.entrer(m, r)
         if not self.session(): return self.aller("/entrer")
