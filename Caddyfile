@@ -1,0 +1,14 @@
+# Projet 2027 - porte d'entree du serveur (https automatique)
+200-234-73-222.sslip.io {
+	encode gzip
+	reverse_proxy app:8000
+}
+
+:80 {
+	handle /sante {
+		reverse_proxy app:8000
+	}
+	handle {
+		redir https://200-234-73-222.sslip.io{uri}
+	}
+}

@@ -10,7 +10,7 @@ if [ -d "$DOSSIER/.git" ]; then git -C "$DOSSIER" pull --ff-only; else git clone
 bash "$DOSSIER/serveur/installation.sh" || echo "!! L'installation a rencontre un probleme (voir ci-dessus)"
 echo ""
 echo "=============================================="
-if curl -fsS -m 10 -o /dev/null http://127.0.0.1/; then
+if curl -fsS -m 10 -o /dev/null http://127.0.0.1/sante; then
   echo "  OK : LA PAGE TELEPHONE MARCHE."
   echo "  Ouvrez http://200.234.73.222 sur le telephone."
 else

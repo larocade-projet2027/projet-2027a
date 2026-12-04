@@ -34,10 +34,10 @@ if [ "${UTILISE:-0}" -gt 85 ]; then
 fi
 
 # 5. La page telephone repond ?
-if [ -f "$DOSSIER/docker-compose.yml" ] && ! curl -fsS -m 10 -o /dev/null http://127.0.0.1/; then
+if [ -f "$DOSSIER/docker-compose.yml" ] && ! curl -fsS -m 10 -o /dev/null http://127.0.0.1/sante; then
   docker compose -f "$DOSSIER/docker-compose.yml" up -d --force-recreate >/dev/null 2>&1
   sleep 10
-  curl -fsS -m 10 -o /dev/null http://127.0.0.1/ || PROBLEMES+=("Page telephone en panne")
+  curl -fsS -m 10 -o /dev/null http://127.0.0.1/sante || PROBLEMES+=("Page telephone en panne")
 fi
 
 # 6. Etat affiche sur la page telephone

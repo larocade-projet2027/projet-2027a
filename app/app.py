@@ -1,0 +1,229 @@
+# Projet 2027 - application du serveur (Python standard, sans dependances).
+# Code d'entree a 6 chiffres, reglages (cles gardees sur le serveur, jamais sur GitHub),
+# factures 115 et Conseil Departemental via VosFactures.
+import hashlib, hmac, html, json, os, secrets, smtplib, ssl, time, urllib.parse, urllib.request
+from datetime import date, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+DATA = "/data"
+PAGES = "/srv/telephone"
+REGLAGES = os.path.join(DATA, "reglages.json")
+SESSIONS = os.path.join(DATA, "sessions.json")
+ESSAIS = {}  # adresse -> [nombre, depuis]
+
+DEFAUTS = {
+    "vf_domaine": "cordes.vosfactures.fr",
+    "gmail_adresse": "comptabilite.larocade@gmail.com",
+    "dest_115": "sabine.rives@herissonbellor.fr, elodie.sanchez@herissonbellor.fr",
+    "dest_cd": "dsd.daab.ase.insertion@ariege.fr",
+    "cc_cd": "daefp.dsd@ariege.fr",
+    "mots_115": "herisson, hérisson, bellor",
+    "mots_cd": "département, departement",
+}
+SECRETS_CHAMPS = ("vf_cle", "gmail_code")
+
+def lire(f, d):
+    try:
+        with open(f) as h: return json.load(h)
+    except Exception: return d
+
+def ecrire(f, v):
+    t = f + ".tmp"
+    with open(t, "w") as h: json.dump(v, h, ensure_ascii=False, indent=1)
+    os.chmod(t, 0o600); os.replace(t, f)
+
+def reglages():
+    r = dict(DEFAUTS); r.update(lire(REGLAGES, {})); return r
+
+def hacher(code, sel): return hashlib.pbkdf2_hmac("sha256", code.encode(), bytes.fromhex(sel), 200000).hex()
+
+STYLE = """<style>*{box-sizing:border-box}body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#f4f1ea;color:#222}
+header{background:#1f3a5f;color:#fff;padding:20px 18px;text-align:center}header h1{margin:0;font-size:25px}header a{color:#fff}
+main{padding:16px;max-width:720px;margin:0 auto}.carte{background:#fff;border-radius:16px;padding:18px;margin-bottom:14px;box-shadow:0 2px 6px rgba(0,0,0,.08)}
+label{display:block;font-weight:700;margin:14px 0 6px;font-size:17px}input{width:100%;font-size:20px;padding:14px;border:2px solid #ccc;border-radius:12px}
+.gros{display:block;width:100%;border:0;border-radius:16px;padding:20px;margin:16px 0 0;font-size:21px;font-weight:700;background:#1f3a5f;color:#fff;text-align:center;text-decoration:none}
+.vert{background:#2e7d32}.gris{background:#fff;color:#1f3a5f;border:2px solid #1f3a5f}.ok{color:#2e7d32;font-weight:700}.ko{color:#c62828;font-weight:700}
+small{color:#777}table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:8px 6px;border-bottom:1px solid #eee;text-align:left}</style>"""
+
+def page(titre, corps, retour=True):
+    lien = '<br><a href="/">← Accueil</a>' if retour else ""
+    return f'<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{titre}</title>{STYLE}</head><body><header><h1>{titre}</h1>{lien}</header><main>{corps}</main></body></html>'
+
+def vf(chemin, params=None):
+    r = reglages()
+    if not r.get("vf_cle"): raise RuntimeError("Clé VosFactures pas encore enregistrée")
+    p = dict(params or {}); p["api_token"] = r["vf_cle"]
+    url = f"https://{r['vf_domaine']}/{chemin}?{urllib.parse.urlencode(p)}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}), timeout=30) as h:
+        return json.load(h)
+
+def factures_recentes(jours=75):
+    d1 = (date.today() - timedelta(days=jours)).isoformat()
+    tout, n = [], 1
+    while n <= 20:
+        lot = vf("invoices.json", {"period": "more", "date_from": d1, "date_to": date.today().isoformat(), "page": n, "per_page": 100})
+        tout += lot
+        if len(lot) < 100: break
+        n += 1
+    return tout
+
+def categorie(f, r):
+    nom = (f.get("buyer_name") or "").lower()
+    if any(m.strip() and m.strip() in nom for m in r["mots_115"].split(",")): return "115"
+    if any(m.strip() and m.strip() in nom for m in r["mots_cd"].split(",")): return "CD"
+    return None
+
+class App(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def envoyer(self, code, contenu, type_="text/html; charset=utf-8", entetes=()):
+        b = contenu.encode() if isinstance(contenu, str) else contenu
+        self.send_response(code); self.send_header("Content-Type", type_); self.send_header("Cache-Control", "no-store")
+        for k, v in entetes: self.send_header(k, v)
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+    def aller(self, ou, entetes=()): self.envoyer(303, "", entetes=(("Location", ou),) + tuple(entetes))
+
+    def session(self):
+        for c in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = c.strip().partition("=")
+            if k == "p27" and v in lire(SESSIONS, {}): return v
+        return None
+
+    def formulaire(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(min(n, 100000)).decode()).items()}
+
+    def ip(self): return (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[0].strip()
+
+    def do_GET(self): self.route("GET")
+    def do_POST(self): self.route("POST")
+
+    def route(self, m):
+        ch = urllib.parse.urlparse(self.path).path
+        if ch == "/sante": return self.envoyer(200, "ok", "text/plain")
+        r = lire(REGLAGES, {})
+        if ch == "/entrer": return self.entrer(m, r)
+        if not self.session(): return self.aller("/entrer")
+        if ch == "/" or ch == "/index.html":
+            with open(os.path.join(PAGES, "index.html"), "rb") as h: return self.envoyer(200, h.read())
+        if ch == "/etat/etat.json":
+            try:
+                with open(os.path.join(DATA, "etat.json"), "rb") as h: return self.envoyer(200, h.read(), "application/json")
+            except Exception: return self.envoyer(404, "{}", "application/json")
+        if ch == "/reglages": return self.page_reglages(m)
+        if ch == "/factures": return self.page_factures()
+        if ch == "/factures/brut": return self.page_brut()
+        if ch == "/api/factures": return self.api_factures()
+        self.envoyer(404, page("Page introuvable", "<div class=carte>Cette page n'existe pas.</div>"))
+
+    def entrer(self, m, r):
+        premier = "code_hash" not in r
+        msg = ""
+        if m == "POST":
+            ip = self.ip(); n, depuis = ESSAIS.get(ip, [0, time.time()])
+            if n >= 8 and time.time() - depuis < 900:
+                msg = "<p class=ko>Trop d'essais. Réessayez dans 15 minutes.</p>"
+            else:
+                f = self.formulaire(); code = (f.get("code") or "").strip()
+                if premier:
+                    if len(code) == 6 and code.isdigit() and code == (f.get("code2") or "").strip():
+                        sel = secrets.token_hex(16); r.update(code_hash=hacher(code, sel), code_sel=sel); ecrire(REGLAGES, r)
+                        return self.ouvrir_session()
+                    msg = "<p class=ko>Il faut 6 chiffres, tapés deux fois pareil.</p>"
+                elif hmac.compare_digest(hacher(code, r["code_sel"]), r["code_hash"]):
+                    ESSAIS.pop(ip, None); return self.ouvrir_session()
+                else:
+                    ESSAIS[ip] = [n + 1, depuis if n else time.time()]
+                    msg = "<p class=ko>Code faux.</p>"
+        if premier:
+            corps = f'<div class=carte><p>Première visite : choisissez votre <b>code à 6 chiffres</b>. Il protégera vos factures. Notez-le bien.</p>{msg}<form method=post><label>Votre code</label><input name=code inputmode=numeric maxlength=6 autocomplete=off><label>Retapez le code</label><input name=code2 inputmode=numeric maxlength=6 autocomplete=off><button class="gros vert">Enregistrer mon code</button></form></div>'
+        else:
+            corps = f'<div class=carte>{msg}<form method=post><label>Code à 6 chiffres</label><input name=code type=password inputmode=numeric maxlength=6 autofocus><button class="gros vert">Entrer</button></form><p><small>L\'appareil s\'en souviendra ensuite.</small></p></div>'
+        self.envoyer(200, page("Projet 2027", corps, False))
+
+    def ouvrir_session(self):
+        s = lire(SESSIONS, {}); jeton = secrets.token_urlsafe(32)
+        s[jeton] = {"depuis": int(time.time()), "appareil": (self.headers.get("User-Agent") or "")[:120]}; ecrire(SESSIONS, s)
+        self.aller("/", (("Set-Cookie", f"p27={jeton}; Max-Age=31536000; Path=/; HttpOnly; Secure; SameSite=Lax"),))
+
+    def page_reglages(self, m):
+        r = lire(REGLAGES, {}); tout = reglages(); msg = ""
+        if m == "POST":
+            f = self.formulaire()
+            for k in list(DEFAUTS) + list(SECRETS_CHAMPS):
+                v = (f.get(k) or "").strip()
+                if k in SECRETS_CHAMPS:
+                    if v: r[k] = v.replace(" ", "") if k == "gmail_code" else v
+                elif v: r[k] = v
+            ecrire(REGLAGES, r); tout = reglages(); msg = "<p class=ok>✅ Enregistré.</p>" + self.tests(tout)
+        def champ(k, titre, aide=""):
+            if k in SECRETS_CHAMPS:
+                etat = "<span class=ok>✅ déjà enregistré</span>" if tout.get(k) else "<span class=ko>pas encore</span>"
+                return f'<label>{titre} — {etat}</label><input name={k} type=password autocomplete=off placeholder="coller ici"><small>{aide}</small>'
+            return f'<label>{titre}</label><input name={k} value="{html.escape(tout.get(k, ""))}"><small>{aide}</small>'
+        corps = f'''<div class=carte>{msg}<form method=post>
+{champ("vf_cle", "1. Clé VosFactures", "VosFactures → Paramètres → Paramètres du compte → Intégration → Code d'autorisation API")}
+<a class="gros gris" href="https://{html.escape(tout["vf_domaine"])}/account/integration" target=_blank>Ouvrir VosFactures à la bonne page</a>
+{champ("gmail_code", "2. Code Gmail spécial (16 lettres)", "Créé sur myaccount.google.com/apppasswords avec le compte " + html.escape(tout["gmail_adresse"]))}
+<a class="gros gris" href="https://myaccount.google.com/apppasswords" target=_blank>Ouvrir la page Google du code spécial</a>
+{champ("gmail_adresse", "Adresse Gmail d'envoi")}
+{champ("dest_115", "Destinataires factures 115")}
+{champ("dest_cd", "Destinataire Conseil Départemental")}
+{champ("cc_cd", "Copie Conseil Départemental")}
+{champ("vf_domaine", "Adresse VosFactures")}
+<button class="gros vert">Enregistrer et tester</button></form></div>'''
+        self.envoyer(200, page("Réglages", corps))
+
+    def tests(self, r):
+        out = []
+        try:
+            vf("invoices.json", {"per_page": 1}); out.append("<p class=ok>✅ VosFactures : connecté</p>")
+        except Exception as e: out.append(f"<p class=ko>❌ VosFactures : {html.escape(str(e))[:150]}</p>")
+        if r.get("gmail_code"):
+            try:
+                with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=20) as s:
+                    s.login(r["gmail_adresse"], r["gmail_code"])
+                out.append("<p class=ok>✅ Gmail : connecté</p>")
+            except Exception as e: out.append(f"<p class=ko>❌ Gmail : {html.escape(str(e))[:150]}</p>")
+        return "".join(out)
+
+    def page_factures(self):
+        r = reglages()
+        try: liste = factures_recentes()
+        except Exception as e:
+            return self.envoyer(200, page("Factures 115 et Département", f'<div class=carte><p class=ko>{html.escape(str(e))}</p><a class=gros href=/reglages>Aller aux réglages</a></div>'))
+        blocs = []
+        for cat, titre in (("115", "115 (Hérisson Bellor)"), ("CD", "Conseil Départemental")):
+            lignes = [f for f in liste if categorie(f, r) == cat]
+            tot = sum(float(f.get("price_gross") or 0) for f in lignes)
+            tr = "".join(f'<tr><td>{html.escape(str(f.get("number")))}</td><td>{html.escape(str(f.get("issue_date")))}</td><td>{html.escape(str(f.get("kind")))}</td><td>{html.escape(str(f.get("price_gross")))} €</td></tr>' for f in lignes)
+            blocs.append(f'<div class=carte><h2>{titre}</h2><p>{len(lignes)} factures ces 75 derniers jours — total {tot:,.2f} €</p><table><tr><th>N°</th><th>Date</th><th>Type</th><th>Total</th></tr>{tr}</table></div>'.replace(",", " "))
+        self.envoyer(200, page("Factures 115 et Département", "".join(blocs)))
+
+    def api_factures(self):
+        # Vue technique pour Claude : structure des factures 115 / CD (sans la cle).
+        r = reglages(); out = []
+        try:
+            for f in factures_recentes():
+                c = categorie(f, r)
+                if c: out.append({"cat": c, "id": f.get("id"), "number": f.get("number"), "kind": f.get("kind"), "issue_date": f.get("issue_date"),
+                                  "buyer_name": f.get("buyer_name"), "client_id": f.get("client_id"), "price_gross": f.get("price_gross"),
+                                  "description": f.get("description"), "internal_note": f.get("internal_note"), "status": f.get("status"),
+                                  "department_id": f.get("department_id")})
+            noms = sorted({f.get("buyer_name") for f in factures_recentes(40) if f.get("buyer_name")})
+            self.envoyer(200, json.dumps({"factures": out, "tous_les_clients_40j": noms}, ensure_ascii=False, indent=1), "application/json; charset=utf-8")
+        except Exception as e: self.envoyer(200, json.dumps({"erreur": str(e)}), "application/json")
+
+    def page_brut(self):
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        try:
+            f = vf(f"invoices/{int(q['id'][0])}.json")
+            garde = {k: f.get(k) for k in ("id", "number", "kind", "issue_date", "sell_date", "payment_to", "buyer_name", "client_id", "department_id",
+                                          "description", "internal_note", "status", "price_net", "price_gross", "positions")}
+            self.envoyer(200, json.dumps(garde, ensure_ascii=False, indent=1), "application/json; charset=utf-8")
+        except Exception as e: self.envoyer(200, json.dumps({"erreur": str(e)}), "application/json")
+
+if __name__ == "__main__":
+    os.makedirs(DATA, exist_ok=True)
+    ThreadingHTTPServer(("0.0.0.0", 8000), App).serve_forever()

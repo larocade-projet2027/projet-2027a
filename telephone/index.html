@@ -17,6 +17,7 @@
   .detail { text-align: center; font-size: 15px; color: #555; margin-bottom: 22px; line-height: 1.5; }
   .bouton { display: block; width: 100%; border: 0; border-radius: 18px; padding: 24px 18px; margin-bottom: 14px; font-size: 21px; font-weight: 700; text-align: left; background: #fff; color: #1f3a5f; box-shadow: 0 2px 6px rgba(0,0,0,.08); }
   .bouton small { display: block; font-size: 14px; font-weight: 400; color: #888; margin-top: 4px; }
+  a.bouton{text-decoration:none}
   .bouton.bientot { opacity: .5; }
 </style>
 </head>
@@ -30,9 +31,10 @@
   <div id="detail" class="detail"></div>
 
   <button class="bouton" onclick="charger()">🔄 Actualiser<small>Revérifier le serveur maintenant</small></button>
-  <button class="bouton bientot">🧾 Factures 115 et Département<small>Bientôt</small></button>
+  <a class="bouton" href="/factures">🧾 Factures 115 et Département<small>Voir les factures</small></a>
   <button class="bouton bientot">🛏️ Prix des chambres<small>Bientôt</small></button>
   <button class="bouton bientot">📊 Comptabilité<small>Bientôt</small></button>
+  <a class="bouton" href="/reglages">⚙️ Réglages<small>Clé VosFactures, code Gmail, destinataires</small></a>
 </main>
 <script>
 function depuis(iso) {

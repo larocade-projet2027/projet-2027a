@@ -13,6 +13,6 @@ echo "Controle auto installe : $( [ -f /etc/cron.d/projet2027 ] && echo OUI || e
 echo "Docker : $(systemctl is-active docker 2>/dev/null)"
 docker ps -a --format '{{.Names}} {{.Status}}' 2>&1 | head -5
 echo "Pare-feu : $(ufw status 2>/dev/null | head -1)"
-if curl -fsS -m 10 -o /dev/null http://127.0.0.1/; then echo ">>> PAGE TELEPHONE : OK"; else echo ">>> PAGE TELEPHONE : EN PANNE"; docker logs --tail 8 $(docker ps -aq | head -1) 2>&1; tail -5 /var/log/projet2027-reparation.log; fi
+if curl -fsS -m 10 -o /dev/null http://127.0.0.1/sante; then echo ">>> PAGE TELEPHONE : OK"; else echo ">>> PAGE TELEPHONE : EN PANNE"; docker logs --tail 8 $(docker ps -aq | head -1) 2>&1; tail -5 /var/log/projet2027-reparation.log; fi
 echo "=================================================="
 echo "Faites une capture d'ecran de ce resume et envoyez-la a Claude."

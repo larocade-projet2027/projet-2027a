@@ -1,10 +1,24 @@
 services:
-  telephone:
+  porte:
     image: caddy:2
     restart: always
-    command: caddy file-server --root /srv --listen :80
     ports:
       - "80:80"
+      - "443:443"
     volumes:
-      - ./telephone:/srv:ro
-      - /var/lib/projet2027:/srv/etat:ro
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_donnees:/data
+    depends_on:
+      - app
+  app:
+    image: python:3.12-slim
+    restart: always
+    command: python -u /app/app.py
+    environment:
+      - TZ=Europe/Paris
+    volumes:
+      - ./app:/app:ro
+      - ./telephone:/srv/telephone:ro
+      - /var/lib/projet2027:/data
+volumes:
+  caddy_donnees:
