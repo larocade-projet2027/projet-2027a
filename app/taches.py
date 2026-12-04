@@ -24,6 +24,8 @@ def dernier_jour(d): return (d.replace(day=28) + timedelta(days=4)).replace(day=
 
 # (cle, titre, quand(date)->bool, heure "HH:MM", mode par defaut)
 TACHES = [
+    ("menu", "Contrôle du menu du restaurant (Pamiers)", lambda d: True, ["10:52", "13:52", "17:52", "20:52"], "reel"),
+    ("alertes", "Alerte si le serveur a un problème", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (3, 18, 33, 48)], "reel"),
     ("pec", "Contrôle des prises en charge 115 et Département (e-mails)", lambda d: True, ["11:50", "19:50"], "reel"),
     ("secretaire", "Secrétaire du matin (échéances)", lambda d: True, ["07:45"], "reel"),
     ("prepa115", "Factures 115 : préparation", lambda d: d.day in (13, 28), ["10:40"], "essai"),
@@ -106,7 +108,59 @@ def tache_envoi_essai(nom):
     def f(r, mode): return f"Envoi {nom} : mode essai, rien envoyé (l'ancienne tâche de Claude s'en charge encore)."
     return f
 
-FONCTIONS = {"pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
+PAMIERS = "https://desktop-k6p91ar.tail8b5064.ts.net"
+INCIDENTS = os.path.join(DATA, "incidents.json")
+
+def lire_url(url, timeout=20):
+    import urllib.request, urllib.error
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as h: return h.status, h.read()
+    except urllib.error.HTTPError as x: return x.code, b""
+
+def verifier_menu():
+    """Memes verifications que l'ancien controle de Claude, faites par le serveur."""
+    pb = []
+    for essai in range(2):
+        pb = []
+        try:
+            c, b = lire_url(PAMIERS + "/api/info")
+            if c != 200 or b"restaurant" not in b: pb.append("le menu de Pamiers ne répond pas (/api/info)")
+            c, b = lire_url(PAMIERS + "/menu.json")
+            m = json.loads(b) if c == 200 else {}
+            if not m.get("categories"): pb.append("la carte de Pamiers est vide ou illisible")
+            c, b = lire_url(PAMIERS + "/?table=1")
+            if c != 200 or b"<html" not in b.lower(): pb.append("la page des clients (table 1) ne s'affiche pas")
+            c, b = lire_url(PAMIERS + "/gestion")
+            if c == 200: pb.append("ALERTE SÉCURITÉ : la page de gestion de la carte est ouverte sur internet")
+        except Exception as x:
+            pb.append(f"le menu de Pamiers ne répond pas ({str(x)[:60]})")
+        if not pb: break
+        time.sleep(60)
+    nb = sum(len([i for i in c["items"] if not i.get("hidden")]) for c in m.get("categories", [])) if not pb else 0
+    return pb, nb
+
+def tache_menu(r, mode):
+    pb, nb = verifier_menu()
+    signaler("menu", pb, r, "Menu du restaurant La Rocade",
+             "Que faire : vérifier que l'ordinateur de Pamiers est allumé et qu'internet marche (sinon redémarrer la box de la Fibre 1, puis l'ordinateur).")
+    return "⚠️ " + " ; ".join(pb) if pb else f"✅ Menu La Rocade OK — {nb} articles"
+
+def signaler(cle, problemes, r, sujet, conseil=""):
+    """Previent Ivo UNE fois quand un probleme apparait, et une fois quand il est regle."""
+    inc = lire(INCIDENTS, {}); avant = inc.get(cle, [])
+    if problemes and problemes != avant:
+        envoyer_mail(r, POUR_IVO, f"⚠️ Projet 2027 : {sujet}", "Bonjour Ivo,\n\n" + "\n".join("- " + p for p in problemes) + f"\n\n{conseil}\n\nLe serveur Projet 2027")
+    elif not problemes and avant:
+        envoyer_mail(r, POUR_IVO, f"✅ Projet 2027 : {sujet} — c'est réglé", "Bonjour Ivo,\n\nLe problème signalé est réglé. Tout remarche.\n\nLe serveur Projet 2027")
+    inc[cle] = problemes; ecrire(INCIDENTS, inc)
+
+def tache_alertes(r, mode):
+    e = lire(os.path.join(DATA, "etat.json"), {})
+    pb = [p for p in e.get("problemes", []) if "Pamiers" not in p]  # le menu de Pamiers a sa propre alerte
+    signaler("serveur", pb, r, "le serveur signale un problème", "Le serveur essaie de réparer tout seul. Claude regardera au prochain contrôle.")
+    return "⚠️ " + " ; ".join(pb) if pb else "✅ Rien à signaler"
+
+FONCTIONS = {"menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
              "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département")}
 
 def lancer(cle, r):
