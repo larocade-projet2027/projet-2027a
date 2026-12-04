@@ -40,6 +40,8 @@ echo "== 6. Logiciels du projet =="
 mkdir -p /var/lib/projet2027
 if [ -f "$DOSSIER/docker-compose.yml" ]; then
   docker compose -f "$DOSSIER/docker-compose.yml" up -d --remove-orphans
+  # Relance pour prendre la nouvelle version des programmes et de la porte d'entree
+  docker compose -f "$DOSSIER/docker-compose.yml" restart
 fi
 
 /usr/local/bin/projet2027-controle || true
