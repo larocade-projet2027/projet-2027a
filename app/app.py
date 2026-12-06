@@ -284,8 +284,9 @@ class App(BaseHTTPRequestHandler):
                     # on AJOUTE (ou remplace) les boites collees, sans effacer les autres
                     boites = {}
                     for morceau in ((r.get(k) or "") + ";" + v.replace("\n", ";")).split(";"):
-                        x = morceau.split()
-                        if len(x) >= 2 and "@" in x[0]: boites[x[0].lower()] = "".join(x[1:])
+                        x = morceau.strip().split(None, 1)
+                        if len(x) == 2 and "@" in x[0]:
+                            a = x[0].lower(); boites[a] = x[1].replace(" ", "") if a.endswith(("@gmail.com", "@googlemail.com")) else x[1].strip()
                     r[k] = " ; ".join(f"{a} {c}" for a, c in boites.items())
                 elif k in SECRETS_CHAMPS:
                     if v: r[k] = v.replace(" ", "") if k == "gmail_code" else v

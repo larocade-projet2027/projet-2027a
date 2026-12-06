@@ -271,8 +271,9 @@ def boites(r):
     """comptabilite.larocade (code des Reglages) + les autres boites dont Ivo a mis le code (adresse code ; adresse code)."""
     b = [(r["gmail_adresse"], r["gmail_code"])]  # (Gmail : imap.gmail.com ; autres domaines : voir hote_imap)
     for morceau in (r.get("autres_boites") or "").replace("\n", ";").split(";"):
-        x = morceau.split()
-        if len(x) >= 2 and "@" in x[0]: b.append((x[0], "".join(x[1:])))
+        x = morceau.strip().split(None, 1)
+        if len(x) == 2 and "@" in x[0]:
+            a = x[0].lower(); b.append((a, x[1].replace(" ", "") if a.endswith(("@gmail.com", "@googlemail.com")) else x[1].strip()))
     return b
 
 GMX_ATTENTE = os.path.join(DATA, "gmx-attente.json")
