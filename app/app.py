@@ -287,7 +287,7 @@ class App(BaseHTTPRequestHandler):
                         x = morceau.strip().split(None, 1)
                         if len(x) == 2 and "@" in x[0]:
                             a = x[0].lower(); boites[a] = x[1].replace(" ", "") if a.endswith(("@gmail.com", "@googlemail.com")) else x[1].strip()
-                            if x[1].strip() == "-": boites.pop(a, None)  # « adresse - » = retirer la boite
+                            if x[1].strip() in ("-", "\u2013", "\u2014"): boites.pop(a, None)  # « adresse - » = retirer la boite
                     r[k] = " ; ".join(f"{a} {c}" for a, c in boites.items())
                 elif k in SECRETS_CHAMPS:
                     if v: r[k] = v.replace(" ", "") if k == "gmail_code" else v

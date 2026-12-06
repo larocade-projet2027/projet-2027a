@@ -267,12 +267,15 @@ ADMIN_DE = ["impots.gouv", "dgfip", "urssaf", "tese", "qonto", "caisse-epargne",
 ADMIN_OBJET = r"imp[oô]t|urssaf|tese|tva|cfe|taxe|[ée]ch[ée]ance|relance|mise en demeure|rappel|pr[ée]l[èe]vement|impay|retard|d[ée]claration|amende|contravention|r[ée]siliation|devis|facture impay|avis d|assurance|sinistre|huissier|recommand"
 PUB = r"newsletter|promo|offre sp[ée]ciale|webinar|d[ée]couvrez|black friday|soldes|unsubscribe"
 
+# Adresses deja recopiees par redirection vers comptabilite.larocade : pas besoin de mot de passe
+REDIRIGEES = {"contact@groupe-hotelier-sud.fr"}
+
 def boites(r):
     """comptabilite.larocade (code des Reglages) + les autres boites dont Ivo a mis le code (adresse code ; adresse code)."""
     b = [(r["gmail_adresse"], r["gmail_code"])]  # (Gmail : imap.gmail.com ; autres domaines : voir hote_imap)
     for morceau in (r.get("autres_boites") or "").replace("\n", ";").split(";"):
         x = morceau.strip().split(None, 1)
-        if len(x) == 2 and "@" in x[0]:
+        if len(x) == 2 and "@" in x[0] and x[1].strip() not in ("-", "\u2013", "\u2014") and x[0].lower() not in REDIRIGEES:
             a = x[0].lower(); b.append((a, x[1].replace(" ", "") if a.endswith(("@gmail.com", "@googlemail.com")) else x[1].strip()))
     return b
 
