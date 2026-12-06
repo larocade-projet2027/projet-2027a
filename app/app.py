@@ -376,6 +376,12 @@ class App(BaseHTTPRequestHandler):
             e = P.lire(P.chemin("etat.json"), {}); robot = P.lire(P.chemin("robot.json"), {})
             acts = [dict(a, robot=robot.get(a["cle"])) for a in e.get("actions", [])]
             return J({"controle": e.get("controle"), "actions": acts, "echecs_robot": [a for a in acts if a["robot"] and not a["robot"]["ok"]], "problemes": e.get("problemes", [])})
+        if ch == "/api/pont/gmx" and m == "POST":
+            # En-tetes des e-mails de la boite GMX de l'hotel, lus par le pont de Pamiers (le mot de passe reste sur l'ordinateur)
+            import taches as T
+            f = json.loads(self.corps_brut(5000000) or b"{}")
+            n = T.recevoir_gmx(str(f.get("boite", "GMX"))[:80], str(f.get("brut", "")))
+            return J({"ok": True, "recus": n})
         if ch == "/api/pont/arrivees" and m == "POST":
             f = json.loads(self.corps_brut() or b"{}"); garde = ("id", "nom", "entreprise", "commentaire", "arrivee", "depart", "total", "source")
             arr = [{k: str(a.get(k, ""))[:300] for k in garde} for a in f.get("arrivees", [])[:300] if isinstance(a, dict)]

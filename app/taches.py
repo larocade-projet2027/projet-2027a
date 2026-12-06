@@ -274,6 +274,22 @@ def boites(r):
         if len(x) >= 2 and "@" in x[0]: b.append((x[0], "".join(x[1:])))
     return b
 
+GMX_ATTENTE = os.path.join(DATA, "gmx-attente.json")
+
+def recevoir_gmx(boite, brut):
+    """Decoupe la reponse IMAP (FETCH des en-tetes) envoyee par le pont et garde les e-mails a traiter."""
+    brut = brut.replace("\r\n", "\n")
+    blocs = re.split(r"\n\* \d+ FETCH[^\n]*\{\d+\}\n", "\n" + brut)[1:]
+    att = lire(GMX_ATTENTE, []); ids = {a["id"] for a in att}; n = 0
+    for b in blocs:
+        entete = b.split("\n\n")[0]
+        h = email.message_from_string(entete)
+        mid = (h.get("Message-ID") or "").strip() or (dec(h.get("Subject")) + h.get("Date", ""))
+        if mid in ids: continue
+        ids.add(mid); n += 1
+        att.append({"id": mid, "boite": boite, "de": dec(h.get("From"))[:120], "objet": dec(h.get("Subject"))[:200], "date": (h.get("Date") or "")[:22]})
+    ecrire(GMX_ATTENTE, att[-3000:]); return n
+
 def tache_courrier(r, mode):
     vus = set(lire(os.path.join(DATA, "courrier-vus.json"), [])); premier = not vus
     trouves, erreurs = [], []
@@ -293,6 +309,13 @@ def tache_courrier(r, mode):
                         trouves.append({"boite": adresse, "de": dec(h.get("From"))[:80], "objet": obj[:150], "date": h.get("Date", "")[:22],
                                         "urgent": bool(re.search(r"mise en demeure|relance|impay|huissier|dernier rappel|retard|refus", obj.lower()))})
         except Exception as x: erreurs.append(f"{adresse} : {str(x)[:80]}")
+    for g in lire(GMX_ATTENTE, []):
+        if g["id"] in vus: continue
+        vus.add(g["id"]); de = g["de"].lower(); obj = g["objet"]
+        if re.search(PUB, obj.lower()): continue
+        if any(x in de for x in ADMIN_DE) or re.search(ADMIN_OBJET, obj.lower()):
+            trouves.append({"boite": g["boite"], "de": g["de"][:80], "objet": obj[:150], "date": g["date"],
+                            "urgent": bool(re.search(r"mise en demeure|relance|impay|huissier|dernier rappel|retard|refus", obj.lower()))})
     ecrire(os.path.join(DATA, "courrier-vus.json"), list(vus)[-20000:])
     hist = lire(os.path.join(DATA, "courrier.json"), []); hist = (hist + trouves)[-500:]; ecrire(os.path.join(DATA, "courrier.json"), hist)
     if trouves and not premier:
@@ -318,6 +341,9 @@ def tache_agoda(r, mode):
                     vus.add(mid); obj = dec(h.get("Subject"))
                     if re.search(r"r[ée]servation|booking|confirm|annul|cancel|modif", obj.lower()): nouvelles.append(f"{obj[:120]} ({h.get('Date', '')[:16]})")
         except Exception: pass
+    for g in lire(GMX_ATTENTE, []):
+        if "agoda" in g["de"].lower() and g["id"] not in vus and re.search(r"r[ée]servation|booking|confirm|annul|cancel|modif", g["objet"].lower()):
+            vus.add(g["id"]); nouvelles.append(f"{g['objet'][:120]} ({g['date'][:16]}, boîte {g['boite']})")
     # Preuve du branchement : une reservation dont la source est Agoda arrive dans Amenitiz (liste envoyee par le pont de Pamiers)
     acc = lire(os.path.join(DATA, "restaurant", "arrivees.json"), {})
     branche = True if any("agoda" in (a.get("source") or "").lower() for a in acc.get("presents", []) + acc.get("arrivees", [])) else (st.get("annonce_branche") or None)
