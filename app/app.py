@@ -23,7 +23,7 @@ DEFAUTS = {
     "client_cd": "108938952",
     "sms_login": "",
 }
-SECRETS_CHAMPS = ("vf_cle", "gmail_code", "sms_mdp")
+SECRETS_CHAMPS = ("vf_cle", "gmail_code", "sms_mdp", "autres_boites")
 
 def lire(f, d):
     try:
@@ -288,6 +288,7 @@ class App(BaseHTTPRequestHandler):
 <a class="gros gris" href="https://myaccount.google.com/apppasswords" target=_blank>Ouvrir la page Google du code spécial</a>
 {champ("sms_login", "3. SMS Gateway : identifiant (Username)", "Dans l'application SMS Gateway du téléphone : rubrique « Cloud server », ligne Username")}
 {champ("sms_mdp", "3. SMS Gateway : mot de passe (Password)", "Même rubrique, ligne Password")}
+{champ("autres_boites", "4. Autres boîtes Gmail à lire (secrétaire, Agoda…)", "Pour chaque boîte : l'adresse, un espace, son code Gmail spécial ; séparer les boîtes par un point-virgule. Exemple : maseho81170@gmail.com abcd efgh ijkl mnop ; cordes81170@gmail.com …")}
 {champ("gmail_adresse", "Adresse Gmail d'envoi")}
 {champ("dest_115", "Destinataires factures 115")}
 {champ("dest_cd", "Destinataire Conseil Départemental")}
@@ -358,7 +359,7 @@ class App(BaseHTTPRequestHandler):
             acts = [dict(a, robot=robot.get(a["cle"])) for a in e.get("actions", [])]
             return J({"controle": e.get("controle"), "actions": acts, "echecs_robot": [a for a in acts if a["robot"] and not a["robot"]["ok"]], "problemes": e.get("problemes", [])})
         if ch == "/api/pont/arrivees" and m == "POST":
-            f = json.loads(self.corps_brut() or b"{}"); garde = ("id", "nom", "entreprise", "commentaire", "arrivee", "depart", "total")
+            f = json.loads(self.corps_brut() or b"{}"); garde = ("id", "nom", "entreprise", "commentaire", "arrivee", "depart", "total", "source")
             arr = [{k: str(a.get(k, ""))[:300] for k in garde} for a in f.get("arrivees", [])[:300] if isinstance(a, dict)]
             pres = [{k: str(a.get(k, ""))[:300] for k in garde} for a in f.get("presents", [])[:400] if isinstance(a, dict)]
             R.ecrire(R.chemin("arrivees.json"), {"recu": time.time(), "arrivees": arr, "presents": pres})
@@ -384,6 +385,9 @@ class App(BaseHTTPRequestHandler):
             jobs = [{"cle": a["cle"], "id": a["id"], "apres": a["apres"], "avant": a["avant"], "qui": a["qui"], "chambre": a["chambre"]}
                     for a in e.get("actions", []) if a["cle"] not in faits and a["cle"] not in robot]
             return J({"jobs": jobs[:3]})
+        if ch == "/api/amz/canaux" and m == "POST":
+            P.ecrire(P.chemin("canaux.json"), {"agoda": bool(corps.get("agoda")), "connexions": str(corps.get("connexions", ""))[:500], "quand": time.strftime("%d/%m/%Y %H:%M")})
+            return J({"ok": True})
         if ch == "/api/amz/resultat" and m == "POST":
             k = str(corps.get("action", ""))
             robot[k] = {"ok": bool(corps.get("ok")), "info": str(corps.get("info", ""))[:300], "quand": time.strftime("%d/%m/%Y %H:%M")}
@@ -562,7 +566,10 @@ class App(BaseHTTPRequestHandler):
                  '<label>Répéter</label><select name=repetition style="width:100%;font-size:20px;padding:12px"><option value="">Une seule fois</option><option value=mensuel>Chaque mois</option>'
                  '<option value=fin_mois>Chaque fin de mois</option><option value=trimestriel>Chaque trimestre</option><option value=annuel>Chaque année</option></select>'
                  '<button class="gros vert">Ajouter</button></form></div>')
-        self.envoyer(200, page("📅 Secrétaire", msg + "".join(cartes or ["<div class=carte>Rien dans les 4 prochains mois.</div>"]) + ajout))
+        cour = lire(os.path.join(DATA, "courrier.json"), [])[-25:][::-1]
+        courrier = '<h2>📩 Derniers e-mails administratifs</h2><div class=carte><ul>' + "".join(
+            f'<li>{"🔴 " if c.get("urgent") else ""}<b>{html.escape(c["objet"])}</b><br><small>{html.escape(c["de"])} — {html.escape(c["boite"])} — {html.escape(c["date"])}</small></li>' for c in cour) + '</ul></div>' if cour else ""
+        self.envoyer(200, page("📅 Secrétaire", msg + courrier + "".join(cartes or ["<div class=carte>Rien dans les 4 prochains mois.</div>"]) + ajout))
 
     def tests(self, r):
         out = []

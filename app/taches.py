@@ -1,7 +1,7 @@
 # Projet 2027 - taches automatiques du serveur (remplacent les taches planifiees de Claude).
 # Mode "essai" : le serveur calcule et previent Ivo, sans rien creer ni envoyer aux clients.
 # Mode "reel"  : le serveur fait le travail lui-meme. On passe en reel tache par tache, apres verification.
-import email, email.header, imaplib, json, os, smtplib, ssl, threading, time, traceback
+import email, email.header, imaplib, re, json, os, smtplib, ssl, threading, time, traceback
 from datetime import date, datetime, timedelta
 from email.mime.text import MIMEText
 
@@ -34,6 +34,8 @@ TACHES = [
     ("envoicd", "Factures Département : envoi", lambda d: d == dernier_jour(d), ["09:15"], "essai"),
     ("veille", "Surveillance des réponses attendues (Sandra / Chorus Pro…)", lambda d: True, [f"{h:02d}:23" for h in range(8, 22)], "reel"),
     ("soiree", "Factures Soirée étape et sociétés (arrivées du jour)", lambda d: True, ["20:52", "21:12"], "reel"),
+    ("courrier", "Secrétaire : e-mails administratifs (impôts, Urssaf, banques…)", lambda d: True, ["07:30", "18:30"], "reel"),
+    ("agoda", "Agoda ↔ Amenitiz : branchement et nouvelles réservations Agoda", lambda d: True, ["09:34", "19:34"], "reel"),
 ]
 
 def etat(): return lire(FICH, {})
@@ -258,8 +260,79 @@ def tache_soiree(r, mode):
         envoyer_mail(r, POUR_IVO, "⚠️ Projet 2027 : facture(s) Soirée étape / société manquante(s)", "Bonjour Ivo,\n\n" + "\n".join(msgs) + "\n\nLe serveur Projet 2027")
     return f"{len(liste)} arrivée(s) à facturer, {len(manquent)} sans facture" + (f", Ivo prévenu" if msgs else "")
 
+# ---------- Secretaire : e-mails administratifs de toutes les boites lisibles ----------
+ADMIN_DE = ["impots.gouv", "dgfip", "urssaf", "tese", "qonto", "caisse-epargne", "caisseepargne", "keobiz", "schindler", "chorus", "taxesejour",
+            "mairie", "ville-", "allianz", "axa", "maaf", "macif", "groupama", "generali", "msa.fr", "ameli", "pole-emploi", "francetravail", "inpi", "infogreffe", "banque"]
+ADMIN_OBJET = r"imp[oô]t|urssaf|tese|tva|cfe|taxe|[ée]ch[ée]ance|relance|mise en demeure|rappel|pr[ée]l[èe]vement|impay|retard|d[ée]claration|amende|contravention|r[ée]siliation|devis|facture impay|avis d|assurance|sinistre|huissier|recommand"
+PUB = r"newsletter|promo|offre sp[ée]ciale|webinar|d[ée]couvrez|black friday|soldes|unsubscribe"
+
+def boites(r):
+    """comptabilite.larocade (code des Reglages) + les autres boites dont Ivo a mis le code (adresse code ; adresse code)."""
+    b = [(r["gmail_adresse"], r["gmail_code"])]
+    for morceau in (r.get("autres_boites") or "").replace("\n", ";").split(";"):
+        x = morceau.split()
+        if len(x) >= 2 and "@" in x[0]: b.append((x[0], "".join(x[1:])))
+    return b
+
+def tache_courrier(r, mode):
+    vus = set(lire(os.path.join(DATA, "courrier-vus.json"), [])); premier = not vus
+    trouves, erreurs = [], []
+    depuis = (date.today() - timedelta(days=2)).strftime("%d-%b-%Y")
+    for adresse, code in boites(r):
+        try:
+            with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30) as M:
+                M.login(adresse, code); M.select("INBOX", readonly=True)
+                typ, ids = M.search(None, f"(SINCE {depuis})")
+                for i in (ids[0].split() if ids and ids[0] else [])[-300:]:
+                    typ, d = M.fetch(i, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID SUBJECT FROM DATE)])")
+                    h = email.message_from_bytes(d[0][1]); mid = h.get("Message-ID", "") or f"{adresse}-{i}"
+                    if mid in vus: continue
+                    vus.add(mid); de = dec(h.get("From")).lower(); obj = dec(h.get("Subject"))
+                    if re.search(PUB, obj.lower()): continue
+                    if any(x in de for x in ADMIN_DE) or re.search(ADMIN_OBJET, obj.lower()):
+                        trouves.append({"boite": adresse, "de": dec(h.get("From"))[:80], "objet": obj[:150], "date": h.get("Date", "")[:22],
+                                        "urgent": bool(re.search(r"mise en demeure|relance|impay|huissier|dernier rappel|retard|refus", obj.lower()))})
+        except Exception as x: erreurs.append(f"{adresse} : {str(x)[:80]}")
+    ecrire(os.path.join(DATA, "courrier-vus.json"), list(vus)[-20000:])
+    hist = lire(os.path.join(DATA, "courrier.json"), []); hist = (hist + trouves)[-500:]; ecrire(os.path.join(DATA, "courrier.json"), hist)
+    if trouves and not premier:
+        txt = "\n".join(("🔴 " if t["urgent"] else "- ") + f"{t['objet']} — de {t['de']} (boîte {t['boite']})" for t in trouves)
+        envoyer_mail(r, POUR_IVO, f"Projet 2027 : {len(trouves)} e-mail(s) administratif(s)" + (" — dont URGENT" if any(t["urgent"] for t in trouves) else ""),
+                     f"Bonjour Ivo,\n\nE-mails administratifs reçus :\n\n{txt}\n\nAjoutez une échéance si besoin : https://200-234-73-222.sslip.io/secretaire\n\nLe serveur Projet 2027")
+    if erreurs: signaler("courrier", erreurs, r, "une boîte mail ne s'ouvre plus", "Le code Gmail spécial de cette boîte a peut-être été supprimé : il faut en refaire un.")
+    else: signaler("courrier", [], r, "une boîte mail ne s'ouvre plus")
+    return f"{len(trouves)} e-mail(s) administratif(s) sur {len(boites(r))} boîte(s)" + (f" ; erreurs : {len(erreurs)}" if erreurs else "")
+
+# ---------- Agoda <-> Amenitiz ----------
+def tache_agoda(r, mode):
+    st = lire(os.path.join(DATA, "agoda.json"), {"vus": []}); vus = set(st.get("vus", [])); nouvelles = []
+    for adresse, code in boites(r):
+        try:
+            with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30) as M:
+                M.login(adresse, code); M.select("INBOX", readonly=True)
+                typ, ids = M.search(None, '(SINCE 21-Nov-2026 FROM "agoda")')
+                for i in (ids[0].split() if ids and ids[0] else []):
+                    typ, d = M.fetch(i, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID SUBJECT DATE)])")
+                    h = email.message_from_bytes(d[0][1]); mid = h.get("Message-ID", "")
+                    if mid in vus: continue
+                    vus.add(mid); obj = dec(h.get("Subject"))
+                    if re.search(r"r[ée]servation|booking|confirm|annul|cancel|modif", obj.lower()): nouvelles.append(f"{obj[:120]} ({h.get('Date', '')[:16]})")
+        except Exception: pass
+    # Preuve du branchement : une reservation dont la source est Agoda arrive dans Amenitiz (liste envoyee par le pont de Pamiers)
+    acc = lire(os.path.join(DATA, "restaurant", "arrivees.json"), {})
+    branche = True if any("agoda" in (a.get("source") or "").lower() for a in acc.get("presents", []) + acc.get("arrivees", [])) else (st.get("annonce_branche") or None)
+    msg = []
+    if branche and not st.get("annonce_branche"):
+        msg.append("✅ Agoda est maintenant branché sur Amenitiz pour La Rocade : plus de risque de surbooking sur Agoda."); st["annonce_branche"] = True
+    if nouvelles and not branche:
+        msg.append("⚠️ Réservation(s) Agoda reçue(s) alors qu'Agoda n'est pas encore branché sur Amenitiz : vérifiez qu'elles sont dans Amenitiz, sinon bloquez la chambre à la main.\n" + "\n".join("- " + n for n in nouvelles))
+    if msg and st.get("vus") is not None and st.get("init"):
+        envoyer_mail(r, POUR_IVO, "Projet 2027 : Agoda", "Bonjour Ivo,\n\n" + "\n\n".join(msg) + "\n\nLe serveur Projet 2027")
+    st["init"] = True; st["vus"] = list(vus)[-2000:]; ecrire(os.path.join(DATA, "agoda.json"), st)
+    return ("Agoda branché (réservation Agoda vue dans Amenitiz)" if branche else "Agoda pas encore vu dans Amenitiz") + f" ; {len(nouvelles)} nouvel(s) e-mail(s) Agoda"
+
 FONCTIONS = {"menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
-             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree}
+             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda}
 
 def lancer(cle, r):
     e = etat(); t = e.setdefault(cle, {}); mode = t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)
