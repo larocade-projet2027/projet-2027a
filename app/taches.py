@@ -26,7 +26,7 @@ def dernier_jour(d): return (d.replace(day=28) + timedelta(days=4)).replace(day=
 TACHES = [
     ("menu", "Contrôle du menu du restaurant (Pamiers)", lambda d: True, ["10:52", "13:52", "17:52", "20:52"], "reel"),
     ("alertes", "Alerte si le serveur a un problème", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (3, 18, 33, 48)], "reel"),
-    ("pec", "Contrôle des prises en charge 115 et Département (e-mails)", lambda d: True, ["11:50", "19:50"], "reel"),
+    ("pec", "Contrôle 115 et Département (e-mails, PDF, dates Amenitiz)", lambda d: True, ["11:50", "19:50"], "reel"),
     ("secretaire", "Secrétaire du matin (échéances)", lambda d: True, ["07:45"], "reel"),
     ("prepa115", "Factures 115 : préparation", lambda d: d.day in (13, 28), ["10:40"], "essai"),
     ("envoi115", "Factures 115 : envoi à Sabine et Elodie", lambda d: d.day == 15 or d == dernier_jour(d), ["08:45"], "essai"),
@@ -73,6 +73,11 @@ MOTS_ARRET = ("arrêt", "arret", "fin de prise", "exclusion", "annul", "départ"
 MOTS_NOUV = ("oriente", "orientation", "réservation du", "reservation du", "prise en charge", "pec", "prolong", "renouvel")
 
 def tache_pec(r, mode):
+    import pec as P
+    e = P.controler(r)
+    return f"{len(e['nouveaux_mails'])} nouvel(s) e-mail(s), {len(e['actions'])} date(s) à changer, {len(e['problemes'])} point(s) — " + P.prevenir(r, e, envoyer_mail, POUR_IVO)
+
+def ancienne_tache_pec(r, mode):
     vus = set(lire(VUS, [])); nouveaux = [m for m in mails_recents(r) if m["id"] not in vus]
     if not nouveaux: return "Aucun nouvel e-mail du 115 ou du Département."
     lignes = []

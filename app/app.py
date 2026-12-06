@@ -194,7 +194,8 @@ class App(BaseHTTPRequestHandler):
         if ch == "/sante":
             # Etat public resume (aucune donnee client) : pour le controle de Claude tous les 15 jours.
             e = lire(os.path.join(DATA, "etat.json"), {}); t = lire(os.path.join(DATA, "taches.json"), {})
-            return self.envoyer(200, json.dumps({"ok": True, "controle": e.get("date"), "problemes": e.get("problemes", []), "version": e.get("version"),
+            pe = lire(os.path.join(DATA, "pec", "etat.json"), {})
+            return self.envoyer(200, json.dumps({"ok": True, "controle": e.get("date"), "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode")} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
         if ch.startswith("/api/pont/"): return self.route_pont(m, ch)
@@ -212,6 +213,7 @@ class App(BaseHTTPRequestHandler):
         if ch == "/restaurant": return self.page_restaurant(m)
         if ch in ("/carte", "/menu.json", "/api/admin/menu", "/api/admin/stock"): return self.route_carte(m, ch)
         if ch == "/taches": return self.page_taches(m)
+        if ch == "/pec": return self.page_pec(m)
         if ch == "/sms": return self.page_sms(m)
         if ch == "/api/echeances":
             if m == "POST":
@@ -348,7 +350,8 @@ class App(BaseHTTPRequestHandler):
         if ch == "/api/pont/arrivees" and m == "POST":
             f = json.loads(self.corps_brut() or b"{}"); garde = ("id", "nom", "entreprise", "commentaire", "arrivee", "depart", "total")
             arr = [{k: str(a.get(k, ""))[:300] for k in garde} for a in f.get("arrivees", [])[:300] if isinstance(a, dict)]
-            R.ecrire(R.chemin("arrivees.json"), {"recu": time.time(), "arrivees": arr})
+            pres = [{k: str(a.get(k, ""))[:300] for k in garde} for a in f.get("presents", [])[:400] if isinstance(a, dict)]
+            R.ecrire(R.chemin("arrivees.json"), {"recu": time.time(), "arrivees": arr, "presents": pres})
             with R.VERROU:
                 q = R.lire(R.chemin("vf_forcer.json"), []); R.ecrire(R.chemin("vf_forcer.json"), [])
             return J({"forcer": q})
@@ -417,6 +420,34 @@ class App(BaseHTTPRequestHandler):
                  f'<div class=carte><h2>Commandes</h2><p>{len(att)} commande(s) en attente de regroupement (90 s par table).</p>'
                  f'<table><tr><th>Bon</th><th>Table</th><th>Heure</th><th>Total</th><th>Pamiers</th></tr>{lst or "<tr><td colspan=5>Aucune commande pour l’instant.</td></tr>"}</table></div>')
         self.envoyer(200, page("🍽️ Restaurant La Rocade", corps))
+
+    def page_pec(self, m):
+        import pec as P, taches as T
+        msg = ""
+        if m == "POST":
+            f = self.formulaire()
+            if f.get("fait"):
+                faits = P.lire(P.chemin("faits.json"), []); faits.append(f["fait"]); P.ecrire(P.chemin("faits.json"), faits[-3000:])
+                e = P.lire(P.chemin("etat.json"), {}); e["actions"] = [a for a in e.get("actions", []) if a["cle"] != f["fait"]]; P.ecrire(P.chemin("etat.json"), e)
+                msg = "<p class=ok>✅ Noté comme fait.</p>"
+            elif f.get("controler"):
+                try: P.controler(reglages()); msg = "<p class=ok>✅ Contrôle refait à l'instant.</p>"
+                except Exception as x: msg = f"<p class=ko>❌ {html.escape(str(x))[:200]}</p>"
+        e = P.lire(P.chemin("etat.json"), {})
+        acts = "".join(f'<div class=carte style="border-left:10px solid #e65100"><b style="font-size:19px">{html.escape(a["qui"])} — chambre {html.escape(a["chambre"])}</b>'
+                       f'<p>Départ dans Amenitiz : <b>{a["avant"]}</b> → à mettre au <b>{a["apres"]}</b><br><small>{html.escape(a["pourquoi"])}</small></p>'
+                       f'<a class="gros gris" href="{html.escape(a["lien"])}" target=_blank>Ouvrir dans Amenitiz</a>'
+                       f'<form method=post><input type=hidden name=fait value="{html.escape(a["cle"])}"><button class="gros vert">✅ C\'est changé</button></form></div>' for a in e.get("actions", []))
+        pbs = "".join(f"<li>{html.escape(p['texte'])}</li>" for p in e.get("problemes", []))
+        lig = "".join(f'<tr><td>{f["organisme"]}</td><td>{html.escape(f["chambre"])}</td><td><a href="{html.escape(f["lien"])}" target=_blank>{html.escape(f["qui"])}</a></td>'
+                      f'<td>{html.escape(f.get("depart") or "")}</td><td>{html.escape(f.get("fin_pec") or "")}</td><td>{html.escape(f.get("dernier_mail") or "")}</td>'
+                      f'<td>{"⛔ " + html.escape(f["arret"]) if f.get("arret") else ""}</td></tr>' for f in e.get("fiches", []))
+        corps = (f'<div class=carte>{msg}<p>Dernier contrôle : <b>{html.escape(e.get("controle", "pas encore"))}</b> (tous les jours à 11 h 50 et 19 h 50)</p>'
+                 '<form method=post><input type=hidden name=controler value=1><button class="gros">🔄 Contrôler maintenant</button></form></div>'
+                 f'<h2>🔄 Dates à changer dans Amenitiz ({len(e.get("actions", []))})</h2>' + (acts or "<div class=carte>✅ Rien à changer.</div>") +
+                 f'<h2>⚠️ À regarder ({len(e.get("problemes", []))})</h2><div class=carte>' + (f"<ul>{pbs}</ul>" if pbs else "✅ Rien.") + '</div>'
+                 f'<h2>Clients 115 et Département présents</h2><div class=carte style="overflow-x:auto"><table><tr><th>Org.</th><th>Ch.</th><th>Client</th><th>Départ Amenitiz</th><th>Fin PEC lue</th><th>Dernier e-mail</th><th>Arrêt</th></tr>{lig}</table></div>')
+        self.envoyer(200, page("🏨 115 et Département", corps))
 
     def page_taches(self, m):
         import taches as T
