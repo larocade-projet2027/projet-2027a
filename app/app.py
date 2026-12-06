@@ -347,6 +347,14 @@ class App(BaseHTTPRequestHandler):
             if isinstance(f.get("epuises"), list): R.ecrire(R.chemin("epuises.json"), [int(x) for x in f["epuises"]])
             R.pont_contact(menu_local=bool(f.get("menu_local")), version_pont=str(f.get("version", ""))[:20], imprimante=str(f.get("imprimante", ""))[:80])
             return J({"stock_envois": R.stock_envois()})
+        if ch == "/api/pont/pec":
+            # Pour Claude : les dates a changer dans Amenitiz (seule chose que le serveur ne sait pas faire lui-meme)
+            import pec as P
+            if m == "POST":
+                f = json.loads(self.corps_brut() or b"{}"); faits = P.lire(P.chemin("faits.json"), []); faits.append(str(f.get("fait"))); P.ecrire(P.chemin("faits.json"), faits[-3000:])
+                e = P.lire(P.chemin("etat.json"), {}); e["actions"] = [a for a in e.get("actions", []) if a["cle"] != f.get("fait")]; P.ecrire(P.chemin("etat.json"), e)
+            e = P.lire(P.chemin("etat.json"), {})
+            return J({"controle": e.get("controle"), "actions": e.get("actions", []), "problemes": e.get("problemes", [])})
         if ch == "/api/pont/arrivees" and m == "POST":
             f = json.loads(self.corps_brut() or b"{}"); garde = ("id", "nom", "entreprise", "commentaire", "arrivee", "depart", "total")
             arr = [{k: str(a.get(k, ""))[:300] for k in garde} for a in f.get("arrivees", [])[:300] if isinstance(a, dict)]
