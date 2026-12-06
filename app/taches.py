@@ -32,6 +32,8 @@ TACHES = [
     ("envoi115", "Factures 115 : envoi à Sabine et Elodie", lambda d: d.day == 15 or d == dernier_jour(d), ["08:45"], "essai"),
     ("prepacd", "Factures Département : préparation", lambda d: d.day == 27, ["11:25"], "essai"),
     ("envoicd", "Factures Département : envoi", lambda d: d == dernier_jour(d), ["09:15"], "essai"),
+    ("veille", "Surveillance des réponses attendues (Sandra / Chorus Pro…)", lambda d: True, [f"{h:02d}:23" for h in range(8, 22)], "reel"),
+    ("soiree", "Factures Soirée étape et sociétés (arrivées du jour)", lambda d: True, ["20:52", "21:12"], "reel"),
 ]
 
 def etat(): return lire(FICH, {})
@@ -160,8 +162,99 @@ def tache_alertes(r, mode):
     signaler("serveur", pb, r, "le serveur signale un problème", "Le serveur essaie de réparer tout seul. Claude regardera au prochain contrôle.")
     return "⚠️ " + " ; ".join(pb) if pb else "✅ Rien à signaler"
 
+# ---------- Surveillance des reponses attendues (remplace les taches de Claude) ----------
+# Boite lue : comptabilite.larocade (les reponses des envois de l'hotel arrivent la).
+VEILLES = [
+    {"cle": "sandra", "titre": "Sandra a répondu (Chorus Pro : identifiants du Département et de la DRAAF)", "depuis": "19-Nov-2026",
+     "de": ["maisonduhautsalat.fr"], "objet": ["Chorus Pro"]},
+]
+VEILLES_ETAT = os.path.join(DATA, "veilles.json")
+
+def tache_veille(r, mode):
+    st = lire(VEILLES_ETAT, {}); actives = [v for v in VEILLES if not st.get(v["cle"], {}).get("trouve")]
+    if not actives: return "Toutes les réponses attendues sont arrivées."
+    out = []
+    with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30) as M:
+        M.login(r["gmail_adresse"], r["gmail_code"])
+        tous = next((l.decode().split(' "/" ')[-1] for l in M.list()[1] if b"\\All" in l), "INBOX")
+        M.select(tous, readonly=True)
+        for v in actives:
+            trouves = []
+            for crit in [f'FROM "{x}"' for x in v.get("de", [])] + [f'SUBJECT "{x}"' for x in v.get("objet", [])]:
+                typ, ids = M.search(None, f'(SINCE {v["depuis"]} {crit})')
+                for i in (ids[0].split() if ids and ids[0] else []):
+                    typ, d = M.fetch(i, "(BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE)])")
+                    h = email.message_from_bytes(d[0][1]); de = dec(h.get("From"))
+                    if r["gmail_adresse"].lower() in de.lower() or "rocade" in de.lower(): continue  # nos propres envois
+                    trouves.append(f"{dec(h.get('Subject'))} — de {de} ({h.get('Date', '')[:22]})")
+            if trouves:
+                envoyer_mail(r, POUR_IVO, f"✅ Projet 2027 : {v['titre']}",
+                             "Bonjour Ivo,\n\nLa réponse attendue est arrivée dans la boîte comptabilite.larocade@gmail.com :\n\n" + "\n".join("- " + t for t in trouves[:5]) +
+                             "\n\nOuvrez-la pour la lire. Si elle contient un mot de passe, ne le recopiez nulle part.\nPour la suite (dépôt sur Chorus Pro), dites-le à Claude.\n\nLe serveur Projet 2027")
+                st[v["cle"]] = {"trouve": datetime.now().strftime("%d/%m/%Y %H:%M")}; out.append(v["cle"] + " : réponse arrivée, Ivo prévenu")
+            else: out.append(v["cle"] + " : pas encore de réponse")
+    ecrire(VEILLES_ETAT, st); return " ; ".join(out)
+
+# ---------- Factures Soiree etape et societes (remplace la tache de Claude) ----------
+# Les arrivees du jour sont envoyees par le pont de l'ordinateur de Pamiers (page d'accueil, sans telephone ni e-mail).
+import re, unicodedata
+def sans_accents(t): return "".join(c for c in unicodedata.normalize("NFD", (t or "").lower()) if unicodedata.category(c) != "Mn")
+def montant(t):
+    try: return round(float(str(t).replace("€", "").replace("\u202f", "").replace(" ", "").replace(",", ".")), 2)
+    except Exception: return None
+
+def a_facturer(a, auj):
+    if a.get("arrivee") != auj.strftime("%d/%m/%Y"): return False
+    c = sans_accents(a.get("commentaire", "")); n = sans_accents(a.get("nom", "") + " " + a.get("entreprise", ""))
+    if re.search(r"facture sandra|\b115\b|conseil|consej|departemental|\bcd\b", c + " " + n): return False
+    return bool(re.search(r"soiree.?etape|\bse\b", c)) or bool((a.get("entreprise") or "").strip())
+
+def chambre_de(c):
+    m = re.search(r"\b(1\d\d)\b", c or ""); return m.group(1) if m else None
+
+def tache_soiree(r, mode):
+    import app as A
+    sys_r = os.path.join(DATA, "restaurant", "arrivees.json"); d = lire(sys_r, {})
+    if not d.get("recu") or time.time() - d["recu"] > 3 * 3600:
+        signaler("soiree_pamiers", ["Pas de nouvelles de la page d'accueil de Pamiers depuis plus de 3 heures : impossible de vérifier les factures Soirée étape."], r,
+                 "factures Soirée étape", "Que faire : vérifier que l'ordinateur de Pamiers est allumé.")
+        return "⚠️ pas de données de Pamiers"
+    signaler("soiree_pamiers", [], r, "factures Soirée étape")
+    auj = date.today(); liste = [a for a in d.get("arrivees", []) if a_facturer(a, auj)]
+    if not liste: return "Aucune arrivée Soirée étape / société aujourd'hui."
+    factures = A.vf("invoices.json", {"department_id": 1130838, "period": "this_month", "per_page": 100})
+    du_jour = [f for f in factures if f.get("issue_date") == auj.isoformat() and f.get("kind") in ("vat", "proforma")]
+    def trouvee(a):
+        ch = chambre_de(a.get("commentaire")); tot = montant(a.get("total"))
+        for f in du_jour:
+            texte = sans_accents(" ".join(str(f.get(k) or "") for k in ("buyer_name", "title", "description", "positions")))
+            nom_ok = any(x and sans_accents(x) in texte for x in (a.get("entreprise"), a.get("nom")))
+            ch_ok = bool(ch) and ch in texte
+            if (nom_ok or ch_ok) and (tot is None or montant(f.get("price_gross")) == tot): return True
+        return False
+    st = lire(os.path.join(DATA, "soiree.json"), {}); jour = auj.isoformat()
+    if st.get("jour") != jour: st = {"jour": jour, "force": [], "signale": []}
+    manquent = [a for a in liste if not trouvee(a)]; msgs = []
+    for a in manquent:
+        qui = (a.get("nom") or "") + (f" ({a['entreprise']})" if a.get("entreprise") else "")
+        ch = chambre_de(a.get("commentaire"))
+        if not ch:
+            if a["id"] not in st["signale"]:
+                msgs.append(f"- {qui} est arrivé(e) aujourd'hui, mais il n'y a pas de n° de chambre dans le commentaire : la facture n'est pas faite. Écrivez le n° de chambre dans le commentaire sur la page d'accueil.")
+                st["signale"].append(a["id"])
+        elif a["id"] not in st["force"]:
+            q = lire(os.path.join(DATA, "restaurant", "vf_forcer.json"), []); q.append(a["id"]); ecrire(os.path.join(DATA, "restaurant", "vf_forcer.json"), q)
+            st["force"].append(a["id"])  # le pont demande au logiciel de Pamiers de faire la facture ; verification a 21 h 12
+        elif a["id"] not in st["signale"]:
+            msgs.append(f"- {qui}, chambre {ch} : facture pas encore faite dans VosFactures.")
+            st["signale"].append(a["id"])
+    ecrire(os.path.join(DATA, "soiree.json"), st)
+    if msgs:
+        envoyer_mail(r, POUR_IVO, "⚠️ Projet 2027 : facture(s) Soirée étape / société manquante(s)", "Bonjour Ivo,\n\n" + "\n".join(msgs) + "\n\nLe serveur Projet 2027")
+    return f"{len(liste)} arrivée(s) à facturer, {len(manquent)} sans facture" + (f", Ivo prévenu" if msgs else "")
+
 FONCTIONS = {"menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
-             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département")}
+             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree}
 
 def lancer(cle, r):
     e = etat(); t = e.setdefault(cle, {}); mode = t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)

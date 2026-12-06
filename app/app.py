@@ -345,6 +345,13 @@ class App(BaseHTTPRequestHandler):
             if isinstance(f.get("epuises"), list): R.ecrire(R.chemin("epuises.json"), [int(x) for x in f["epuises"]])
             R.pont_contact(menu_local=bool(f.get("menu_local")), version_pont=str(f.get("version", ""))[:20], imprimante=str(f.get("imprimante", ""))[:80])
             return J({"stock_envois": R.stock_envois()})
+        if ch == "/api/pont/arrivees" and m == "POST":
+            f = json.loads(self.corps_brut() or b"{}"); garde = ("id", "nom", "entreprise", "commentaire", "arrivee", "depart", "total")
+            arr = [{k: str(a.get(k, ""))[:300] for k in garde} for a in f.get("arrivees", [])[:300] if isinstance(a, dict)]
+            R.ecrire(R.chemin("arrivees.json"), {"recu": time.time(), "arrivees": arr})
+            with R.VERROU:
+                q = R.lire(R.chemin("vf_forcer.json"), []); R.ecrire(R.chemin("vf_forcer.json"), [])
+            return J({"forcer": q})
         return self.envoyer(404, "{}", "application/json")
 
     def route_carte(self, m, ch):
