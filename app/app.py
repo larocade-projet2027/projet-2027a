@@ -96,6 +96,12 @@ def chambre(f):
         if (p.get("name") or "").lower().startswith("chambre"): return p
     return None
 
+# Tarifs sociaux 2027 (lettre envoyee au 115 et au Departement le 06/12/2026) : pour les nuits a partir du 01/01/2027.
+TARIFS_2027 = {48.30: 49.80, 54.00: 55.60, 59.90: 61.70, 7.20: 7.40, 10.90: 11.30, 5.90: 6.10}
+def prix_periode(prix, debut):
+    if debut >= date(2027, 1, 1): return TARIFS_2027.get(round(prix, 2), prix)
+    return prix
+
 def prevision(cat):
     """Derniere facture de chaque chambre pour ce client, recopiee sur la periode suivante."""
     r = reglages(); debut, fin = periode_suivante(cat); nuits = (fin - debut).days + 1
@@ -111,8 +117,9 @@ def prevision(cat):
         lignes = []
         for p in d.get("positions") or []:
             q = round(float(p.get("quantity") or 0) / q0 * nuits, 2)
-            lignes.append({"nom": p.get("name"), "detail": p.get("description"), "quantite": q, "prix_ttc": float(p.get("price_gross") or 0),
-                           "tva": p.get("tax"), "total": round(q * float(p.get("price_gross") or 0), 2)})
+            px = prix_periode(float(p.get("price_gross") or 0), debut)
+            lignes.append({"nom": p.get("name"), "detail": p.get("description"), "quantite": q, "prix_ttc": px,
+                           "tva": p.get("tax"), "total": round(q * px, 2)})
         out.append({"modele": d.get("number"), "chambre": ch.get("name"), "personne": ch.get("description"), "nuits": nuits,
                     "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ancien_total": float(d.get("price_gross") or 0)})
     return debut, fin, out
