@@ -279,11 +279,22 @@ class App(BaseHTTPRequestHandler):
             f = self.formulaire()
             for k in list(DEFAUTS) + list(SECRETS_CHAMPS):
                 v = (f.get(k) or "").strip()
-                if k in SECRETS_CHAMPS:
+                if k == "autres_boites" and v:
+                    # on AJOUTE (ou remplace) les boites collees, sans effacer les autres
+                    boites = {}
+                    for morceau in ((r.get(k) or "") + ";" + v.replace("\n", ";")).split(";"):
+                        x = morceau.split()
+                        if len(x) >= 2 and "@" in x[0]: boites[x[0].lower()] = "".join(x[1:])
+                    r[k] = " ; ".join(f"{a} {c}" for a, c in boites.items())
+                elif k in SECRETS_CHAMPS:
                     if v: r[k] = v.replace(" ", "") if k == "gmail_code" else v
                 elif v: r[k] = v
             ecrire(REGLAGES, r); tout = reglages(); msg = "<p class=ok>✅ Enregistré.</p>" + self.tests(tout)
         def champ(k, titre, aide=""):
+            if k == "autres_boites":
+                ad = [m.split()[0] for m in (tout.get(k) or "").split(";") if m.split()]
+                etat = ("<span class=ok>✅ " + html.escape(", ".join(ad)) + "</span>") if ad else "<span class=ko>aucune pour l'instant</span>"
+                return f'<label>{titre} — {etat}</label><input name={k} type=password autocomplete=off placeholder="adresse puis code"><small>{aide}</small>'
             if k in SECRETS_CHAMPS:
                 etat = "<span class=ok>✅ déjà enregistré</span>" if tout.get(k) else "<span class=ko>pas encore</span>"
                 return f'<label>{titre} — {etat}</label><input name={k} type=password autocomplete=off placeholder="coller ici"><small>{aide}</small>'
@@ -295,7 +306,7 @@ class App(BaseHTTPRequestHandler):
 <a class="gros gris" href="https://myaccount.google.com/apppasswords" target=_blank>Ouvrir la page Google du code spécial</a>
 {champ("sms_login", "3. SMS Gateway : identifiant (Username)", "Dans l'application SMS Gateway du téléphone : rubrique « Cloud server », ligne Username")}
 {champ("sms_mdp", "3. SMS Gateway : mot de passe (Password)", "Même rubrique, ligne Password")}
-{champ("autres_boites", "4. Autres boîtes Gmail à lire (secrétaire, Agoda…)", "Pour chaque boîte : l'adresse, un espace, son code Gmail spécial ; séparer les boîtes par un point-virgule. Exemple : maseho81170@gmail.com abcd efgh ijkl mnop ; cordes81170@gmail.com …")}
+{champ("autres_boites", "4. Autres boîtes Gmail à lire (secrétaire, Agoda…)", "Une boîte à la fois : l'adresse, un espace, puis le code de 16 lettres. Exemple : maseho81170@gmail.com abcd efgh ijkl mnop — puis « Enregistrer ». Les boîtes déjà mises sont gardées.")}
 {champ("gmail_adresse", "Adresse Gmail d'envoi")}
 {champ("dest_115", "Destinataires factures 115")}
 {champ("dest_cd", "Destinataire Conseil Départemental")}
