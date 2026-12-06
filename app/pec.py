@@ -215,7 +215,7 @@ def controler(r, lire_mails=True):
             problemes.append({"cle": f"facture-{e['id']}", "texte": f"🧾 {e['organisme']} réclame une facture ({e['quand'][:10]}) : « {e['objet'][:90]} ». Il faut la faire et l'envoyer."})
     faits = set(lire(chemin("faits.json"), []))
     actions = [a for a in actions if a["cle"] not in faits]
-    etat = {"controle": datetime.now().strftime("%d/%m/%Y %H:%M"), "actions": actions, "problemes": problemes, "fiches": sorted(fiches, key=lambda f: (f["organisme"], f["chambre"])),
+    etat = {"controle": datetime.now().strftime("%d/%m/%Y %H:%M"), "actions": actions, "robot_fait": lire(chemin("etat.json"), {}).get("robot_fait", [])[-30:], "problemes": problemes, "fiches": sorted(fiches, key=lambda f: (f["organisme"], f["chambre"])),
             "nouveaux_mails": [{"quand": e["quand"], "organisme": e["organisme"], "objet": e["objet"]} for e in nouveaux]}
     ecrire(chemin("etat.json"), etat)
     return etat
@@ -230,7 +230,7 @@ def prevenir(r, etat, envoyer_mail, pour):
         lignes.append("📩 Nouveaux e-mails :")
         lignes += [f"- {m['organisme']} — {m['objet']} ({m['quand'][8:10]}/{m['quand'][5:7]} {m['quand'][11:]})" for m in etat["nouveaux_mails"]]
     if neuf_a:
-        lignes.append("\n🔄 À changer dans Amenitiz (date de départ) :")
+        lignes.append("\n🔄 Dates de départ à changer dans Amenitiz (le robot de Pamiers le fait tout seul dans les minutes qui viennent) :")
         lignes += [f"- {a['qui']} (chambre {a['chambre']}) : départ du {a['avant']} → {a['apres']} — {a['pourquoi']}" for a in neuf_a]
     if neuf_p:
         lignes.append("\n⚠️ À regarder :")

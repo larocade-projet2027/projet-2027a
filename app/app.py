@@ -199,6 +199,7 @@ class App(BaseHTTPRequestHandler):
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode")} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
         if ch.startswith("/api/pont/"): return self.route_pont(m, ch)
+        if ch.startswith("/api/amz/"): return self.route_amz(m, ch)
         r = lire(REGLAGES, {})
         if ch == "/entrer": return self.entrer(m, r)
         if not self.session(): return self.aller("/entrer")
@@ -353,8 +354,9 @@ class App(BaseHTTPRequestHandler):
             if m == "POST":
                 f = json.loads(self.corps_brut() or b"{}"); faits = P.lire(P.chemin("faits.json"), []); faits.append(str(f.get("fait"))); P.ecrire(P.chemin("faits.json"), faits[-3000:])
                 e = P.lire(P.chemin("etat.json"), {}); e["actions"] = [a for a in e.get("actions", []) if a["cle"] != f.get("fait")]; P.ecrire(P.chemin("etat.json"), e)
-            e = P.lire(P.chemin("etat.json"), {})
-            return J({"controle": e.get("controle"), "actions": e.get("actions", []), "problemes": e.get("problemes", [])})
+            e = P.lire(P.chemin("etat.json"), {}); robot = P.lire(P.chemin("robot.json"), {})
+            acts = [dict(a, robot=robot.get(a["cle"])) for a in e.get("actions", [])]
+            return J({"controle": e.get("controle"), "actions": acts, "echecs_robot": [a for a in acts if a["robot"] and not a["robot"]["ok"]], "problemes": e.get("problemes", [])})
         if ch == "/api/pont/arrivees" and m == "POST":
             f = json.loads(self.corps_brut() or b"{}"); garde = ("id", "nom", "entreprise", "commentaire", "arrivee", "depart", "total")
             arr = [{k: str(a.get(k, ""))[:300] for k in garde} for a in f.get("arrivees", [])[:300] if isinstance(a, dict)]
@@ -364,6 +366,34 @@ class App(BaseHTTPRequestHandler):
                 q = R.lire(R.chemin("vf_forcer.json"), []); R.ecrire(R.chemin("vf_forcer.json"), [])
             return J({"forcer": q})
         return self.envoyer(404, "{}", "application/json")
+
+    def route_amz(self, m, ch):
+        # Robot Amenitiz : l'extension Chrome de l'ordinateur de Pamiers (deja connectee a Amenitiz) vient chercher
+        # les dates a changer et rend le resultat. Cle dans l'adresse ou le corps (pas d'en-tete : requete simple).
+        import pec as P, restaurant as R
+        J = lambda v, c=200: self.envoyer(c, json.dumps(v, ensure_ascii=False), "application/json; charset=utf-8", (("Access-Control-Allow-Origin", "*"),))
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        corps = {}
+        if m == "POST":
+            try: corps = json.loads(self.corps_brut() or b"{}")
+            except Exception: corps = {}
+        if not R.cle_pont_ok(corps.get("cle") or q.get("cle", [""])[0]): return J({"ok": False}, 403)
+        robot = P.lire(P.chemin("robot.json"), {})
+        if ch == "/api/amz/jobs":
+            e = P.lire(P.chemin("etat.json"), {}); faits = set(P.lire(P.chemin("faits.json"), []))
+            jobs = [{"cle": a["cle"], "id": a["id"], "apres": a["apres"], "avant": a["avant"], "qui": a["qui"], "chambre": a["chambre"]}
+                    for a in e.get("actions", []) if a["cle"] not in faits and a["cle"] not in robot]
+            return J({"jobs": jobs[:3]})
+        if ch == "/api/amz/resultat" and m == "POST":
+            k = str(corps.get("action", ""))
+            robot[k] = {"ok": bool(corps.get("ok")), "info": str(corps.get("info", ""))[:300], "quand": time.strftime("%d/%m/%Y %H:%M")}
+            P.ecrire(P.chemin("robot.json"), dict(list(robot.items())[-2000:]))
+            if corps.get("ok"):
+                faits = P.lire(P.chemin("faits.json"), []); faits.append(k); P.ecrire(P.chemin("faits.json"), faits[-3000:])
+                e = P.lire(P.chemin("etat.json"), {}); fait = [a for a in e.get("actions", []) if a["cle"] == k]
+                e["actions"] = [a for a in e.get("actions", []) if a["cle"] != k]; e.setdefault("robot_fait", []).extend(fait); P.ecrire(P.chemin("etat.json"), e)
+            return J({"ok": True})
+        return J({"ok": False}, 404)
 
     def route_carte(self, m, ch):
         # Page de gestion de la carte (la meme qu'a Pamiers : micro + ecrit), protegee par le code.
@@ -441,9 +471,14 @@ class App(BaseHTTPRequestHandler):
             elif f.get("controler"):
                 try: P.controler(reglages()); msg = "<p class=ok>✅ Contrôle refait à l'instant.</p>"
                 except Exception as x: msg = f"<p class=ko>❌ {html.escape(str(x))[:200]}</p>"
-        e = P.lire(P.chemin("etat.json"), {})
+        e = P.lire(P.chemin("etat.json"), {}); robot = P.lire(P.chemin("robot.json"), {})
+        def rob(a):
+            x = robot.get(a["cle"])
+            if not x: return "<p><small>🤖 Le robot de Pamiers va le faire tout seul (dans les minutes qui viennent).</small></p>"
+            return f'<p class=ko>🤖 Le robot n\'a pas pu le faire ({html.escape(x["info"])}). Claude ou vous devez le faire.</p>'
+        fait_robot = "".join(f'<li>{html.escape(a["qui"])} (ch. {html.escape(a["chambre"])}) : départ {a["avant"]} → {a["apres"]}</li>' for a in e.get("robot_fait", [])[-10:][::-1])
         acts = "".join(f'<div class=carte style="border-left:10px solid #e65100"><b style="font-size:19px">{html.escape(a["qui"])} — chambre {html.escape(a["chambre"])}</b>'
-                       f'<p>Départ dans Amenitiz : <b>{a["avant"]}</b> → à mettre au <b>{a["apres"]}</b><br><small>{html.escape(a["pourquoi"])}</small></p>'
+                       f'<p>Départ dans Amenitiz : <b>{a["avant"]}</b> → à mettre au <b>{a["apres"]}</b><br><small>{html.escape(a["pourquoi"])}</small></p>{rob(a)}'
                        f'<a class="gros gris" href="{html.escape(a["lien"])}" target=_blank>Ouvrir dans Amenitiz</a>'
                        f'<form method=post><input type=hidden name=fait value="{html.escape(a["cle"])}"><button class="gros vert">✅ C\'est changé</button></form></div>' for a in e.get("actions", []))
         pbs = "".join(f"<li>{html.escape(p['texte'])}</li>" for p in e.get("problemes", []))
@@ -453,6 +488,7 @@ class App(BaseHTTPRequestHandler):
         corps = (f'<div class=carte>{msg}<p>Dernier contrôle : <b>{html.escape(e.get("controle", "pas encore"))}</b> (tous les jours à 11 h 50 et 19 h 50)</p>'
                  '<form method=post><input type=hidden name=controler value=1><button class="gros">🔄 Contrôler maintenant</button></form></div>'
                  f'<h2>🔄 Dates à changer dans Amenitiz ({len(e.get("actions", []))})</h2>' + (acts or "<div class=carte>✅ Rien à changer.</div>") +
+                 (f'<h2>🤖 Changé tout seul par le robot</h2><div class=carte><ul>{fait_robot}</ul></div>' if fait_robot else "") +
                  f'<h2>⚠️ À regarder ({len(e.get("problemes", []))})</h2><div class=carte>' + (f"<ul>{pbs}</ul>" if pbs else "✅ Rien.") + '</div>'
                  f'<h2>Clients 115 et Département présents</h2><div class=carte style="overflow-x:auto"><table><tr><th>Org.</th><th>Ch.</th><th>Client</th><th>Départ Amenitiz</th><th>Fin PEC lue</th><th>Dernier e-mail</th><th>Arrêt</th></tr>{lig}</table></div>')
         self.envoyer(200, page("🏨 115 et Département", corps))
