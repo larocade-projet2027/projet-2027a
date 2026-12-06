@@ -287,6 +287,7 @@ class App(BaseHTTPRequestHandler):
                         x = morceau.strip().split(None, 1)
                         if len(x) == 2 and "@" in x[0]:
                             a = x[0].lower(); boites[a] = x[1].replace(" ", "") if a.endswith(("@gmail.com", "@googlemail.com")) else x[1].strip()
+                            if x[1].strip() == "-": boites.pop(a, None)  # « adresse - » = retirer la boite
                     r[k] = " ; ".join(f"{a} {c}" for a, c in boites.items())
                 elif k in SECRETS_CHAMPS:
                     if v: r[k] = v.replace(" ", "") if k == "gmail_code" else v
@@ -308,7 +309,7 @@ class App(BaseHTTPRequestHandler):
 <a class="gros gris" href="https://myaccount.google.com/apppasswords" target=_blank>Ouvrir la page Google du code spécial</a>
 {champ("sms_login", "3. SMS Gateway : identifiant (Username)", "Dans l'application SMS Gateway du téléphone : rubrique « Cloud server », ligne Username")}
 {champ("sms_mdp", "3. SMS Gateway : mot de passe (Password)", "Même rubrique, ligne Password")}
-{champ("autres_boites", "4. Autres boîtes Gmail à lire (secrétaire, Agoda…)", "Une boîte à la fois : l'adresse, un espace, puis le code de 16 lettres. Exemple : maseho81170@gmail.com abcd efgh ijkl mnop — puis « Enregistrer ». Les boîtes déjà mises sont gardées.")}
+{champ("autres_boites", "4. Autres boîtes Gmail à lire (secrétaire, Agoda…)", "Une boîte à la fois : l'adresse, un espace, puis le code (ou mot de passe). Exemple : maseho81170@gmail.com abcd efgh ijkl mnop — puis « Enregistrer ». Les boîtes déjà mises sont gardées. Pour RETIRER une boîte : l'adresse, un espace, puis un tiret « - ».")}
 {champ("gmail_adresse", "Adresse Gmail d'envoi")}
 {champ("dest_115", "Destinataires factures 115")}
 {champ("dest_cd", "Destinataire Conseil Départemental")}
