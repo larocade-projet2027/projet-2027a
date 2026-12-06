@@ -201,8 +201,8 @@ class App(BaseHTTPRequestHandler):
         if ch == "/sante":
             # Etat public resume (aucune donnee client) : pour le controle de Claude tous les 15 jours.
             e = lire(os.path.join(DATA, "etat.json"), {}); t = lire(os.path.join(DATA, "taches.json"), {})
-            pe = lire(os.path.join(DATA, "pec", "etat.json"), {})
-            return self.envoyer(200, json.dumps({"ok": True, "controle": e.get("date"), "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"),
+            pe = lire(os.path.join(DATA, "pec", "etat.json"), {}); ce = lire(os.path.join(DATA, "collecte-etat.json"), {})
+            return self.envoyer(200, json.dumps({"ok": True, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode")} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
         if ch.startswith("/api/pont/"): return self.route_pont(m, ch)

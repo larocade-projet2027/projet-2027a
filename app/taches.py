@@ -35,7 +35,7 @@ TACHES = [
     ("veille", "Surveillance des réponses attendues (Sandra / Chorus Pro…)", lambda d: True, [f"{h:02d}:23" for h in range(8, 22)], "reel"),
     ("soiree", "Factures Soirée étape et sociétés (arrivées du jour)", lambda d: True, ["20:52", "21:12"], "reel"),
     ("courrier", "Secrétaire : e-mails administratifs (impôts, Urssaf, banques…)", lambda d: True, ["07:30", "18:30"], "reel"),
-    ("collecte", "Collecteur 2027 : relève des boîtes Gmail (toutes les heures)", lambda d: True, [f"{h:02d}:41" for h in range(6, 23)], "reel"),
+    ("collecte", "Collecteur 2027 : relève des boîtes (toutes les 15 minutes)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (11, 26, 41, 56)], "reel"),
     ("agoda", "Agoda ↔ Amenitiz : branchement et nouvelles réservations Agoda", lambda d: True, ["09:34", "19:34"], "reel"),
 ]
 
@@ -353,7 +353,11 @@ def tache_collecte(r, mode):
                                  "objet": dec(h.get("Subject"))[:200], "date": (h.get("Date") or "")[:31]})
         except Exception as x: err.append(f"{adresse} : {str(x)[:60]}")
     C.ajouter_gmail(tous)
-    return f"{len(tous)} e-mail(s) relevé(s) sur {len(boites(r))} boîte(s) Gmail" + (f" ; erreurs : {'; '.join(err)}" if err else "")
+    ecrire(os.path.join(DATA, "collecte-etat.json"), {"boites": len(boites(r)), "en_erreur": len(err), "erreurs": [e.split(" : ")[1] if " : " in e else e for e in err],
+                                                      "adresses_en_erreur": [e.split(" : ")[0] for e in err], "quand": datetime.now().strftime("%d/%m %H:%M")})
+    signaler("collecte", [f"La boîte {e} ne s'ouvre pas" for e in err], r, "Collecteur : une boîte ne s'ouvre pas",
+             "Vérifiez l'adresse et le mot de passe dans les Réglages (case 4). Pour une adresse Infomaniak, l'accès IMAP doit être autorisé.")
+    return f"{len(tous)} e-mail(s) relevé(s) sur {len(boites(r))} boîte(s)" + (f" ; erreurs : {'; '.join(err)}" if err else "")
 
 # ---------- Agoda <-> Amenitiz ----------
 def tache_agoda(r, mode):
