@@ -197,6 +197,7 @@ class App(BaseHTTPRequestHandler):
             return self.envoyer(200, json.dumps({"ok": True, "controle": e.get("date"), "problemes": e.get("problemes", []), "version": e.get("version"),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode")} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
+        if ch.startswith("/api/pont/"): return self.route_pont(m, ch)
         r = lire(REGLAGES, {})
         if ch == "/entrer": return self.entrer(m, r)
         if not self.session(): return self.aller("/entrer")
@@ -209,6 +210,7 @@ class App(BaseHTTPRequestHandler):
         if ch == "/reglages": return self.page_reglages(m)
         if ch == "/secretaire": return self.page_secretaire(m)
         if ch == "/restaurant": return self.page_restaurant(m)
+        if ch in ("/carte", "/menu.json", "/api/admin/menu", "/api/admin/stock"): return self.route_carte(m, ch)
         if ch == "/taches": return self.page_taches(m)
         if ch == "/sms": return self.page_sms(m)
         if ch == "/api/echeances":
@@ -312,9 +314,60 @@ class App(BaseHTTPRequestHandler):
             try:
                 c = R.nouvelle_commande(json.loads(self.rfile.read(min(n, 100000)).decode()))
                 if c: return self.envoyer(200, json.dumps({"ok": True, "number": c["numero"]}), "application/json")
+            except ValueError as e:
+                if str(e).startswith("INDISPO:"):
+                    return self.envoyer(409, json.dumps({"ok": False, "error": "indisponible", "item": str(e)[8:]}, ensure_ascii=False), "application/json; charset=utf-8")
             except Exception: pass
             return self.envoyer(400, json.dumps({"ok": False}), "application/json")
         self.envoyer(404, "")
+
+    def corps_brut(self, maxi=2000000):
+        n = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(min(n, maxi))
+
+    def route_pont(self, m, ch):
+        # Petit programme de l'ordinateur de Pamiers : imprime les commandes et garde la carte pareille des deux cotes.
+        import restaurant as R
+        if not R.cle_pont_ok(self.headers.get("X-Cle-Pont") or ""): return self.envoyer(403, "{}", "application/json")
+        J = lambda v: self.envoyer(200, json.dumps(v, ensure_ascii=False), "application/json; charset=utf-8")
+        if ch == "/api/pont/commandes":
+            R.pont_contact(); return J(R.a_imprimer())
+        if ch == "/api/pont/fait" and m == "POST":
+            f = json.loads(self.corps_brut() or b"{}"); R.marquer_imprime(int(f["numero"]), f.get("ok"), f.get("info", "")); return J({"ok": True})
+        if ch == "/api/pont/carte":
+            if m == "POST":
+                try: R.enregistrer_carte(self.corps_brut(), "pamiers"); return J({"ok": True, "empreinte": R.empreinte(R.carte_octets())})
+                except Exception as e: return self.envoyer(400, json.dumps({"ok": False, "erreur": str(e)[:100]}), "application/json")
+            b = R.carte_octets(); return self.envoyer(200, b, "application/json; charset=utf-8", (("X-Empreinte", R.empreinte(b)),))
+        if ch == "/api/pont/etat" and m == "POST":
+            f = json.loads(self.corps_brut() or b"{}")
+            if isinstance(f.get("stock"), dict): R.ecrire(R.chemin("stock.json"), {str(k): int(v) for k, v in f["stock"].items()})
+            if isinstance(f.get("epuises"), list): R.ecrire(R.chemin("epuises.json"), [int(x) for x in f["epuises"]])
+            R.pont_contact(menu_local=bool(f.get("menu_local")), version_pont=str(f.get("version", ""))[:20], imprimante=str(f.get("imprimante", ""))[:80])
+            return J({"stock_envois": R.stock_envois()})
+        return self.envoyer(404, "{}", "application/json")
+
+    def route_carte(self, m, ch):
+        # Page de gestion de la carte (la meme qu'a Pamiers : micro + ecrit), protegee par le code.
+        import restaurant as R
+        if ch == "/carte":
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gestion.html"), "rb") as h: return self.envoyer(200, h.read())
+        if ch == "/menu.json": return self.envoyer(200, R.carte_octets() or b'{"categories":[]}', "application/json; charset=utf-8")
+        if ch == "/api/admin/menu" and m == "POST":
+            try: R.enregistrer_carte(self.corps_brut(), "serveur"); return self.envoyer(200, '{"ok":true}', "application/json")
+            except Exception: return self.envoyer(400, '{"ok":false}', "application/json")
+        if ch == "/api/admin/stock":
+            if m == "POST":
+                try:
+                    f = json.loads(self.corps_brut() or b"{}"); n = f.get("n")
+                    if n is not None and n != "":
+                        n = int(n)
+                        if not 0 <= n <= 9999: raise ValueError
+                    else: n = None
+                    return self.envoyer(200, json.dumps(R.changer_stock(int(f["id"]), n)), "application/json")
+                except Exception: return self.envoyer(400, '{"ok":false}', "application/json")
+            return self.envoyer(200, json.dumps(R.stock()), "application/json")
+        return self.envoyer(404, "")
 
     def page_restaurant(self, m):
         import restaurant as R
@@ -326,20 +379,36 @@ class App(BaseHTTPRequestHandler):
         if q.get("ticket"):
             t = next((t for t in R.lire(R.chemin("tickets.json"), []) if str(t["numero"]) == q["ticket"][0]), None)
             if not t: return self.envoyer(404, page("Ticket", "<div class=carte>Ticket introuvable.</div>"))
-            corps = R.STYLE_TICKET + '<button class=np onclick="print()" style="font-size:22px;padding:14px;width:100%">🖨 Imprimer les 3 tickets</button>' + "".join(R.ticket_html(t, s) for s in ("cuisine", "reception", "facture"))
+            corps = (R.STYLE_TICKET + '<p class=np style="font-size:17px">La facture officielle est imprimée à Pamiers par la Brother.</p>'
+                     '<button class=np onclick="print()" style="font-size:22px;padding:14px;width:100%">🖨 Imprimer ces tickets</button>' + "".join(R.ticket_html(t, s) for s in ("cuisine", "reception")))
             return self.envoyer(200, f"<!DOCTYPE html><html lang=fr><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Ticket {t['numero']}</title></head><body>{corps}</body></html>")
         e = R.etat(); tickets = R.lire(R.chemin("tickets.json"), [])[-40:][::-1]; att = [c for c in R.commandes() if not c.get("ticket")]
+        pt = R.pont(); toutes = {c["numero"]: c for c in R.commandes()}
+        if R.pont_actif(3): etat_i = f'<p class=ok>✅ Imprimante de Pamiers reliée (dernier contact {pt.get("contact_txt", "")[11:]})</p>'
+        elif pt.get("contact"): etat_i = f'<p class=ko>⚠️ Ordinateur de Pamiers sans nouvelles depuis le {html.escape(pt.get("contact_txt", ""))} : les commandes attendent et s’imprimeront dès son retour.</p>'
+        else: etat_i = '<p class=ko>⏳ Imprimante de Pamiers pas encore reliée.</p>'
+        if pt.get("menu_local") is False: etat_i += '<p class=ko>⚠️ Le logiciel du menu de Pamiers ne répond pas (réparation automatique en cours).</p>'
+        for a in R.alertes(): etat_i += f'<p class=ko>⚠️ {html.escape(a)}</p>'
+        def impr(t):
+            ps = [toutes.get(n, {}).get("pamiers") for n in t.get("commandes", []) if toutes.get(n, {}).get("brut")]
+            if not ps: return ""
+            if all(p and p.get("ok") for p in ps): return "🖨 ✅"
+            if any(p and not p.get("ok") for p in ps): return "❌ " + html.escape(next(p["info"] for p in ps if p and not p.get("ok")))
+            return "⏳"
         hote = (self.headers.get("Host") or "").split(":")[0]
         menu = "https://menu." + hote
         etat_c = f'<p class=ok>✅ Carte copiée depuis Pamiers le {e["derniere_copie"]}</p>' if e.get("derniere_copie") else ""
         if e.get("erreur"): etat_c += f'<p class=ko>⚠️ {html.escape(e["erreur"])}</p>'
         lst = "".join(f'<tr><td><a href="/restaurant?ticket={t["numero"]}">Bon {t["numero"]}</a></td><td>{R.nom_table(t["table"])}</td><td>{t["heure"][11:]}</td>'
-                      f'<td>{R.eur(sum(l["qte"] * l["prix"] for l in t["lignes"]))}</td></tr>' for t in tickets)
-        corps = (f'<div class=carte><h2>🍽️ Menu des clients</h2>{etat_c}<a class="gros gris" href="{menu}/?table=1" target=_blank>Voir le menu (table 1)</a>'
+                      f'<td>{R.eur(sum(l["qte"] * l["prix"] for l in t["lignes"]))}</td><td>{impr(t)}</td></tr>' for t in tickets)
+        modif = f'<p><small>Carte modifiée le {html.escape(pt["carte_modifiee"])}</small></p>' if pt.get("carte_modifiee") else ""
+        corps = (f'<div class=carte><h2>🎤 La carte</h2>{modif}<a class="gros vert" href="/carte">🎤 Changer la carte (à la voix ou par écrit)</a></div>'
+                 f'<div class=carte><h2>🖨 Impression à Pamiers</h2>{etat_i}</div>'
+                 f'<div class=carte><h2>🍽️ Menu des clients</h2>{etat_c}<a class="gros gris" href="{menu}/?table=1" target=_blank>Voir le menu (table 1)</a>'
                  f'<a class="gros gris" href="{menu}/?tablette=1" target=_blank>Mode tablette (choix de la table)</a>'
                  f'<form method=post><input type=hidden name=copier value=1><button class="gros">🔄 Recopier la carte de Pamiers maintenant</button></form></div>'
                  f'<div class=carte><h2>Commandes</h2><p>{len(att)} commande(s) en attente de regroupement (90 s par table).</p>'
-                 f'<table><tr><th>Bon</th><th>Table</th><th>Heure</th><th>Total</th></tr>{lst or "<tr><td colspan=4>Aucune commande pour l’instant.</td></tr>"}</table></div>')
+                 f'<table><tr><th>Bon</th><th>Table</th><th>Heure</th><th>Total</th><th>Pamiers</th></tr>{lst or "<tr><td colspan=5>Aucune commande pour l’instant.</td></tr>"}</table></div>')
         self.envoyer(200, page("🍽️ Restaurant La Rocade", corps))
 
     def page_taches(self, m):
@@ -475,6 +544,7 @@ if __name__ == "__main__":
     import restaurant
     threading.Thread(target=restaurant.boucle_copie, daemon=True).start()
     threading.Thread(target=restaurant.boucle_regroupe, daemon=True).start()
+    threading.Thread(target=restaurant.boucle_alertes, daemon=True).start()
     import taches
     threading.Thread(target=taches.boucle, args=(reglages,), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8000), App).serve_forever()

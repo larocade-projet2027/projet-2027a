@@ -1,7 +1,7 @@
 # Projet 2027 - Restaurant La Rocade : menu QR des clients, commandes, 3 tickets (cuisine, reception, facture).
 # Copie du logiciel de Pamiers (C:\CommandeQR). Tant que la source est "pamiers", la carte est recopiee
 # toutes les 10 minutes depuis l'ordinateur de Pamiers (ou Ivo la modifie a la voix).
-import html, json, os, threading, time, urllib.request
+import hashlib, hmac, html, json, os, threading, time, urllib.request
 from datetime import datetime
 
 DOSSIER = "/data/restaurant"
@@ -11,6 +11,10 @@ ATTENTE_TABLE = 90  # secondes : les commandes d'une meme table sont regroupees 
 HOTEL = ["Hôtel La Rocade", "18 impasse Lavoisier, 09100 Pamiers", "SASU PIC 09 - SIREN 918377763", "TVA FR09918377763",
          "hotelrocade@gmx.fr - www.hotelrocade.com - 06 60 89 84 17"]
 VERROU = threading.Lock()
+# Pont avec l'ordinateur de Pamiers (impression sur la Brother + carte dans les deux sens).
+# Seule l'empreinte de la cle est ici (depot public) ; la cle elle-meme est dans C:\CommandeQR\pont-cle.txt a Pamiers.
+CLE_PONT_EMPREINTE = "4492a45088509e630accf229fb6a5d43cd24769a051653d390bea1cc1724840a"
+ATTENTE_ALERTE = 300  # secondes : au-dela, une commande non imprimee a Pamiers devient une alerte
 
 def chemin(*p): return os.path.join(DOSSIER, *p)
 
@@ -31,13 +35,16 @@ def importer(tout=True):
     """Recopie la carte (et la page client) depuis l'ordinateur de Pamiers."""
     e = etat()
     try:
-        for f in (FICHIERS if tout or not os.path.exists(chemin("index.html")) else ["menu.json"]):
+        liste = FICHIERS if tout or not os.path.exists(chemin("index.html")) else ["menu.json"]
+        if pont_actif(): liste = [f for f in liste if f != "menu.json"]  # la carte passe alors par le pont
+        for f in liste:
             with urllib.request.urlopen(f"{SOURCE}/{'' if f == 'index.html' else f}", timeout=30) as h: b = h.read()
             if f == "menu.json": json.loads(b)  # verifie que la carte est valide avant de la remplacer
             os.makedirs(os.path.dirname(chemin(f)), exist_ok=True)
             with open(chemin(f) + ".tmp", "wb") as h: h.write(b)
             os.replace(chemin(f) + ".tmp", chemin(f))
-        with urllib.request.urlopen(f"{SOURCE}/api/epuises", timeout=20) as h: ecrire(chemin("epuises.json"), json.loads(h.read()))
+        if not pont_actif():
+            with urllib.request.urlopen(f"{SOURCE}/api/epuises", timeout=20) as h: ecrire(chemin("epuises.json"), json.loads(h.read()))
         e.update(derniere_copie=datetime.now().strftime("%d/%m/%Y %H:%M"), erreur=None)
     except Exception as x:
         e["erreur"] = f"{datetime.now():%d/%m %H:%M} : copie impossible depuis Pamiers ({str(x)[:80]})"
@@ -63,6 +70,7 @@ def nouvelle_commande(corps):
     for it in corps.get("items", [])[:80]:
         p = par_id.get(it.get("id"))
         if not p: continue
+        if p.get("off") or p.get("id") in set(lire(chemin("epuises.json"), [])): raise ValueError("INDISPO:" + p["name"])
         q = max(1, min(int(it.get("qty") or 1), 50))
         lignes.append({"id": p["id"], "nom": p["name"] + (f" ({p['size']})" if p.get("size") else ""), "qte": q, "prix": float(p["price"]),
                        "note": str(it.get("note") or "")[:300], "g": p.get("g"), "alcool": bool(p.get("alcool"))})
@@ -74,7 +82,9 @@ def nouvelle_commande(corps):
             if oid and c.get("orderId") == oid: return c  # renvoi du meme envoi : pas de doublon
         num = max([c["numero"] for c in liste] or [0]) + 1
         c = {"numero": num, "orderId": oid, "table": table, "heure": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-             "commentaire": str(corps.get("comment") or "")[:300], "lignes": lignes, "ticket": None}
+             "commentaire": str(corps.get("comment") or "")[:300], "lignes": lignes, "ticket": None, "pamiers": None,
+             "brut": {"table": table, "comment": str(corps.get("comment") or "")[:300],
+                      "items": [{"id": l["id"], "qty": l["qte"], "note": l["note"][:200]} for l in lignes][:60]}}
         liste.append(c); ecrire(chemin("commandes.json"), liste[-3000:])
     return c
 
@@ -133,3 +143,90 @@ STYLE_TICKET = """<style>body{font-family:system-ui,sans-serif}.ticket{width:72m
 .ticket h1{font-size:18px;text-align:center;margin:0 0 4px}.ticket h2{font-size:22px;text-align:center;margin:4px 0}.ticket p{margin:3px 0}.l{font-size:16px;border-bottom:1px dotted #ccc;padding:3px 0}
 table{width:100%;border-collapse:collapse;margin-top:6px}td{padding:2px 0;vertical-align:top}.r{text-align:right;white-space:nowrap}.t td{font-weight:700;border-top:1px solid #000}
 @media print{.ticket{border:0}.np{display:none}}</style>"""
+
+
+# ---------------- Pont avec Pamiers ----------------
+def cle_pont_ok(cle):
+    return bool(cle) and hmac.compare_digest(hashlib.sha256(cle.encode()).hexdigest(), CLE_PONT_EMPREINTE)
+
+def pont(): return lire(chemin("pont.json"), {})
+
+def pont_actif(minutes=15):
+    t = pont().get("contact")
+    return bool(t) and time.time() - t < minutes * 60
+
+def pont_contact(**infos):
+    p = pont(); p.update(infos); p["contact"] = time.time(); p["contact_txt"] = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    ecrire(chemin("pont.json"), p)
+
+def a_imprimer():
+    """Commandes recues sur le serveur, pas encore passees a l'imprimante de Pamiers."""
+    out = []
+    for c in commandes():
+        if c.get("brut") and not c.get("pamiers"):
+            corps = dict(c["brut"]); corps["orderId"] = (f"p27-{c['numero']}-" + (c.get("orderId") or ""))[:64]
+            out.append({"numero": c["numero"], "corps": corps})
+    return out
+
+def marquer_imprime(numero, ok, info=""):
+    with VERROU:
+        liste = commandes()
+        for c in liste:
+            if c["numero"] == numero:
+                c["pamiers"] = {"ok": bool(ok), "info": str(info)[:200], "heure": datetime.now().strftime("%d/%m %H:%M:%S")}
+        ecrire(chemin("commandes.json"), liste)
+
+def carte_octets():
+    try:
+        with open(chemin("menu.json"), "rb") as h: return h.read()
+    except Exception: return b""
+
+def empreinte(b): return hashlib.sha256(b).hexdigest()
+
+def enregistrer_carte(b, origine):
+    """Enregistre une nouvelle carte (verifiee), garde l'ancienne dans l'historique."""
+    m = json.loads(b)
+    if not m.get("categories"): raise ValueError("carte vide")
+    os.makedirs(chemin("cartes"), exist_ok=True)
+    ancien = carte_octets()
+    if ancien:
+        with open(chemin("cartes", f"carte-{datetime.now():%Y-%m-%d_%H-%M-%S}-{origine}.json"), "wb") as h: h.write(ancien)
+        anciens = sorted(os.listdir(chemin("cartes")))
+        for f in anciens[:-200]: os.remove(chemin("cartes", f))
+    with open(chemin("menu.json") + ".tmp", "wb") as h: h.write(b)
+    os.replace(chemin("menu.json") + ".tmp", chemin("menu.json"))
+    p = pont(); p["carte_modifiee"] = f"{datetime.now():%d/%m/%Y %H:%M} ({'vous, sur le serveur' if origine == 'serveur' else 'ordinateur de Pamiers'})"
+    ecrire(chemin("pont.json"), p)
+
+def stock(): return lire(chemin("stock.json"), {})
+
+def changer_stock(id_, n):
+    with VERROU:
+        st = stock()
+        if n is None: st.pop(str(id_), None)
+        else: st[str(id_)] = int(n)
+        ecrire(chemin("stock.json"), st)
+        q = lire(chemin("stock_envois.json"), []); q.append({"id": int(id_), "n": n}); ecrire(chemin("stock_envois.json"), q[-200:])
+    return st
+
+def stock_envois():
+    with VERROU:
+        q = lire(chemin("stock_envois.json"), []); ecrire(chemin("stock_envois.json"), []); return q
+
+def alertes():
+    """Ce qui ne va pas cote restaurant (lu par le controle automatique et la page)."""
+    a = []
+    maintenant = time.time()
+    for c in commandes():
+        if c.get("brut") and not c.get("pamiers"):
+            if maintenant - time.mktime(time.strptime(c["heure"], "%Y-%m-%d %H:%M:%S")) > ATTENTE_ALERTE:
+                a.append("Commandes du menu pas encore imprimées à Pamiers (ordinateur de Pamiers éteint ?)"); break
+    return a
+
+def boucle_alertes():
+    while True:
+        try:
+            with open(chemin("alerte.txt") + ".tmp", "w") as h: h.write("\n".join(alertes()))
+            os.replace(chemin("alerte.txt") + ".tmp", chemin("alerte.txt"))
+        except Exception: pass
+        time.sleep(30)

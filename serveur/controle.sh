@@ -48,6 +48,11 @@ if [ -f "$DOSSIER/app/restaurant.py" ]; then
   fi
 fi
 
+# 5b2. Commandes du menu pas imprimees a Pamiers depuis plus de 5 minutes ?
+if [ -s /var/lib/projet2027/restaurant/alerte.txt ]; then
+  PROBLEMES+=("Commandes du menu pas encore imprimees a Pamiers (ordinateur de Pamiers eteint ?)")
+fi
+
 # 5c. Taches automatiques en echec ?
 if grep -q '"ok": false' /var/lib/projet2027/taches.json 2>/dev/null; then
   PROBLEMES+=("Une tache automatique a echoue (voir Taches)")
