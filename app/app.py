@@ -222,6 +222,7 @@ class App(BaseHTTPRequestHandler):
         if ch in ("/carte", "/menu.json", "/api/admin/menu", "/api/admin/stock"): return self.route_carte(m, ch)
         if ch == "/taches": return self.page_taches(m)
         if ch == "/pec": return self.page_pec(m)
+        if ch == "/collecteur": return self.page_collecteur()
         if ch == "/sms": return self.page_sms(m)
         if ch == "/api/echeances":
             if m == "POST":
@@ -486,6 +487,23 @@ class App(BaseHTTPRequestHandler):
                  f'<div class=carte><h2>Commandes</h2><p>{len(att)} commande(s) en attente de regroupement (90 s par table).</p>'
                  f'<table><tr><th>Bon</th><th>Table</th><th>Heure</th><th>Total</th><th>Pamiers</th></tr>{lst or "<tr><td colspan=5>Aucune commande pour l’instant.</td></tr>"}</table></div>')
         self.envoyer(200, page("🍽️ Restaurant La Rocade", corps))
+
+    def page_collecteur(self):
+        import collecteur as C
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); cat = q.get("cat", [""])[0]; boite = q.get("boite", [""])[0]
+        tous = C.tout(); compte = {}
+        for x in tous: compte[x["cat"]] = compte.get(x["cat"], 0) + 1
+        ordre = [c for c, _, _ in C.CATEGORIES if c != "pub"] + ["autres", "pub"]
+        boutons = "".join(f'<a class="gros {"vert" if c == cat else "gris"}" style="padding:12px;font-size:17px;margin:8px 0 0" href="/collecteur?cat={c}">{C.NOMS[c]} ({compte.get(c, 0)})</a>' for c in ordre)
+        liste = [x for x in tous if (not cat or x["cat"] == cat) and (not boite or x["boite"] == boite)][:200]
+        lig = "".join(f'<tr><td><small>{html.escape(x["jour"])}</small></td><td><b>{html.escape(x["objet"] or "(sans objet)")}</b><br><small>{html.escape(x["de"])}</small>'
+                      f'<br><small style="color:#1f3a5f">📬 {html.escape(x["boite"])}{"" if cat else " · " + C.NOMS[x["cat"]]}</small></td></tr>' for x in liste)
+        boites = sorted({x["boite"] for x in tous})
+        corps = (f'<div class=carte><p>Toutes vos boîtes au même endroit : <b>{len(tous)}</b> e-mails récents, triés automatiquement. Vos boîtes ne sont jamais modifiées.</p>'
+                 f'<a class="gros {"vert" if not cat else "gris"}" style="padding:12px;font-size:17px;margin:8px 0 0" href="/collecteur">📥 Tout ({len(tous)})</a>{boutons}</div>'
+                 f'<div class=carte style="overflow-x:auto"><h2>{C.NOMS.get(cat, "📥 Tout")}</h2><table>{lig or "<tr><td>Rien pour l’instant.</td></tr>"}</table></div>'
+                 f'<div class=carte><small>Boîtes reliées : {html.escape(", ".join(boites))}</small></div>')
+        self.envoyer(200, page("📬 Collecteur 2027", corps))
 
     def page_pec(self, m):
         import pec as P, taches as T

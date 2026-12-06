@@ -35,6 +35,7 @@ TACHES = [
     ("veille", "Surveillance des réponses attendues (Sandra / Chorus Pro…)", lambda d: True, [f"{h:02d}:23" for h in range(8, 22)], "reel"),
     ("soiree", "Factures Soirée étape et sociétés (arrivées du jour)", lambda d: True, ["20:52", "21:12"], "reel"),
     ("courrier", "Secrétaire : e-mails administratifs (impôts, Urssaf, banques…)", lambda d: True, ["07:30", "18:30"], "reel"),
+    ("collecte", "Collecteur 2027 : relève des boîtes Gmail (toutes les heures)", lambda d: True, [f"{h:02d}:41" for h in range(6, 23)], "reel"),
     ("agoda", "Agoda ↔ Amenitiz : branchement et nouvelles réservations Agoda", lambda d: True, ["09:34", "19:34"], "reel"),
 ]
 
@@ -268,7 +269,7 @@ PUB = r"newsletter|promo|offre sp[ée]ciale|webinar|d[ée]couvrez|black friday|s
 
 def boites(r):
     """comptabilite.larocade (code des Reglages) + les autres boites dont Ivo a mis le code (adresse code ; adresse code)."""
-    b = [(r["gmail_adresse"], r["gmail_code"])]
+    b = [(r["gmail_adresse"], r["gmail_code"])]  # (Gmail : imap.gmail.com ; autres domaines : voir hote_imap)
     for morceau in (r.get("autres_boites") or "").replace("\n", ";").split(";"):
         x = morceau.split()
         if len(x) >= 2 and "@" in x[0]: b.append((x[0], "".join(x[1:])))
@@ -290,13 +291,20 @@ def recevoir_gmx(boite, brut):
         att.append({"id": mid, "boite": boite, "de": dec(h.get("From"))[:120], "objet": dec(h.get("Subject"))[:200], "date": (h.get("Date") or "")[:22]})
     ecrire(GMX_ATTENTE, att[-3000:]); return n
 
+def hote_imap(adresse):
+    d = adresse.split("@")[-1].lower()
+    if d in ("gmail.com", "googlemail.com"): return "imap.gmail.com"
+    if "gmx" in d: return "imap.gmx.net"
+    return "mail.infomaniak.com"  # adresse unique a notre nom de domaine (Infomaniak)
+
 def tache_courrier(r, mode):
+    import collecteur as C
     vus = set(lire(os.path.join(DATA, "courrier-vus.json"), [])); premier = not vus
-    trouves, erreurs = [], []
+    trouves, erreurs, tous = [], [], []
     depuis = (date.today() - timedelta(days=2)).strftime("%d-%b-%Y")
     for adresse, code in boites(r):
         try:
-            with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30) as M:
+            with imaplib.IMAP4_SSL(hote_imap(adresse), timeout=30) as M:
                 M.login(adresse, code); M.select("INBOX", readonly=True)
                 typ, ids = M.search(None, f"(SINCE {depuis})")
                 for i in (ids[0].split() if ids and ids[0] else [])[-300:]:
@@ -304,6 +312,7 @@ def tache_courrier(r, mode):
                     h = email.message_from_bytes(d[0][1]); mid = h.get("Message-ID", "") or f"{adresse}-{i}"
                     if mid in vus: continue
                     vus.add(mid); de = dec(h.get("From")).lower(); obj = dec(h.get("Subject"))
+                    tous.append({"id": mid, "boite": adresse, "de": dec(h.get("From"))[:120], "objet": obj[:200], "date": (h.get("Date") or "")[:31]})
                     if re.search(PUB, obj.lower()): continue
                     if any(x in de for x in ADMIN_DE) or re.search(ADMIN_OBJET, obj.lower()):
                         trouves.append({"boite": adresse, "de": dec(h.get("From"))[:80], "objet": obj[:150], "date": h.get("Date", "")[:22],
@@ -317,6 +326,7 @@ def tache_courrier(r, mode):
             trouves.append({"boite": g["boite"], "de": g["de"][:80], "objet": obj[:150], "date": g["date"],
                             "urgent": bool(re.search(r"mise en demeure|relance|impay|huissier|dernier rappel|retard|refus", obj.lower()))})
     ecrire(os.path.join(DATA, "courrier-vus.json"), list(vus)[-20000:])
+    C.ajouter_gmail(tous)
     hist = lire(os.path.join(DATA, "courrier.json"), []); hist = (hist + trouves)[-500:]; ecrire(os.path.join(DATA, "courrier.json"), hist)
     if trouves and not premier:
         txt = "\n".join(("🔴 " if t["urgent"] else "- ") + f"{t['objet']} — de {t['de']} (boîte {t['boite']})" for t in trouves)
@@ -325,6 +335,25 @@ def tache_courrier(r, mode):
     if erreurs: signaler("courrier", erreurs, r, "une boîte mail ne s'ouvre plus", "Le code Gmail spécial de cette boîte a peut-être été supprimé : il faut en refaire un.")
     else: signaler("courrier", [], r, "une boîte mail ne s'ouvre plus")
     return f"{len(trouves)} e-mail(s) administratif(s) sur {len(boites(r))} boîte(s)" + (f" ; erreurs : {len(erreurs)}" if erreurs else "")
+
+def tache_collecte(r, mode):
+    """Releve toutes les heures les boites Gmail (sans alerter : le tri est sur la page Collecteur)."""
+    import collecteur as C
+    tous, err = [], []
+    depuis = (date.today() - timedelta(days=2)).strftime("%d-%b-%Y")
+    for adresse, code in boites(r):
+        try:
+            with imaplib.IMAP4_SSL(hote_imap(adresse), timeout=30) as M:
+                M.login(adresse, code); M.select("INBOX", readonly=True)
+                typ, ids = M.search(None, f"(SINCE {depuis})")
+                for i in (ids[0].split() if ids and ids[0] else [])[-300:]:
+                    typ, d = M.fetch(i, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID SUBJECT FROM DATE)])")
+                    h = email.message_from_bytes(d[0][1])
+                    tous.append({"id": h.get("Message-ID", "") or f"{adresse}-{i}", "boite": adresse, "de": dec(h.get("From"))[:120],
+                                 "objet": dec(h.get("Subject"))[:200], "date": (h.get("Date") or "")[:31]})
+        except Exception as x: err.append(f"{adresse} : {str(x)[:60]}")
+    C.ajouter_gmail(tous)
+    return f"{len(tous)} e-mail(s) relevé(s) sur {len(boites(r))} boîte(s) Gmail" + (f" ; erreurs : {'; '.join(err)}" if err else "")
 
 # ---------- Agoda <-> Amenitiz ----------
 def tache_agoda(r, mode):
@@ -358,7 +387,7 @@ def tache_agoda(r, mode):
     return ("Agoda branché (réservation Agoda vue dans Amenitiz)" if branche else "Agoda pas encore vu dans Amenitiz") + f" ; {len(nouvelles)} nouvel(s) e-mail(s) Agoda"
 
 FONCTIONS = {"menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
-             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda}
+             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte}
 
 def lancer(cle, r):
     e = etat(); t = e.setdefault(cle, {}); mode = t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)
