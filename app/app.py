@@ -586,7 +586,10 @@ class App(BaseHTTPRequestHandler):
         total = sum(e.get("montant", 0) for _, e in ouvertes)
         cartes = [f'<div class=carte><b>{len(ouvertes)} factures pas payées : {total:,.2f} €</b>'.replace(",", " ") +
                   f'<br><small>Dernier contrôle : {html.escape(st.get("controle", "pas encore"))} · Qonto : {"✅ branché" if st.get("qonto") else "❌ pas encore (Réglages n° 5)"}</small></div>']
+        petites = [x for x in ouvertes if x[1].get("montant", 0) < 100 and not x[1].get("decision")]
+        if petites: cartes.append(f'<div class=carte><small>{len(petites)} petites factures de moins de 100 € (souvent des clients du comptoir) ne sont pas affichées.</small></div>')
         for k, e in ouvertes:
+            if (k, e) in petites: continue
             dec = e.get("decision") or "à choisir"
             coul = {"relancer": "#2e7d32", "non": "#999"}.get(dec, "#e65100")
             envois = ", ".join(x[:10] for x in e.get("envois", [])) or "aucune"
