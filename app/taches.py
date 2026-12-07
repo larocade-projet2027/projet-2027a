@@ -232,8 +232,10 @@ def tache_soiree(r, mode):
     signaler("soiree_pamiers", [], r, "factures Soirée étape")
     auj = date.today(); liste = [a for a in d.get("arrivees", []) if a_facturer(a, auj)]
     if not liste: return "Aucune arrivée Soirée étape / société aujourd'hui."
-    factures = A.vf("invoices.json", {"department_id": 1130838, "period": "this_month", "per_page": 100})
-    du_jour = [f for f in factures if f.get("issue_date") == auj.isoformat() and f.get("kind") in ("vat", "proforma")]
+    # Meme lecture que les autres taches (sans filtre department_id cote VosFactures, qui renvoyait 401 le 07/12) ; tri local par departement
+    factures = A.factures_recentes(2)
+    du_jour = [f for f in factures if f.get("issue_date") == auj.isoformat() and f.get("kind") in ("vat", "proforma")
+               and str(f.get("department_id") or "1130838") == "1130838"]
     def trouvee(a):
         ch = chambre_de(a.get("commentaire")); tot = montant(a.get("total"))
         for f in du_jour:
