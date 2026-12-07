@@ -385,6 +385,9 @@ class App(BaseHTTPRequestHandler):
             f = json.loads(self.corps_brut(5000000) or b"{}")
             n = T.recevoir_gmx(str(f.get("boite", "GMX"))[:80], str(f.get("brut", "")))
             return J({"ok": True, "recus": n})
+        if ch == "/api/pont/codes" and m == "POST":
+            import taches as T
+            T.recevoir_codes(json.loads(self.corps_brut() or b"{}")); return J({"ok": True})
         if ch == "/api/pont/arrivees" and m == "POST":
             f = json.loads(self.corps_brut() or b"{}"); garde = ("id", "nom", "entreprise", "commentaire", "arrivee", "depart", "total", "source")
             arr = [{k: str(a.get(k, ""))[:300] for k in garde} for a in f.get("arrivees", [])[:300] if isinstance(a, dict)]

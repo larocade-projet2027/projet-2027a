@@ -37,6 +37,7 @@ TACHES = [
     ("courrier", "Secrétaire : e-mails administratifs (impôts, Urssaf, banques…)", lambda d: True, ["07:30", "18:30"], "reel"),
     ("collecte", "Collecteur 2027 : relève des boîtes (toutes les 15 minutes)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (11, 26, 41, 56)], "reel"),
     ("agoda", "Agoda ↔ Amenitiz : branchement et nouvelles réservations Agoda", lambda d: True, ["09:34", "19:34"], "reel"),
+    ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20"], "reel"),
 ]
 
 def etat(): return lire(FICH, {})
@@ -394,8 +395,31 @@ def tache_agoda(r, mode):
     st["init"] = True; st["vus"] = list(vus)[-2000:]; ecrire(os.path.join(DATA, "agoda.json"), st)
     return ("Agoda branché (réservation Agoda vue dans Amenitiz)" if branche else "Agoda pas encore vu dans Amenitiz") + f" ; {len(nouvelles)} nouvel(s) e-mail(s) Agoda"
 
+# ---------- Codes des chambres (Lock Manager, ordinateur de Pamiers) ----------
+# Le pont de Pamiers envoie C:\\CommandeQR\\data\\codes-chambres.json (sans les chiffres des codes).
+# Le lundi et le vendredi, si les codes du jour ne sont pas faits a 13 h 50, Ivo est prevenu tout de suite.
+CODES = os.path.join(DATA, "codes-chambres.json")
+
+def recevoir_codes(f):
+    ecrire(CODES, {"recu": datetime.now().strftime("%Y-%m-%d %H:%M"), "fait_le": str(f.get("fait_le", ""))[:20],
+                   "periode": str(f.get("periode", ""))[:80], "paquets": f.get("paquets_imprimes"),
+                   "chambres": [{"chambre": str(c.get("chambre", ""))[:6], "etat": str(c.get("etat", ""))[:60]} for c in f.get("chambres", [])[:60] if isinstance(c, dict)]})
+
+def tache_codes(r, mode):
+    c = lire(CODES, {}); auj = date.today().isoformat()
+    pb = []
+    if not str(c.get("fait_le", "")).startswith(auj):
+        pb.append(f"Les codes des chambres d'aujourd'hui ne sont pas encore faits (derniers codes : {c.get('fait_le') or 'inconnu'}).")
+    else:
+        rates = [x["chambre"] for x in c.get("chambres", []) if "fait" not in x.get("etat", "") and "long" not in x.get("etat", "")]
+        if rates: pb.append("Codes pas faits pour les chambres : " + ", ".join(rates))
+    signaler("codes", pb, r, "codes des chambres de La Rocade",
+             "Que faire : vérifier que l'ordinateur de La Rocade est allumé avec Lock Manager ouvert, puis demander à Claude « fais les codes ». "
+             "Sinon, faire les codes à la main dans Lock Manager (Temporary Guest Code), sans agrandir la fenêtre.")
+    return "⚠️ " + " ; ".join(pb) if pb else f"✅ Codes faits le {c.get('fait_le')} ({len(c.get('chambres', []))} chambres)"
+
 FONCTIONS = {"menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
-             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte}
+             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes}
 
 def lancer(cle, r):
     e = etat(); t = e.setdefault(cle, {}); mode = t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)
