@@ -23,7 +23,7 @@ DEFAUTS = {
     "client_cd": "108938952",
     "sms_login": "",
 }
-SECRETS_CHAMPS = ("vf_cle", "gmail_code", "sms_mdp", "autres_boites")
+SECRETS_CHAMPS = ("vf_cle", "gmail_code", "sms_mdp", "autres_boites", "qonto_login", "qonto_cle")
 
 def lire(f, d):
     try:
@@ -224,6 +224,7 @@ class App(BaseHTTPRequestHandler):
         if ch == "/pec": return self.page_pec(m)
         if ch == "/collecteur": return self.page_collecteur()
         if ch == "/sms": return self.page_sms(m)
+        if ch == "/relances": return self.page_relances(m)
         if ch == "/api/echeances":
             if m == "POST":
                 n = int(self.headers.get("Content-Length") or 0)
@@ -310,6 +311,9 @@ class App(BaseHTTPRequestHandler):
 {champ("sms_login", "3. SMS Gateway : identifiant (Username)", "Dans l'application SMS Gateway du téléphone : rubrique « Cloud server », ligne Username")}
 {champ("sms_mdp", "3. SMS Gateway : mot de passe (Password)", "Même rubrique, ligne Password")}
 {champ("autres_boites", "4. Autres boîtes Gmail à lire (secrétaire, Agoda…)", "Une boîte à la fois : l'adresse, un espace, puis le code (ou mot de passe). Exemple : maseho81170@gmail.com abcd efgh ijkl mnop — puis « Enregistrer ». Les boîtes déjà mises sont gardées. Pour RETIRER une boîte : l'adresse, un espace, puis un tiret « - ».")}
+{champ("qonto_login", "5. Qonto : identifiant API (login)", "Qonto → Paramètres → Intégrations et partenariats → Clé API : ligne « Identifiant ». Lecture seule.")}
+{champ("qonto_cle", "5. Qonto : clé secrète API", "Même page Qonto : ligne « Clé secrète ». Sert seulement à voir les paiements reçus.")}
+<a class="gros gris" href="https://app.qonto.com/" target=_blank>Ouvrir Qonto</a>
 {champ("gmail_adresse", "Adresse Gmail d'envoi")}
 {champ("dest_115", "Destinataires factures 115")}
 {champ("dest_cd", "Destinataire Conseil Départemental")}
@@ -566,6 +570,34 @@ class App(BaseHTTPRequestHandler):
                           f'<button name=action value=lancer class="gros" style="margin:0;padding:12px;font-size:16px">▶ Lancer</button>'
                           f'<button name=action value={autre} class="gros gris" style="margin:0;padding:12px;font-size:16px">Passer en {"réel" if autre == "reel" else "essai"}</button></form></div>')
         self.envoyer(200, page("⚙️ Tâches automatiques", msg + "".join(cartes)))
+
+    def page_relances(self, m):
+        import relances as RL
+        st = RL.lire(RL.FICH, {"factures": {}}); fac = st.setdefault("factures", {}); msg = ""
+        if m == "POST":
+            f = self.formulaire(); k = f.get("id", "")
+            if k in fac:
+                if f.get("email") is not None and f.get("email", "").strip(): fac[k]["email"] = f["email"].strip()[:120]
+                if f.get("action") in ("relancer", "non"): fac[k]["decision"] = f["action"]
+                if f.get("action") == "payee": fac[k]["payee"] = f"payée (dit par Ivo le {date.today():%d/%m})"
+                RL.ecrire(RL.FICH, st); msg = "<p class=ok>✅ Enregistré.</p>"
+        lignes = sorted(fac.items(), key=lambda x: (x[1].get("payee") is not None, x[1].get("categorie") != "societe", -x[1].get("montant", 0)))
+        ouvertes = [(k, e) for k, e in lignes if not e.get("payee")]
+        total = sum(e.get("montant", 0) for _, e in ouvertes)
+        cartes = [f'<div class=carte><b>{len(ouvertes)} factures pas payées : {total:,.2f} €</b>'.replace(",", " ") +
+                  f'<br><small>Dernier contrôle : {html.escape(st.get("controle", "pas encore"))} · Qonto : {"✅ branché" if st.get("qonto") else "❌ pas encore (Réglages n° 5)"}</small></div>']
+        for k, e in ouvertes:
+            dec = e.get("decision") or "à choisir"
+            coul = {"relancer": "#2e7d32", "non": "#999"}.get(dec, "#e65100")
+            envois = ", ".join(x[:10] for x in e.get("envois", [])) or "aucune"
+            cartes.append(f'<div class=carte style="border-left:10px solid {coul}"><b>{html.escape(e.get("client", ""))}</b><br>'
+                          f'{html.escape(e.get("numero", ""))} du {html.escape(e.get("date", ""))} · <b>{e.get("montant", 0):.2f} €</b> · {html.escape(e.get("categorie", ""))}<br>'
+                          f'<small>Relance : <b>{html.escape(dec)}</b> · déjà envoyées : {envois}</small>'
+                          f'<form method=post><input type=hidden name=id value={k}><input name=email placeholder="e-mail du client" value="{html.escape(e.get("email") or e.get("email_vf") or "")}">'
+                          f'<div style="display:flex;gap:6px"><button name=action value=relancer class="gros vert" style="padding:12px;font-size:16px">Relancer</button>'
+                          f'<button name=action value=non class="gros gris" style="padding:12px;font-size:16px">Ne pas relancer</button>'
+                          f'<button name=action value=payee class="gros gris" style="padding:12px;font-size:16px">Déjà payée</button></div></form></div>')
+        self.envoyer(200, page("💶 Relances factures", msg + "".join(cartes)))
 
     def page_sms(self, m):
         r = reglages(); msg = ""

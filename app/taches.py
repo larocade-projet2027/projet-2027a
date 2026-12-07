@@ -37,6 +37,7 @@ TACHES = [
     ("courrier", "Secrétaire : e-mails administratifs (impôts, Urssaf, banques…)", lambda d: True, ["07:30", "18:30"], "reel"),
     ("collecte", "Collecteur 2027 : relève des boîtes (toutes les 15 minutes)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (11, 26, 41, 56)], "reel"),
     ("agoda", "Agoda ↔ Amenitiz : branchement et nouvelles réservations Agoda", lambda d: True, ["09:34", "19:34"], "reel"),
+    ("relances", "Relances des factures impayées (Qonto + e-mails aux clients)", lambda d: d.weekday() < 5, ["10:17"], "essai"),
     ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20"], "reel"),
 ]
 
@@ -419,7 +420,7 @@ def tache_codes(r, mode):
     return "⚠️ " + " ; ".join(pb) if pb else f"✅ Codes faits le {c.get('fait_le')} ({len(c.get('chambres', []))} chambres)"
 
 FONCTIONS = {"menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
-             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes}
+             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes, "relances": lambda r, mode: __import__("relances").tache(r, mode)}
 
 def lancer(cle, r):
     e = etat(); t = e.setdefault(cle, {}); mode = t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)
