@@ -42,7 +42,7 @@ def vf(r, chemin, params=None, methode="GET", corps=None, brut=False):
         try:
             with urllib.request.urlopen(req, timeout=60) as h: return h.read() if brut else json.load(h)
         except urllib.error.HTTPError as x:
-            if essai == 2 or x.code not in (401, 429, 502, 503): raise RuntimeError(f"VosFactures {chemin} page {p.get('page', '-')} : HTTP {x.code}")
+            if essai == 2 or x.code not in (401, 429, 502, 503): raise RuntimeError(f"VosFactures {chemin} {p.get('date_from', '')} page {p.get('page', '-')} : HTTP {x.code}")
             time.sleep(5 * (essai + 1))
 
 def reste(f): return round(float(f.get("price_gross") or 0) - float(f.get("paid") or 0), 2)
@@ -54,15 +54,20 @@ def categorie(f, r):
     return "societe"
 
 def impayees(r):
-    """Factures 2026 de La Rocade pas payees, hors clients du comptoir."""
-    tout, n = [], 1
-    while n <= 40:
-        # Meme lecture que les autres taches (pas de filtre kind/department_id cote VosFactures : risque d'erreur 401) ; tri local
-        lot = vf(r, "invoices.json", {"period": "more", "date_from": DEBUT, "date_to": date.today().isoformat(), "page": n, "per_page": 100})
-        if not isinstance(lot, list): raise RuntimeError(f"VosFactures : réponse inattendue page {n}")
-        tout += lot
-        if len(lot) < 100: break
-        n += 1; time.sleep(1)
+    """Factures 2026 de La Rocade pas payees, hors clients du comptoir.
+    Lecture par tranches de 60 jours (comme factures_recentes) : une seule grande periode renvoyait 401 le 08/12."""
+    tout, vus = [], set()
+    d1 = date.fromisoformat(DEBUT); fin = date.today()
+    while d1 <= fin:
+        d2 = min(d1 + timedelta(days=59), fin); n = 1
+        while n <= 20:
+            lot = vf(r, "invoices.json", {"period": "more", "date_from": d1.isoformat(), "date_to": d2.isoformat(), "page": n, "per_page": 100})
+            if not isinstance(lot, list): raise RuntimeError(f"VosFactures : réponse inattendue ({d1:%d/%m})")
+            for f in lot:
+                if f.get("id") not in vus: vus.add(f.get("id")); tout.append(f)
+            if len(lot) < 100: break
+            n += 1; time.sleep(1)
+        d1 = d2 + timedelta(days=1); time.sleep(1)
     out = []
     for f in tout:
         if f.get("kind") != "vat": continue
