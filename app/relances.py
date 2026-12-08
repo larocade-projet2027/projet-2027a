@@ -53,21 +53,27 @@ def categorie(f, r):
     if cid in [x.strip() for x in r.get("client_cd", "").split(",")]: return "CD"
     return "societe"
 
+BLOQUEES = []  # tranches de dates que VosFactures a refusees (401) au dernier passage
+
 def impayees(r):
     """Factures 2026 de La Rocade pas payees, hors clients du comptoir.
     Lecture par tranches de 60 jours (comme factures_recentes) : une seule grande periode renvoyait 401 le 08/12."""
-    tout, vus = [], set()
+    tout, vus = [], set(); BLOQUEES.clear()
     d1 = date.fromisoformat(DEBUT); fin = date.today()
     while d1 <= fin:
         d2 = min(d1 + timedelta(days=59), fin); n = 1
         while n <= 20:
-            lot = vf(r, "invoices.json", {"period": "more", "date_from": d1.isoformat(), "date_to": d2.isoformat(), "page": n, "per_page": 100})
+            try: lot = vf(r, "invoices.json", {"period": "more", "date_from": d1.isoformat(), "date_to": d2.isoformat(), "page": n, "per_page": 100})
+            except RuntimeError as x:
+                if "HTTP 401" not in str(x): raise
+                BLOQUEES.append(f"{d1:%d/%m}-{d2:%d/%m}"); break  # tranche refusee par VosFactures : on continue avec les autres
             if not isinstance(lot, list): raise RuntimeError(f"VosFactures : réponse inattendue ({d1:%d/%m})")
             for f in lot:
                 if f.get("id") not in vus: vus.add(f.get("id")); tout.append(f)
             if len(lot) < 100: break
             n += 1; time.sleep(1)
         d1 = d2 + timedelta(days=1); time.sleep(1)
+    if BLOQUEES and not tout: raise RuntimeError(f"VosFactures refuse toutes les lectures (401) : {', '.join(BLOQUEES)}")
     out = []
     for f in tout:
         if f.get("kind") != "vat": continue
@@ -180,4 +186,4 @@ def tache(r, mode):
         envoyer(r, POUR_IVO, "💶 Relances factures La Rocade", "Bonjour Ivo,\n\n" + "\n".join(lignes) + "\n\nTout voir et choisir : page « Relances » du Projet 2027.\n\nLe serveur Projet 2027", copie=False)
     if not st.get("deja_lance"): st["deja_lance"] = True; ecrire(FICH, st)
     total = sum(e["montant"] for e in fac.values() if not e.get("payee"))
-    return f"{len([e for e in fac.values() if not e.get('payee')])} impayées ({total:.0f} €) ; {len(payees)} payée(s) vue(s) ; {len(envoyes)} relance(s){' (essai)' if mode != 'reel' else ''}" + ("" if credits is not None else (err_qonto or " ; Qonto pas branché"))
+    return f"{len([e for e in fac.values() if not e.get('payee')])} impayées ({total:.0f} €) ; {len(payees)} payée(s) vue(s) ; {len(envoyes)} relance(s){' (essai)' if mode != 'reel' else ''}" + ("" if credits is not None else (err_qonto or " ; Qonto pas branché")) + (f" ; périodes refusées par VosFactures : {', '.join(BLOQUEES)}" if BLOQUEES else "")
