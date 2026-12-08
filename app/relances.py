@@ -37,7 +37,7 @@ def vf(r, chemin, params=None, methode="GET", corps=None, brut=False):
     p = dict(params or {}); p["api_token"] = r["vf_cle"]
     url = f"https://{r['vf_domaine']}/{chemin}?{urllib.parse.urlencode(p)}"
     req = urllib.request.Request(url, method=methode, data=json.dumps(corps).encode() if corps is not None else None,
-                                 headers={"Accept": "application/json", "Content-Type": "application/json"})
+                                 headers={"Accept": "application/json", **({"Content-Type": "application/json"} if corps is not None else {})})
     with urllib.request.urlopen(req, timeout=60) as h: return h.read() if brut else json.load(h)
 
 def reste(f): return round(float(f.get("price_gross") or 0) - float(f.get("paid") or 0), 2)
@@ -52,12 +52,14 @@ def impayees(r):
     """Factures 2026 de La Rocade pas payees, hors clients du comptoir."""
     tout, n = [], 1
     while n <= 40:
-        lot = vf(r, "invoices.json", {"period": "more", "date_from": DEBUT, "date_to": date.today().isoformat(), "kind": "vat", "page": n, "per_page": 100})
+        # Meme lecture que les autres taches (pas de filtre kind/department_id cote VosFactures : risque d'erreur 401) ; tri local
+        lot = vf(r, "invoices.json", {"period": "more", "date_from": DEBUT, "date_to": date.today().isoformat(), "page": n, "per_page": 100})
         tout += lot
         if len(lot) < 100: break
         n += 1
     out = []
     for f in tout:
+        if f.get("kind") != "vat": continue
         if str(f.get("department_id")) != DEPARTEMENT_ROCADE or f.get("status") == "paid" or reste(f) <= 0: continue
         if SUR_PLACE.search(str(f.get("payment_type") or "")): continue
         out.append(f)
@@ -119,7 +121,8 @@ def tache(r, mode):
     fac = st.setdefault("factures", {})
     liste = impayees(r)
     ids = {str(f["id"]) for f in liste}
-    credits = qonto_credits(r, DEBUT)
+    try: credits = qonto_credits(r, DEBUT); err_qonto = ""
+    except Exception as x: credits = None; err_qonto = f" ; Qonto en erreur ({str(x)[:60]})"
     payees, envoyes, a_appeler, sans_mail, nouvelles = [], [], [], [], []
     for f in liste:
         k = str(f["id"]); e = fac.setdefault(k, {})
@@ -166,4 +169,4 @@ def tache(r, mode):
         envoyer(r, POUR_IVO, "💶 Relances factures La Rocade", "Bonjour Ivo,\n\n" + "\n".join(lignes) + "\n\nTout voir et choisir : page « Relances » du Projet 2027.\n\nLe serveur Projet 2027", copie=False)
     if not st.get("deja_lance"): st["deja_lance"] = True; ecrire(FICH, st)
     total = sum(e["montant"] for e in fac.values() if not e.get("payee"))
-    return f"{len([e for e in fac.values() if not e.get('payee')])} impayées ({total:.0f} €) ; {len(payees)} payée(s) vue(s) ; {len(envoyes)} relance(s){' (essai)' if mode != 'reel' else ''}" + ("" if credits is not None else " ; Qonto pas branché")
+    return f"{len([e for e in fac.values() if not e.get('payee')])} impayées ({total:.0f} €) ; {len(payees)} payée(s) vue(s) ; {len(envoyes)} relance(s){' (essai)' if mode != 'reel' else ''}" + ("" if credits is not None else (err_qonto or " ; Qonto pas branché"))
