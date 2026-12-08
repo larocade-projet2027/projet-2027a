@@ -5,7 +5,7 @@
 #    puis relance tous les 14 jours (3 fois maximum), ensuite previent Ivo qu'il faut appeler.
 # Mode essai : rien n'est envoye aux clients, Ivo recoit seulement ce qui serait envoye.
 # Aucune donnee client dans GitHub : tout est dans /data/relances.json sur le serveur.
-import json, os, re, smtplib, ssl, unicodedata, urllib.parse, urllib.request
+import json, os, re, smtplib, ssl, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from datetime import date, datetime, timedelta
 from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
@@ -38,7 +38,12 @@ def vf(r, chemin, params=None, methode="GET", corps=None, brut=False):
     url = f"https://{r['vf_domaine']}/{chemin}?{urllib.parse.urlencode(p)}"
     req = urllib.request.Request(url, method=methode, data=json.dumps(corps).encode() if corps is not None else None,
                                  headers={"Accept": "application/json", **({"Content-Type": "application/json"} if corps is not None else {})})
-    with urllib.request.urlopen(req, timeout=60) as h: return h.read() if brut else json.load(h)
+    for essai in range(3):  # VosFactures renvoie parfois 401/429 quand on enchaine les pages : petite pause et nouvel essai
+        try:
+            with urllib.request.urlopen(req, timeout=60) as h: return h.read() if brut else json.load(h)
+        except urllib.error.HTTPError as x:
+            if essai == 2 or x.code not in (401, 429, 502, 503): raise RuntimeError(f"VosFactures {chemin} page {p.get('page', '-')} : HTTP {x.code}")
+            time.sleep(5 * (essai + 1))
 
 def reste(f): return round(float(f.get("price_gross") or 0) - float(f.get("paid") or 0), 2)
 
@@ -54,9 +59,10 @@ def impayees(r):
     while n <= 40:
         # Meme lecture que les autres taches (pas de filtre kind/department_id cote VosFactures : risque d'erreur 401) ; tri local
         lot = vf(r, "invoices.json", {"period": "more", "date_from": DEBUT, "date_to": date.today().isoformat(), "page": n, "per_page": 100})
+        if not isinstance(lot, list): raise RuntimeError(f"VosFactures : réponse inattendue page {n}")
         tout += lot
         if len(lot) < 100: break
-        n += 1
+        n += 1; time.sleep(1)
     out = []
     for f in tout:
         if f.get("kind") != "vat": continue
