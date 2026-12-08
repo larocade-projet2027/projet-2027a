@@ -161,10 +161,10 @@ def tache(r, mode):
     ecrire(FICH, st)
     # Message a Ivo seulement s'il y a du nouveau
     lignes = []
-    if payees: lignes += ["💶 Payées (vues sur Qonto) :"] + [f"- {f['number']} {f['buyer_name'][:40]} : {reste(f):.2f} €" for f in payees]
-    if envoyes: lignes += [("📨 Relances ENVOYÉES :" if mode == "reel" else "📨 Relances qui SERAIENT envoyées (mode essai, rien envoyé) :")] + [f"- {f['number']} {f['buyer_name'][:40]} → {a} (relance {n})" for f, a, n in envoyes]
-    if a_appeler: lignes += ["📞 Déjà 3 relances sans paiement, il faut appeler :"] + [f"- {f['number']} {f['buyer_name'][:40]} : {reste(f):.2f} €" for f in a_appeler]
-    if nouvelles and st.get("deja_lance"): lignes += ["🆕 Nouvelles factures pas payées (à choisir : relancer ou non) :"] + [f"- {f['number']} {f['buyer_name'][:40]} : {reste(f):.2f} €" for f in nouvelles if categorie(f, r) == "societe"]
+    if payees: lignes += ["💶 Payées (vues sur Qonto) :"] + [f"- {f['number']} {(f.get('buyer_name') or '')[:40]} : {reste(f):.2f} €" for f in payees]
+    if envoyes: lignes += [("📨 Relances ENVOYÉES :" if mode == "reel" else "📨 Relances qui SERAIENT envoyées (mode essai, rien envoyé) :")] + [f"- {f['number']} {(f.get('buyer_name') or '')[:40]} → {a} (relance {n})" for f, a, n in envoyes]
+    if a_appeler: lignes += ["📞 Déjà 3 relances sans paiement, il faut appeler :"] + [f"- {f['number']} {(f.get('buyer_name') or '')[:40]} : {reste(f):.2f} €" for f in a_appeler]
+    if nouvelles and st.get("deja_lance"): lignes += ["🆕 Nouvelles factures pas payées (à choisir : relancer ou non) :"] + [f"- {f['number']} {(f.get('buyer_name') or '')[:40]} : {reste(f):.2f} €" for f in nouvelles if categorie(f, r) == "societe"]
     if lignes:
         envoyer(r, POUR_IVO, "💶 Relances factures La Rocade", "Bonjour Ivo,\n\n" + "\n".join(lignes) + "\n\nTout voir et choisir : page « Relances » du Projet 2027.\n\nLe serveur Projet 2027", copie=False)
     if not st.get("deja_lance"): st["deja_lance"] = True; ecrire(FICH, st)
