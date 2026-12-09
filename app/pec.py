@@ -14,7 +14,7 @@ from html import unescape
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor"))
 DATA = "/data/pec"
-EXPEDITEURS = {"115": ["herissonbellor.fr", "siao115", "dk.hb@wanadoo.fr", "sr.hb@orange.fr"], "CD": ["ariege.fr"]}
+EXPEDITEURS = {"115": ["herissonbellor.fr", "siao115", "dk.hb@wanadoo.fr", "sr.hb@orange.fr"], "CD": ["ariege.fr"], "PREF": ["ariege.gouv.fr"]}
 JOURS_LECTURE = 120  # premier passage : e-mails des 4 derniers mois
 
 def chemin(*p): return os.path.join(DATA, *p)
@@ -128,6 +128,7 @@ def organisme_client(a):
     t = norm(" ".join(a.get(k, "") for k in ("nom", "entreprise", "commentaire")))
     if re.search(r"conseil|consej|connsej|depart[ea]?m[ae]n?t|\bcd\b|\bdsd\b", t): return "CD"
     if re.search(r"\b115\b|sandra|siao|herisson", t): return "115"
+    if re.search(r"pr[ea]fect", t): return "PREF"
     return None
 
 def clients():
@@ -155,6 +156,82 @@ def concerne(e, c):
 def premier_du_mois_suivant(d):
     m = (d.replace(day=28) + timedelta(days=4)).replace(day=1)
     return (m.replace(day=28) + timedelta(days=4)).replace(day=1) if d.day >= 26 else m
+
+
+# ---------------- Creation automatique dans Amenitiz (regles d'Ivo du 09/12/2026) ----------------
+# Chaque prise en charge recue (115, Departement, Prefecture) pour quelqu'un qui n'est pas a l'hotel devient une reservation
+# dans Amenitiz, faite par le robot de Chrome (connexion Amenitiz de l'ordinateur), avec la chambre choisie ici,
+# le nombre de nuits de l'e-mail et le commentaire « N° // 115 » (ou Conseil Departemental, ou Prefecture).
+# Le robot verifie d'abord dans Amenitiz que la personne n'y est pas deja (jamais de doublon).
+CHAMBRES_SOCIAL = [156, 155, 154, 157, 153, 150, 149, 148, 147, 146, 145, 144, 142, 141, 140, 101, 102, 103, 104]  # jamais de bungalow, jamais 139/143 (premium)
+LIBELLE = {"115": "Facture Sandra 115", "CD": "Conseil Départemental // Facture Sandra Conseil Départemental", "PREF": "Préfecture"}
+MOIS = {"janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6, "juillet": 7, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12}
+
+def lire_texte_libre(e):
+    """E-mail du Departement / de la Prefecture : nom (Mme / M. X) et date de fin (« jusqu'au 17 decembre », ou une date)."""
+    t = e.get("objet", "") + " \n " + e.get("texte", "")[:2500] + " " + " ".join(e.get("pdf_texte", []))[:2000]
+    n = norm(t)
+    nom = None
+    m = re.search(r"\b(?i:mme|madame|mr|m\.|monsieur|mlle)\s+([A-ZÀ-Ü][A-ZÀ-Ü'\-]{2,}(?:\s+[A-ZÀ-Ü][A-ZÀ-Ü'\-]{2,})?)", t)
+    if m: nom = m.group(1).strip()
+    fin = None
+    an = int(e["quand"][:4]); recu = date.fromisoformat(e["quand"][:10])
+    m = re.search(r"jusqu.?(?:au|a)\s+(?:\w+\s+)?(\d{1,2})\s+([a-z]+)(?:\s+(\d{4}))?", n)
+    if m and m.group(2) in MOIS:
+        a = int(m.group(3) or an); fin = date(a, MOIS[m.group(2)], int(m.group(1)))
+        if fin < recu: fin = date(a + 1, fin.month, fin.day)
+    if not fin:
+        m = re.search(r"(?:jusqu.?(?:au|a)|au)\s+(\d\d/\d\d/\d{4})", n)
+        if m: fin = jour(m.group(1))
+    debut = recu
+    m = re.search(r"(?:du|a partir du|des le)\s+(?:\w+\s+)?(\d{1,2})\s+([a-z]+)(?:\s+(\d{4}))?\s+(?:au|jusqu)", n)
+    if m and m.group(2) in MOIS:
+        try: debut = date(int(m.group(3) or an), MOIS[m.group(2)], int(m.group(1)))
+        except Exception: pass
+    enfants = len(re.findall(r"\benfants?\b|\bbebe\b|\bnourrisson\b", n)) > 0
+    return {"nom": nom, "du": debut, "au": fin, "enfant": enfants}
+
+def chambre_libre(presents, deja_pris):
+    occ = set(deja_pris)
+    for c in presents:
+        for x in re.findall(r"(?<!\d)(1\d\d)(?!\d)", re.sub(r"(?i)an[cs]ien+\s*\d{3}", "", c.get("commentaire", ""))): occ.add(int(x))
+    return next((n for n in CHAMBRES_SOCIAL if n not in occ), None)
+
+def creations(mails, presents, auj):
+    """Liste des reservations a creer (cle unique : jamais deux fois la meme)."""
+    faits = set(lire(chemin("faits.json"), [])); robot = lire(chemin("robot.json"), {})
+    pris, out, pb = [], [], []
+    for e in mails:
+        if e["quand"][:10] < (auj - timedelta(days=10)).isoformat() or e.get("arret"): continue
+        cas = []
+        if e["organisme"] == "115":
+            for f in e.get("fiches", []):
+                du, au = jour(f.get("du", "")), jour(f.get("au", ""))
+                if not (du and au and f.get("personnes")): continue
+                p = f["personnes"][0]
+                cas.append({"nom": p["nom"], "prenom": p.get("prenom", ""), "du": du, "au": au,
+                            "enfants": sum(1 for x in f["personnes"][1:] if (x.get("age") or "").replace(",", ".").split(".")[0].isdigit() and int((x.get("age") or "0").replace(",", ".").split(".")[0]) < 18),
+                            "adultes": 1 + sum(1 for x in f["personnes"][1:] if not ((x.get("age") or "").replace(",", ".").split(".")[0].isdigit() and int((x.get("age") or "0").replace(",", ".").split(".")[0]) < 18))})
+        else:
+            x = lire_texte_libre(e)
+            if x["nom"] and x["au"]: cas.append({"nom": x["nom"], "prenom": "Mme" if re.search(r"\b(mme|madame)\b", norm(e["texte"] + e["objet"])) else "M.", "du": x["du"], "au": x["au"], "adultes": 1, "enfants": 1 if x["enfant"] else 0})
+            elif re.search(r"accueil|mise a l.abri|prise en charge|heberg", norm(e["objet"] + e["texte"][:500])):
+                pb.append({"cle": f"illisible-{e['id']}", "texte": f"{e['organisme']} : e-mail du {e['quand'][:10]} « {e['objet'][:80]} » : je n'ai pas pu lire le nom ou la date de fin. Réservation à créer à la main si besoin."})
+        for c in cas:
+            if c["au"] <= auj: continue  # sejour deja fini
+            if any(mots(c["nom"]) & set(p["mots"]) for p in presents): continue  # deja a l'hotel
+            cle = f"creer-{e['organisme']}-{norm(c['nom']).replace(' ', '')}-{c['du']}-{c['au']}"
+            if cle in faits or cle in robot and robot[cle].get("ok"): continue
+            if any(o["cle"] == cle for o in out): continue
+            arrivee = max(c["du"], auj)
+            ch = chambre_libre(presents, pris)
+            if ch: pris.append(ch)
+            out.append({"type": "creer", "cle": cle, "organisme": e["organisme"], "nom": c["nom"].upper(), "prenom": c["prenom"],
+                        "arrivee": arrivee.isoformat(), "depart": c["au"].isoformat(), "nuits": (c["au"] - arrivee).days,
+                        "adultes": max(1, c.get("adultes", 1)), "enfants": c.get("enfants", 0), "chambre": ch,
+                        "commentaire": f"{ch or '?'} OK // {LIBELLE[e['organisme']]} // {c['nom'].upper()} {c['prenom']} // créé auto (e-mail du {e['quand'][8:10]}/{e['quand'][5:7]})",
+                        "email": e["objet"][:100]})
+    return out, pb
 
 # ---------------- Controle ----------------
 def controler(r, lire_mails=True):
@@ -215,7 +292,24 @@ def controler(r, lire_mails=True):
             problemes.append({"cle": f"facture-{e['id']}", "texte": f"🧾 {e['organisme']} réclame une facture ({e['quand'][:10]}) : « {e['objet'][:90]} ». Il faut la faire et l'envoyer."})
     faits = set(lire(chemin("faits.json"), []))
     actions = [a for a in actions if a["cle"] not in faits]
-    etat = {"controle": datetime.now().strftime("%d/%m/%Y %H:%M"), "actions": actions, "robot_fait": lire(chemin("etat.json"), {}).get("robot_fait", [])[-30:], "problemes": problemes, "fiches": sorted(fiches, key=lambda f: (f["organisme"], f["chambre"])),
+    # 115 : e-mail d'arret -> le robot met le depart (au plus tot aujourd'hui : Amenitiz refuse le passe)
+    for c in presents:
+        if c["organisme"] != "115": continue
+        les = [e for e in mails if concerne(e, c)]
+        pec_ = [(e, f) for e in les for f in e.get("fiches", []) if f.get("au")]
+        der = max(pec_, key=lambda x: (jour(x[1]["au"]) or date.min, x[0]["quand"]), default=None)
+        arr = next((e for e in sorted(les, key=lambda e: e["quand"], reverse=True) if e["arret"]), None)
+        if not arr or (der and arr["quand"] < der[0]["quand"]): continue
+        d_arr = max([jour(x) for x in arr.get("dates", []) if jour(x)] or [auj])
+        dep = jour(c.get("depart", ""))
+        if dep and dep > max(d_arr, auj):
+            k = f"arret-{c.get('id')}-{arr['id'][-12:]}"
+            if k not in faits:
+                actions.append({"cle": k, "id": c.get("id"), "qui": (c.get("entreprise") or c.get("nom") or "?"), "chambre": c["chambre"], "avant": fr(dep), "apres": fr(max(d_arr, auj)),
+                                "lien": "", "pourquoi": f"115 : e-mail d'arrêt du {arr['quand'][:10]} (fin le {fr(d_arr)})" + (" — Amenitiz refuse les dates passées : départ mis à aujourd'hui" if d_arr < auj else "")})
+    a_creer, pb_creer = creations(mails, presents, auj)
+    problemes += pb_creer
+    etat = {"controle": datetime.now().strftime("%d/%m/%Y %H:%M"), "actions": actions, "creer": a_creer, "robot_fait": lire(chemin("etat.json"), {}).get("robot_fait", [])[-30:], "problemes": problemes, "fiches": sorted(fiches, key=lambda f: (f["organisme"], f["chambre"])),
             "nouveaux_mails": [{"quand": e["quand"], "organisme": e["organisme"], "objet": e["objet"]} for e in nouveaux]}
     ecrire(chemin("etat.json"), etat)
     return etat
@@ -235,8 +329,13 @@ def prevenir(r, etat, envoyer_mail, pour):
     if neuf_p:
         lignes.append("\n⚠️ À regarder :")
         lignes += ["- " + p["texte"] for p in neuf_p]
-    if not (neuf_a or neuf_p): return "rien de nouveau"
+    cr = lire(chemin("crees.json"), []); neuf_c = [x for x in cr if "cree-" + x.get("cle", "") not in deja]
+    if neuf_c:
+        lignes.append("\n🆕 Réservations faites tout seul dans Amenitiz (d'après les e-mails) :")
+        lignes += [f"- {'✅' if x.get('ok') else '❌ PAS FAIT'} {x.get('nom')} {x.get('prenom', '')} ({x.get('organisme')}) — chambre {x.get('chambre') or '?'} — {x.get('nuits')} nuit(s) — {x.get('info', '')}" for x in neuf_c]
+    if not (neuf_a or neuf_p or neuf_c):
+        ecrire(chemin("deja_signale.json"), list(deja)[-3000:]); return "rien de nouveau"
     envoyer_mail(r, pour, f"Projet 2027 : 115 / Département — {len(neuf_a)} date(s) à changer, {len(neuf_p)} point(s) à regarder",
                  "Bonjour Ivo,\n\n" + "\n".join(lignes) + "\n\nTout le détail, avec un bouton « Fait » pour chaque changement :\nhttps://200-234-73-222.sslip.io/pec\n\nLe serveur Projet 2027")
-    ecrire(chemin("deja_signale.json"), list(deja | {a["cle"] for a in neuf_a} | {p["cle"] for p in neuf_p})[-3000:])
+    ecrire(chemin("deja_signale.json"), list(deja | {a["cle"] for a in neuf_a} | {p["cle"] for p in neuf_p} | {"cree-" + x.get("cle", "") for x in neuf_c})[-3000:])
     return f"{len(neuf_a)} date(s) à changer, {len(neuf_p)} point(s) signalés à Ivo"

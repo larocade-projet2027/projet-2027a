@@ -26,7 +26,7 @@ def dernier_jour(d): return (d.replace(day=28) + timedelta(days=4)).replace(day=
 TACHES = [
     ("menu", "Contrôle du menu du restaurant (Pamiers)", lambda d: True, ["10:52", "13:52", "17:52", "20:52"], "reel"),
     ("alertes", "Alerte si le serveur a un problème", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (3, 18, 33, 48)], "reel"),
-    ("pec", "Contrôle 115 et Département (e-mails, PDF, dates Amenitiz)", lambda d: True, ["11:50", "19:50"], "reel"),
+    ("pec", "115 / Département / Préfecture : e-mails lus, réservations créées et dates changées dans Amenitiz (toutes les 15 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(7, 23) for m in (5, 20, 35, 50)], "reel"),
     ("secretaire", "Secrétaire du matin (échéances)", lambda d: True, ["07:45"], "reel"),
     ("prepa115", "Factures 115 : préparation", lambda d: d.day in (13, 28), ["10:40"], "essai"),
     ("envoi115", "Factures 115 : envoi à Sabine et Elodie", lambda d: d.day == 15 or d == dernier_jour(d), ["08:45"], "essai"),

@@ -457,12 +457,22 @@ class App(BaseHTTPRequestHandler):
             jobs = [{"cle": a["cle"], "id": a["id"], "apres": a["apres"], "avant": a["avant"], "qui": a["qui"], "chambre": a["chambre"]}
                     for a in e.get("actions", []) if a["cle"] not in faits and a["cle"] not in robot]
             return J({"jobs": jobs[:3]})
+        if ch == "/api/amz/jobs2":
+            # Nouveaux travaux (09/12/2026) : creer les reservations 115 / Departement / Prefecture lues dans les e-mails
+            e = P.lire(P.chemin("etat.json"), {}); faits = set(P.lire(P.chemin("faits.json"), []))
+            jobs = [j for j in e.get("creer", []) if j["cle"] not in faits and not (robot.get(j["cle"]) or {}).get("ok")
+                    and (robot.get(j["cle"]) or {}).get("essais", 0) < 3]
+            return J({"jobs": jobs[:3]})
         if ch == "/api/amz/canaux" and m == "POST":
             P.ecrire(P.chemin("canaux.json"), {"agoda": bool(corps.get("agoda")), "connexions": str(corps.get("connexions", ""))[:500], "quand": time.strftime("%d/%m/%Y %H:%M")})
             return J({"ok": True})
         if ch == "/api/amz/resultat" and m == "POST":
             k = str(corps.get("action", ""))
-            robot[k] = {"ok": bool(corps.get("ok")), "info": str(corps.get("info", ""))[:300], "quand": time.strftime("%d/%m/%Y %H:%M")}
+            robot[k] = {"ok": bool(corps.get("ok")), "info": str(corps.get("info", ""))[:300], "quand": time.strftime("%d/%m/%Y %H:%M"),
+                        "essais": (robot.get(k) or {}).get("essais", 0) + (0 if corps.get("ok") else 1)}
+            if k.startswith("creer-"):
+                j = next((x for x in P.lire(P.chemin("etat.json"), {}).get("creer", []) if x["cle"] == k), {})
+                cr = P.lire(P.chemin("crees.json"), []); cr.append(dict(j, ok=bool(corps.get("ok")), info=robot[k]["info"], quand=robot[k]["quand"])); P.ecrire(P.chemin("crees.json"), cr[-500:])
             P.ecrire(P.chemin("robot.json"), dict(list(robot.items())[-2000:]))
             if corps.get("ok"):
                 faits = P.lire(P.chemin("faits.json"), []); faits.append(k); P.ecrire(P.chemin("faits.json"), faits[-3000:])
@@ -589,6 +599,11 @@ class App(BaseHTTPRequestHandler):
             fi = "; ".join(f'{p["nom"]} {p["prenom"]}' + (f' du {f.get("du")} au {f.get("au")}' if f.get("du") else "") for f in x.get("fiches", []) for p in (f.get("personnes") or [{}])[:1] if p)
             return (("⛔ ARRÊT — " if x.get("arret") else "") + (fi or ("dates : " + ", ".join(x.get("dates", [])[:4]) if x.get("dates") else "")) +
                     ("<br><small>" + html.escape(x.get("texte", "")[:260]) + "</small>" if x.get("organisme") == "CD" or not fi else ""))
+        acr = e.get("creer", []); cr = P.lire(P.chemin("crees.json"), [])[-15:][::-1]
+        corps += (f'<h2>🆕 Réservations à créer par le robot ({len(acr)})</h2><div class=carte>' +
+                  ("<ul>" + "".join(f'<li><b>{html.escape(j["nom"])} {html.escape(j["prenom"])}</b> ({j["organisme"]}) — chambre {j["chambre"] or "?"} — du {j["arrivee"][8:]}/{j["arrivee"][5:7]} au {j["depart"][8:]}/{j["depart"][5:7]} ({j["nuits"]} nuit(s))'
+                                  + (f' <span class=ko>— robot : {html.escape((robot.get(j["cle"]) or {}).get("info", ""))}</span>' if robot.get(j["cle"]) and not robot[j["cle"]]["ok"] else "") + '</li>' for j in acr) + "</ul>" if acr else "✅ Rien à créer.") + '</div>'
+                  + ('<h2>🤖 Créé par le robot</h2><div class=carte><ul>' + "".join(f'<li>{"✅" if x.get("ok") else "❌"} {html.escape(x.get("nom", ""))} — ch. {x.get("chambre") or "?"} — {html.escape(x.get("info", ""))} ({html.escape(x.get("quand", ""))})</li>' for x in cr) + '</ul></div>' if cr else ""))
         mails = P.lire(P.chemin("emails.json"), [])[-25:][::-1]
         corps += ('<h2>📩 Derniers e-mails 115 et Département</h2><div class=carte style="overflow-x:auto"><table><tr><th>Reçu</th><th>Org.</th><th>Objet</th><th>Lu par le serveur</th></tr>' +
                   "".join(f'<tr><td>{html.escape(x["quand"][8:10] + "/" + x["quand"][5:7] + " " + x["quand"][11:16])}</td><td>{x["organisme"]}</td><td>{html.escape(x.get("objet", "")[:90])}</td><td>{resume(x)}</td></tr>' for x in mails) +
