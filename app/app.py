@@ -584,6 +584,15 @@ class App(BaseHTTPRequestHandler):
                  (f'<h2>🤖 Changé tout seul par le robot</h2><div class=carte><ul>{fait_robot}</ul></div>' if fait_robot else "") +
                  f'<h2>⚠️ À regarder ({len(e.get("problemes", []))})</h2><div class=carte>' + (f"<ul>{pbs}</ul>" if pbs else "✅ Rien.") + '</div>'
                  f'<h2>Clients 115 et Département présents</h2><div class=carte style="overflow-x:auto"><table><tr><th>Org.</th><th>Ch.</th><th>Client</th><th>Départ Amenitiz</th><th>Fin PEC lue</th><th>Dernier e-mail</th><th>Arrêt</th></tr>{lig}</table></div>')
+        # Derniers e-mails lus (115 et Departement), avec ce que le serveur en a compris
+        def resume(x):
+            fi = "; ".join(f'{p["nom"]} {p["prenom"]}' + (f' du {f.get("du")} au {f.get("au")}' if f.get("du") else "") for f in x.get("fiches", []) for p in (f.get("personnes") or [{}])[:1] if p)
+            return (("⛔ ARRÊT — " if x.get("arret") else "") + (fi or ("dates : " + ", ".join(x.get("dates", [])[:4]) if x.get("dates") else "")) +
+                    ("<br><small>" + html.escape(x.get("texte", "")[:260]) + "</small>" if x.get("organisme") == "CD" or not fi else ""))
+        mails = P.lire(P.chemin("emails.json"), [])[-25:][::-1]
+        corps += ('<h2>📩 Derniers e-mails 115 et Département</h2><div class=carte style="overflow-x:auto"><table><tr><th>Reçu</th><th>Org.</th><th>Objet</th><th>Lu par le serveur</th></tr>' +
+                  "".join(f'<tr><td>{html.escape(x["quand"][8:10] + "/" + x["quand"][5:7] + " " + x["quand"][11:16])}</td><td>{x["organisme"]}</td><td>{html.escape(x.get("objet", "")[:90])}</td><td>{resume(x)}</td></tr>' for x in mails) +
+                  '</table></div>')
         self.envoyer(200, page("🏨 115 et Département", corps))
 
     def page_taches(self, m):
