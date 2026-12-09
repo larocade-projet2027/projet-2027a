@@ -38,6 +38,7 @@ TACHES = [
     ("collecte", "Collecteur 2027 : relève des boîtes (toutes les 15 minutes)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (11, 26, 41, 56)], "reel"),
     ("agoda", "Agoda ↔ Amenitiz : branchement et nouvelles réservations Agoda", lambda d: True, ["09:34", "19:34"], "reel"),
     ("relances", "Relances des factures impayées (Qonto + e-mails aux clients)", lambda d: d.weekday() < 5, ["10:17"], "essai"),
+    ("cles", "Coffre des codes (VosFactures, Gmail) : contrôle et réparation", lambda d: True, [f"{h:02d}:07" for h in range(24)], "reel"),
     ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20"], "reel"),
 ]
 
@@ -421,7 +422,32 @@ def tache_codes(r, mode):
              "Sinon, faire les codes à la main dans Lock Manager (Temporary Guest Code), sans agrandir la fenêtre.")
     return "⚠️ " + " ; ".join(pb) if pb else f"✅ Codes faits le {c.get('fait_le')} ({len(c.get('chambres', []))} chambres)"
 
-FONCTIONS = {"menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
+# ---------- Coffre des codes : controle toutes les heures ----------
+def tache_cles(r, mode):
+    """Teste les codes VosFactures et Gmail. S'il ne marche plus, remet tout seul un ancien code du coffre qui marche ;
+    sinon previent Ivo une seule fois, avec quoi faire."""
+    import app as A
+    pb, faits = [], []
+    for k, nom, test, aide in (
+        ("vf_cle", "VosFactures", lambda v: A.test_vf(v, r["vf_domaine"]),
+         "VosFactures → Paramètres → Intégration → « Ajouter un nouveau code », puis le coller sur la page Réglages du serveur (case 1)."),
+        ("gmail_code", "Gmail", lambda v: A.test_gmail(r["gmail_adresse"], v),
+         "Créer un nouveau mot de passe d'application Google pour " + r.get("gmail_adresse", "") + ", puis le coller sur la page Réglages du serveur."),
+    ):
+        v = r.get(k)
+        if not v: continue
+        if test(v): A.coffre_garder(k, v); continue
+        bon = next((x["v"] for x in reversed(A.lire(A.COFFRE, {}).get(k, [])) if x.get("v") != v and test(x["v"])), None)
+        if bon:
+            rr = A.lire(A.REGLAGES, {}); rr[k] = bon; A.ecrire(A.REGLAGES, rr); faits.append(f"{nom} : ancien code remis tout seul")
+        else:
+            pb.append(f"Le code {nom} du serveur est refusé (désactivé ou supprimé chez {nom}). Que faire : {aide}")
+    try: signaler("cles", pb, r, "un code ne marche plus", "Tant que ce n'est pas fait, les tâches qui en ont besoin ne peuvent pas tourner.")
+    except Exception: pass  # si c'est Gmail qui est en panne, l'alerte reste affichee sur la page du serveur
+    if pb: raise RuntimeError(" ; ".join(pb))
+    return "✅ Codes VosFactures et Gmail OK" + (" (" + " ; ".join(faits) + ")" if faits else "")
+
+FONCTIONS = {"cles": tache_cles, "menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
              "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes, "relances": lambda r, mode: __import__("relances").tache(r, mode)}
 
 def lancer(cle, r):

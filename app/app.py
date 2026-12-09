@@ -35,6 +35,32 @@ def ecrire(f, v):
     with open(t, "w") as h: json.dump(v, h, ensure_ascii=False, indent=1)
     os.chmod(t, 0o600); os.replace(t, f)
 
+# ---------- Coffre des codes secrets ----------
+# Chaque code qui a marche est garde (10 derniers par case, fichier lisible seulement par le serveur, jamais affiche).
+# Un code ne peut pas etre efface depuis la page : on peut seulement le remplacer, et seulement par un code qui marche.
+COFFRE = os.path.join(DATA, "coffre.json")
+MASQUES = ("*", "\u2022", "\u25cf")  # codes recopies caches par des etoiles ou des points
+
+def coffre_garder(k, v):
+    if not v: return
+    c = lire(COFFRE, {}); l = [x for x in c.get(k, []) if x.get("v") != v]
+    l.append({"v": v, "date": time.strftime("%d/%m/%Y %H:%M")}); c[k] = l[-10:]; ecrire(COFFRE, c)
+
+def test_vf(cle, domaine):
+    for essai in range(3):  # VosFactures repond parfois 401 au hasard : 3 essais avant de dire que le code est refuse
+        try:
+            u = f"https://{domaine}/invoices.json?" + urllib.parse.urlencode({"per_page": 1, "api_token": cle})
+            with urllib.request.urlopen(urllib.request.Request(u, headers={"Accept": "application/json"}), timeout=30) as h: json.load(h)
+            return True
+        except Exception: time.sleep(3 * (essai + 1))
+    return False
+
+def test_gmail(adresse, code):
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=20) as s: s.login(adresse, code)
+        return True
+    except Exception: return False
+
 def reglages():
     r = dict(DEFAUTS); r.update(lire(REGLAGES, {})); return r
 
@@ -280,7 +306,7 @@ class App(BaseHTTPRequestHandler):
     def page_reglages(self, m):
         r = lire(REGLAGES, {}); tout = reglages(); msg = ""
         if m == "POST":
-            f = self.formulaire()
+            f = self.formulaire(); refus = []
             for k in list(DEFAUTS) + list(SECRETS_CHAMPS):
                 v = (f.get(k) or "").strip()
                 if k == "autres_boites" and v:
@@ -293,9 +319,19 @@ class App(BaseHTTPRequestHandler):
                             if x[1].strip() in ("-", "\u2013", "\u2014"): boites.pop(a, None)  # « adresse - » = retirer la boite
                     r[k] = " ; ".join(f"{a} {c}" for a, c in boites.items())
                 elif k in SECRETS_CHAMPS:
-                    if v: r[k] = v.replace(" ", "") if k == "gmail_code" else v
+                    if not v: continue  # case laissee vide : le code deja enregistre est garde
+                    if k == "gmail_code": v = v.replace(" ", "")
+                    if any(c in v for c in MASQUES):
+                        refus.append("❌ Code recopié avec des étoiles (caché) : pas enregistré, l'ancien code est gardé."); continue
+                    if r.get(k) and v != r[k]:
+                        dom = (f.get("vf_domaine") or "").strip() or tout["vf_domaine"]; adr = (f.get("gmail_adresse") or "").strip() or tout["gmail_adresse"]
+                        if k == "vf_cle" and not test_vf(v, dom) and test_vf(r[k], dom):
+                            refus.append("❌ Ce nouveau code VosFactures est refusé par VosFactures : l'ancien code, qui marche, est gardé."); continue
+                        if k == "gmail_code" and not test_gmail(adr, v) and test_gmail(adr, r[k]):
+                            refus.append("❌ Ce nouveau code Gmail est refusé par Gmail : l'ancien code, qui marche, est gardé."); continue
+                    r[k] = v; coffre_garder(k, v)
                 elif v: r[k] = v
-            ecrire(REGLAGES, r); tout = reglages(); msg = "<p class=ok>✅ Enregistré.</p>" + self.tests(tout)
+            ecrire(REGLAGES, r); tout = reglages(); msg = "<p class=ok>✅ Enregistré.</p>" + "".join(f"<p class=ko>{x}</p>" for x in refus) + self.tests(tout)
         def champ(k, titre, aide=""):
             if k == "autres_boites":
                 ad = [m.split()[0] for m in (tout.get(k) or "").split(";") if m.split()]
