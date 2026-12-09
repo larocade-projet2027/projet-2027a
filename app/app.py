@@ -655,6 +655,9 @@ class App(BaseHTTPRequestHandler):
         pa = lire(os.path.join(DATA, "partage-etat.json"), {})
         for ap in pa.get("appareils", []):
             lignes.append(("vert" if ap.get("connecte") else "orange", f"📁 Dossier partagé — {html.escape(ap['nom'])}", "Connecté" if ap.get("connecte") else f"Pas connecté (vu : {html.escape(ap.get('vu') or 'jamais')})"))
+        sv = lire(os.path.join(DATA, "sauvegarde-etat.json"), {}); a = age(float(sv["quand"])) if sv.get("quand") else None
+        lignes.append(("vert" if sv.get("ok") and a is not None and a < 30 * 3600 else "rouge", "💾 Sauvegarde chiffrée de la nuit",
+                       f"Dernière : {txt_age(a)}" + (f" — {sv.get('taille', 0) // 1024} Ko, copiée sur les ordinateurs (Partage hotels)" if sv.get("ok") else " — pas encore faite")))
         pe = P.lire(P.chemin("etat.json"), {})
         lignes.append(("vert" if not pe.get("problemes") else "orange", "🏨 115 / Département / Préfecture",
                        f"Dernière lecture des e-mails : {html.escape(pe.get('controle', '?'))} — {len(pe.get('creer', []))} réservation(s) à créer, {len(pe.get('actions', []))} date(s) à changer, {len(pe.get('problemes', []))} point(s) à regarder"))

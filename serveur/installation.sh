@@ -26,7 +26,9 @@ echo "== 4. Controle automatique toutes les 5 minutes (installe en premier) =="
 install -m 755 "$DOSSIER/serveur/controle.sh" /usr/local/bin/projet2027-controle
 cat > /etc/cron.d/projet2027 <<'EOF2'
 */5 * * * * root /usr/local/bin/projet2027-controle >> /var/log/projet2027-controle.log 2>&1
+17 3 * * * root /usr/local/bin/projet2027-sauvegarde >> /var/log/projet2027-sauvegarde.log 2>&1
 EOF2
+install -m 755 "$DOSSIER/serveur/sauvegarde.sh" /usr/local/bin/projet2027-sauvegarde
 
 echo "== 5. Docker (pour faire tourner les logiciels) =="
 if ! docker compose version >/dev/null 2>&1; then
@@ -49,4 +51,5 @@ if [ -f "$DOSSIER/docker-compose.yml" ]; then
 fi
 
 /usr/local/bin/projet2027-controle || true
+[ -s /var/lib/projet2027/sauvegarde-etat.json ] || /usr/local/bin/projet2027-sauvegarde || true
 echo "== Termine. Le serveur est pret. =="

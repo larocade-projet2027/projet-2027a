@@ -442,6 +442,16 @@ def tache_cles(r, mode):
             rr = A.lire(A.REGLAGES, {}); rr[k] = bon; A.ecrire(A.REGLAGES, rr); faits.append(f"{nom} : ancien code remis tout seul")
         else:
             pb.append(f"Le code {nom} du serveur est refusé (désactivé ou supprimé chez {nom}). Que faire : {aide}")
+    # Cle de la sauvegarde chiffree : envoyee une seule fois a Ivo, puis effacee du serveur (elle reste dans le coffre root)
+    ck = os.path.join(DATA, "cle-sauvegarde-a-envoyer.txt")
+    if os.path.exists(ck):
+        try:
+            envoyer_mail(r, POUR_IVO, "🔑 Projet 2027 : clé de la sauvegarde — À GARDER, ne pas effacer",
+                         "Bonjour Ivo,\n\nChaque nuit, le serveur fait une copie chiffrée de toutes ses données. Elle arrive toute seule sur vos ordinateurs, dans « Partage hotels » → « _sauvegarde-serveur ».\n\n"
+                         "Si un jour le serveur était perdu, cette clé permet de tout remettre :\n\n" + open(ck).read().strip() +
+                         "\n\nGardez cet e-mail (ne l'effacez pas). Ne le transférez à personne.\n\nLe serveur Projet 2027")
+            os.remove(ck); faits.append("clé de sauvegarde envoyée à Ivo")
+        except Exception: pass
     try: signaler("cles", pb, r, "un code ne marche plus", "Tant que ce n'est pas fait, les tâches qui en ont besoin ne peuvent pas tourner.")
     except Exception: pass  # si c'est Gmail qui est en panne, l'alerte reste affichee sur la page du serveur
     if pb: raise RuntimeError(" ; ".join(pb))

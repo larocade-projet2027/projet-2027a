@@ -83,6 +83,15 @@ if [ -f "$DOSSIER/serveur/accueil-controle.py" ]; then
   done <<< "$SORTIE"
 fi
 
+# 5f. Sauvegarde de la nuit faite ? (sinon on la relance une fois)
+if [ -x /usr/local/bin/projet2027-sauvegarde ]; then
+  Q=$(sed -n 's/.*"quand":"\([0-9]*\)".*/\1/p' /var/lib/projet2027/sauvegarde-etat.json 2>/dev/null)
+  if [ -z "$Q" ] || [ $(( $(date +%s) - Q )) -gt 108000 ] || grep -q '"ok":false' /var/lib/projet2027/sauvegarde-etat.json 2>/dev/null; then
+    /usr/local/bin/projet2027-sauvegarde
+    grep -q '"ok":true' /var/lib/projet2027/sauvegarde-etat.json 2>/dev/null || PROBLEMES+=("Sauvegarde de la nuit pas faite")
+  fi
+fi
+
 # 6. Etat affiche sur la page telephone
 mkdir -p /var/lib/projet2027
 LISTE=""
