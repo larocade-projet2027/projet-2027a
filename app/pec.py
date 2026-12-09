@@ -215,7 +215,8 @@ def creations(mails, presents, auj):
         else:
             x = lire_texte_libre(e)
             if x["nom"] and x["au"]: cas.append({"nom": x["nom"], "prenom": "Mme" if re.search(r"\b(mme|madame)\b", norm(e["texte"] + e["objet"])) else "M.", "du": x["du"], "au": x["au"], "adultes": 1, "enfants": 1 if x["enfant"] else 0})
-            elif re.search(r"accueil|mise a l.abri|prise en charge|heberg", norm(e["objet"] + e["texte"][:500])):
+            elif re.search(r"accueil|mise a l.abri|prise en charge|heberg", norm(e["objet"] + e["texte"][:500])) and \
+                    not any(mots(e["objet"] + " " + e["texte"][:1500]) & set(p["mots"]) for p in presents):  # personne deja a l'hotel : rien a creer
                 pb.append({"cle": f"illisible-{e['id']}", "texte": f"{e['organisme']} : e-mail du {e['quand'][:10]} « {e['objet'][:80]} » : je n'ai pas pu lire le nom ou la date de fin. Réservation à créer à la main si besoin."})
         for c in cas:
             if c["au"] <= auj: continue  # sejour deja fini
