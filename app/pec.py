@@ -310,6 +310,10 @@ def controler(r, lire_mails=True):
                                 "lien": "", "pourquoi": f"115 : e-mail d'arrêt du {arr['quand'][:10]} (fin le {fr(d_arr)})" + (" — Amenitiz refuse les dates passées : départ mis à aujourd'hui" if d_arr < auj else "")})
     a_creer, pb_creer = creations(mails, presents, auj)
     problemes += pb_creer
+    # Surveillance des robots : des reservations attendent, mais aucun robot n'est passe depuis 1 heure
+    bc = lire(chemin("robots-contact.json"), {})
+    if a_creer and (not bc or time.time() - max(bc.values()) > 3600):
+        problemes.append({"cle": f"robot-absent-{auj}", "texte": "🤖 Des réservations attendent d'être créées, mais aucun robot Amenitiz n'est passé depuis plus d'une heure (ordinateur de l'étage ou de Pamiers éteint, ou Chrome fermé / déconnecté d'Amenitiz)."})
     etat = {"controle": datetime.now().strftime("%d/%m/%Y %H:%M"), "actions": actions, "creer": a_creer, "robot_fait": lire(chemin("etat.json"), {}).get("robot_fait", [])[-30:], "problemes": problemes, "fiches": sorted(fiches, key=lambda f: (f["organisme"], f["chambre"])),
             "nouveaux_mails": [{"quand": e["quand"], "organisme": e["organisme"], "objet": e["objet"]} for e in nouveaux]}
     ecrire(chemin("etat.json"), etat)

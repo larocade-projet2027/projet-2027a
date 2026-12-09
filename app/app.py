@@ -249,6 +249,7 @@ class App(BaseHTTPRequestHandler):
         if ch == "/restaurant": return self.page_restaurant(m)
         if ch in ("/carte", "/menu.json", "/api/admin/menu", "/api/admin/stock"): return self.route_carte(m, ch)
         if ch == "/taches": return self.page_taches(m)
+        if ch == "/coeur": return self.page_coeur()
         if ch == "/pec": return self.page_pec(m)
         if ch == "/collecteur": return self.page_collecteur()
         if ch == "/sms": return self.page_sms(m)
@@ -450,7 +451,10 @@ class App(BaseHTTPRequestHandler):
         if m == "POST":
             try: corps = json.loads(self.corps_brut() or b"{}")
             except Exception: corps = {}
-        if not R.cle_robot_ok(corps.get("cle") or q.get("cle", [""])[0]): return J({"ok": False}, 403)
+        qui = R.cle_robot_ok(corps.get("cle") or q.get("cle", [""])[0])
+        if not qui: return J({"ok": False}, 403)
+        # Battement de coeur des robots Amenitiz (pour la surveillance du Coeur)
+        bc = P.lire(P.chemin("robots-contact.json"), {}); bc[qui] = time.time(); P.ecrire(P.chemin("robots-contact.json"), bc)
         robot = P.lire(P.chemin("robot.json"), {})
         if ch == "/api/amz/jobs":
             e = P.lire(P.chemin("etat.json"), {}); faits = set(P.lire(P.chemin("faits.json"), []))
@@ -609,6 +613,58 @@ class App(BaseHTTPRequestHandler):
                   "".join(f'<tr><td>{html.escape(x["quand"][8:10] + "/" + x["quand"][5:7] + " " + x["quand"][11:16])}</td><td>{x["organisme"]}</td><td>{html.escape(x.get("objet", "")[:90])}</td><td>{resume(x)}</td></tr>' for x in mails) +
                   '</table></div>')
         self.envoyer(200, page("🏨 115 et Département", corps))
+
+    def page_coeur(self):
+        """Le Coeur : l'etat de chaque morceau du systeme sur une seule page (vert / orange / rouge)."""
+        import pec as P, restaurant as R
+        maint = time.time()
+        def age(t):
+            if not t: return None
+            return maint - t
+        def txt_age(sec):
+            if sec is None: return "jamais"
+            m = int(sec // 60)
+            return "à l'instant" if m < 1 else f"il y a {m} min" if m < 60 else f"il y a {m // 60} h" if m < 2880 else f"il y a {m // 1440} jours"
+        lignes = []  # (couleur, titre, detail)
+        e = lire(os.path.join(DATA, "etat.json"), {}); pbs = e.get("problemes", [])
+        try:
+            import datetime as _d; ctl = _d.datetime.strptime(e.get("date", ""), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=_d.timezone.utc).timestamp()
+        except Exception: ctl = None
+        lignes.append(("vert" if ctl and age(ctl) < 900 and not pbs else "rouge", "🫀 Le Cœur (serveur)",
+                       f"Contrôle et réparation automatiques toutes les 5 min — dernier : {txt_age(age(ctl))}" + ("".join(f"<br>⚠️ {html.escape(x)}" for x in pbs))))
+        t = lire(os.path.join(DATA, "taches.json"), {})
+        ko = [k for k, v in t.items() if v.get("ok") is False]
+        lignes.append(("vert" if not ko else "orange", "⚙️ Tâches automatiques", f"{len(t)} tâches" + (f" — en échec : {', '.join(ko)}" if ko else " — toutes OK")))
+        c = t.get("cles", {})
+        lignes.append(("vert" if c.get("ok") else "rouge" if c.get("ok") is False else "orange", "🔐 Coffre des codes (VosFactures, Gmail)",
+                       f"Testés toutes les heures — dernier test : {html.escape(c.get('dernier', 'pas encore'))} — {html.escape(str(c.get('resultat', ''))[:120])}"))
+        pt = R.pont(); a = age(pt.get("contact"))
+        lignes.append(("vert" if a is not None and a < 900 else "rouge", "🖥️ Ordinateur de Pamiers (pont)", f"Dernier contact : {txt_age(a)}"))
+        bc = P.lire(P.chemin("robots-contact.json"), {})
+        for nom in sorted(set(["Pamiers", "Metairie-etage"]) | set(bc)):
+            a = age(bc.get(nom))
+            lignes.append(("vert" if a is not None and a < 900 else "orange" if a is not None and a < 86400 else "rouge",
+                           f"🤖 Robot Amenitiz — {html.escape(nom)}", f"Dernier passage : {txt_age(a)}" + ("" if bc.get(nom) else " (pas encore installé ici)")))
+        ac = lire(os.path.join(DATA, "accueil-etat.json"), {})
+        for o in ac.get("ordinateurs", []):
+            if not o.get("installe"): lignes.append(("orange", f"📋 Page Accueil — {html.escape(o['nom'])}", "Contrôle pas encore installé sur cet ordinateur")); continue
+            m = o.get("minutes", 9999)
+            lignes.append(("vert" if m < 20 and o.get("page") else "orange" if m < 180 else "rouge", f"📋 Page Accueil — {html.escape(o['nom'])}",
+                           f"Dernier contrôle : il y a {m} min" + (" — réparé : " + html.escape(", ".join(o["reparations"])) if o.get("reparations") else "")))
+        if ac.get("differences"): lignes.append(("rouge", "📋 Pages Accueil différentes", html.escape(json.dumps(ac["differences"], ensure_ascii=False))[:300]))
+        pa = lire(os.path.join(DATA, "partage-etat.json"), {})
+        for ap in pa.get("appareils", []):
+            lignes.append(("vert" if ap.get("connecte") else "orange", f"📁 Dossier partagé — {html.escape(ap['nom'])}", "Connecté" if ap.get("connecte") else f"Pas connecté (vu : {html.escape(ap.get('vu') or 'jamais')})"))
+        pe = P.lire(P.chemin("etat.json"), {})
+        lignes.append(("vert" if not pe.get("problemes") else "orange", "🏨 115 / Département / Préfecture",
+                       f"Dernière lecture des e-mails : {html.escape(pe.get('controle', '?'))} — {len(pe.get('creer', []))} réservation(s) à créer, {len(pe.get('actions', []))} date(s) à changer, {len(pe.get('problemes', []))} point(s) à regarder"))
+        coul = {"vert": "#2e7d32", "orange": "#e65100", "rouge": "#c62828"}
+        nb = {k: sum(1 for l in lignes if l[0] == k) for k in coul}
+        tete = ("✅ Tout fonctionne" if not nb["rouge"] and not nb["orange"] else f"⚠️ {nb['rouge']} en panne, {nb['orange']} à surveiller")
+        corps = (f'<div class=carte style="background:{coul["vert"] if tete.startswith("✅") else coul["rouge"] if nb["rouge"] else coul["orange"]};color:#fff;font-size:22px;font-weight:700;text-align:center">{tete}</div>'
+                 + "".join(f'<div class=carte style="border-left:10px solid {coul[c]}"><b style="font-size:18px">{t}</b><br><small>{d}</small></div>' for c, t, d in lignes)
+                 + '<p><small>Chaque morceau se contrôle et se répare tout seul. Vous êtes prévenu par e-mail seulement pour ce qui a besoin de vous. Page mise à jour à chaque ouverture.</small></p>')
+        self.envoyer(200, page("🫀 Le Cœur", corps))
 
     def page_taches(self, m):
         import taches as T

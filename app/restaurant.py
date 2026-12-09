@@ -152,9 +152,10 @@ def cle_pont_ok(cle):
 # Robots Amenitiz d'autres ordinateurs (seulement les travaux /api/amz/ ; la cle reste sur l'ordinateur, ici seulement son empreinte)
 ROBOTS_EMPREINTES = {"d7d9becf793f8bca36795e49d580f8516121c1f8ccff1526db650fc846bf23bf": "Metairie-etage"}
 def cle_robot_ok(cle):
-    if cle_pont_ok(cle): return True
+    """Renvoie le nom de l'ordinateur du robot (ou "" si la cle est mauvaise)."""
+    if cle_pont_ok(cle): return "Pamiers"
     e = hashlib.sha256((cle or "").encode()).hexdigest()
-    return bool(cle) and any(hmac.compare_digest(e, k) for k in ROBOTS_EMPREINTES)
+    return next((n for k, n in ROBOTS_EMPREINTES.items() if cle and hmac.compare_digest(e, k)), "")
 
 def pont(): return lire(chemin("pont.json"), {})
 
