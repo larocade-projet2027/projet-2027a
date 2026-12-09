@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Projet 2027 - compare les pages Accueil des ordinateurs des hotels (lance par le controle toutes les 5 minutes).
+
+Chaque ordinateur ecrit son resume dans le dossier partage (Partage hotels/_controle-accueil/<ORDINATEUR>.json) :
+numeros de reservation + empreinte des commentaires, sans noms. Ici on verifie que chaque page est vivante,
+a jour, et que toutes montrent la meme chose. Ecrit l'etat dans /var/lib/projet2027/accueil-etat.json et
+affiche "PROBLEME: ..." seulement pour ce qui dure (pas pour un decalage de quelques secondes).
+"""
+import glob, json, os, time
+from datetime import datetime
+
+DOSSIER = "/var/lib/projet2027/partage/Partage/_controle-accueil"
+ETAT = "/var/lib/projet2027/accueil-etat.json"
+NOMS = {"DESKTOP-K6P91AR": "La Rocade (Pamiers)", "DESKTOP-TKO2OLM": "La Metairie etage", "HOTELMETAIRIE": "La Metairie reception"}
+HOTELS = {"rocade": "La Rocade", "metairie": "La Metairie"}
+
+def lire(chemin, defaut):
+    try:
+        with open(chemin, encoding="utf-8-sig") as f: return json.load(f)
+    except Exception: return defaut
+
+ancien = lire(ETAT, {})
+maintenant = time.time(); h = datetime.now().hour; journee = 8 <= h < 22
+rapports = {}
+for f in glob.glob(os.path.join(DOSSIER, "*.json")):
+    r = lire(f, None)
+    if not isinstance(r, dict): continue
+    pc = str(r.get("ordinateur") or os.path.basename(f)[:-5]).upper()
+    try: age = maintenant - datetime.fromisoformat(r.get("quand", "")[:19]).timestamp()
+    except Exception: age = 10 ** 9
+    rapports[pc] = (r, age)
+
+etat = {"quand": datetime.now().strftime("%d/%m/%Y %H:%M"), "ordinateurs": [], "differences": {}}
+problemes = []
+for pc in sorted(set(NOMS) | set(rapports)):
+    nom = NOMS.get(pc, pc)
+    if pc not in rapports:
+        etat["ordinateurs"].append({"nom": nom, "installe": False}); continue
+    r, age = rapports[pc]
+    o = {"nom": nom, "installe": True, "minutes": int(age // 60), "page": r.get("page"), "version": r.get("version"),
+         "reparations": r.get("reparations") or [], "hotels": {}}
+    for k, v in (r.get("hotels") or {}).items():
+        o["hotels"][k] = {"secondes": v.get("secondes"), "miseAJour": v.get("miseAJour"), "reservations": len(v.get("lignes") or [])}
+    etat["ordinateurs"].append(o)
+    if journee and age > 2 * 3600:
+        problemes.append(f"Page Accueil {nom} : aucune nouvelle depuis {int(age // 3600)} h (ordinateur eteint ou endormi ?)")
+    elif age < 20 * 60:
+        if not r.get("page"):
+            problemes.append(f"Page Accueil {nom} : ne repond plus, meme apres relance automatique")
+        elif journee:
+            for k, v in (r.get("hotels") or {}).items():
+                s = v.get("secondes")
+                if isinstance(s, int) and s > 30 * 60:
+                    problemes.append(f"Page Accueil {nom} : reservations {HOTELS.get(k, k)} pas a jour depuis {s // 60} min (Chrome deconnecte d'Amenitiz ?)")
+
+# Comparaison : seulement entre pages vivantes et a jour (moins de 15 min), et seulement si la difference dure 2 controles
+frais = {pc: r for pc, (r, age) in rapports.items() if age < 15 * 60 and r.get("page")}
+for k, hn in HOTELS.items():
+    ens = {pc: set((r.get("hotels") or {}).get(k, {}).get("lignes") or []) for pc, r in frais.items()
+           if isinstance((r.get("hotels") or {}).get(k, {}).get("secondes"), int) and r["hotels"][k]["secondes"] < 600}
+    if len(ens) < 2: continue
+    tous = set().union(*ens.values())
+    ecarts = {}
+    for pc, s in ens.items():
+        manque = tous - s
+        # une ligne manque si la majorite des autres l'ont
+        ids = sorted({l.split("|")[1] for l in manque if sum(l in s2 for s2 in ens.values()) > len(ens) / 2})
+        if ids: ecarts[NOMS.get(pc, pc)] = ids
+    if ecarts:
+        etat["differences"][k] = ecarts
+        avant = (ancien.get("differences") or {}).get(k) or {}
+        for nom, ids in ecarts.items():
+            if set(ids) & set(avant.get(nom) or []):
+                problemes.append(f"Pages Accueil {hn} pas pareilles : l'ordinateur {nom} n'affiche pas comme les autres {len(ids)} reservation(s) "
+                                 f"(ex. n° {', '.join(ids[:3])} : commentaire ou dates differents)")
+
+etat["problemes"] = problemes
+os.makedirs(os.path.dirname(ETAT), exist_ok=True)
+tmp = ETAT + ".tmp"
+with open(tmp, "w", encoding="utf-8") as f: json.dump(etat, f, ensure_ascii=False)
+os.replace(tmp, ETAT); os.chmod(ETAT, 0o644)
+for p in problemes: print("PROBLEME: " + p)

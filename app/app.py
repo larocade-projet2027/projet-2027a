@@ -203,7 +203,8 @@ class App(BaseHTTPRequestHandler):
             e = lire(os.path.join(DATA, "etat.json"), {}); t = lire(os.path.join(DATA, "taches.json"), {})
             pe = lire(os.path.join(DATA, "pec", "etat.json"), {}); ce = lire(os.path.join(DATA, "collecte-etat.json"), {})
             pa = lire(os.path.join(DATA, "partage-etat.json"), {})
-            return self.envoyer(200, json.dumps({"ok": True, "partage": pa, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"),
+            ac = lire(os.path.join(DATA, "accueil-etat.json"), {})
+            return self.envoyer(200, json.dumps({"ok": True, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
         if ch.startswith("/api/pont/"): return self.route_pont(m, ch)

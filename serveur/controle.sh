@@ -66,6 +66,23 @@ if [ -x /usr/local/bin/projet2027-partage ]; then
   done <<< "$SORTIE"
 fi
 
+# 5e. Pages Accueil des ordinateurs (Pamiers, Metairie bas et etage) : vivantes, a jour et identiques ?
+#     + distribution des fichiers d'installation dans le dossier partage (Partage hotels/Installations)
+PART=/var/lib/projet2027/partage/Partage
+if [ -d "$PART" ] && [ -d "$DOSSIER/ordinateurs" ]; then
+  mkdir -p "$PART/Installations"
+  for F in "$DOSSIER"/ordinateurs/*.bat; do
+    [ -f "$F" ] && ! cmp -s "$F" "$PART/Installations/$(basename "$F")" && cp "$F" "$PART/Installations/"
+  done
+  chown -R 1000:1000 "$PART/Installations" 2>/dev/null
+fi
+if [ -f "$DOSSIER/serveur/accueil-controle.py" ]; then
+  SORTIE=$(python3 "$DOSSIER/serveur/accueil-controle.py" 2>&1) || true
+  while IFS= read -r L; do
+    case "$L" in PROBLEME:*) PROBLEMES+=("${L#PROBLEME: }");; esac
+  done <<< "$SORTIE"
+fi
+
 # 6. Etat affiche sur la page telephone
 mkdir -p /var/lib/projet2027
 LISTE=""
