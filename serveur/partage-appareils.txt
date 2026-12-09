@@ -2,3 +2,4 @@
 # Une ligne par ordinateur : IDENTIFIANT-SYNCTHING  Nom
 # L'identifiant n'est pas un mot de passe : chaque cote doit accepter l'autre.
 LQZ4QJ3-SKMLOLM-3PFHMMF-ADAIOLZ-HPACAH7-TJQ6KBG-ECUXT37-RSQ2DAW  Metairie-reception
+SCCWKDY-LXKSNQW-BZS3HCG-BY6DJL3-U5SLPIB-IX3TRNI-OZUQGPX-R4ZMLQL  Metairie-etage
