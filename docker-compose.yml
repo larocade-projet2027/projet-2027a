@@ -22,7 +22,7 @@ services:
       - /var/lib/projet2027:/data
   partage:
     # Dossier partage entre les ordinateurs des hotels (Syncthing). Le serveur est le point central, allume 24/24.
-    image: syncthing/syncthing:1
+    image: syncthing/syncthing:2
     restart: always
     hostname: serveur-projet2027
     environment:
