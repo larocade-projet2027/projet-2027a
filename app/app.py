@@ -450,7 +450,7 @@ class App(BaseHTTPRequestHandler):
         if m == "POST":
             try: corps = json.loads(self.corps_brut() or b"{}")
             except Exception: corps = {}
-        if not R.cle_pont_ok(corps.get("cle") or q.get("cle", [""])[0]): return J({"ok": False}, 403)
+        if not R.cle_robot_ok(corps.get("cle") or q.get("cle", [""])[0]): return J({"ok": False}, 403)
         robot = P.lire(P.chemin("robot.json"), {})
         if ch == "/api/amz/jobs":
             e = P.lire(P.chemin("etat.json"), {}); faits = set(P.lire(P.chemin("faits.json"), []))

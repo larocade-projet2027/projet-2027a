@@ -149,6 +149,13 @@ table{width:100%;border-collapse:collapse;margin-top:6px}td{padding:2px 0;vertic
 def cle_pont_ok(cle):
     return bool(cle) and hmac.compare_digest(hashlib.sha256(cle.encode()).hexdigest(), CLE_PONT_EMPREINTE)
 
+# Robots Amenitiz d'autres ordinateurs (seulement les travaux /api/amz/ ; la cle reste sur l'ordinateur, ici seulement son empreinte)
+ROBOTS_EMPREINTES = {"d7d9becf793f8bca36795e49d580f8516121c1f8ccff1526db650fc846bf23bf": "Metairie-etage"}
+def cle_robot_ok(cle):
+    if cle_pont_ok(cle): return True
+    e = hashlib.sha256((cle or "").encode()).hexdigest()
+    return bool(cle) and any(hmac.compare_digest(e, k) for k in ROBOTS_EMPREINTES)
+
 def pont(): return lire(chemin("pont.json"), {})
 
 def pont_actif(minutes=15):
