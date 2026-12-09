@@ -8,6 +8,8 @@ affiche "PROBLEME: ..." seulement pour ce qui dure (pas pour un decalage de quel
 """
 import glob, json, os, time
 from datetime import datetime
+from zoneinfo import ZoneInfo
+PARIS = ZoneInfo("Europe/Paris")  # les ordinateurs ecrivent l'heure de Paris, le serveur est en heure UTC
 
 DOSSIER = "/var/lib/projet2027/partage/Partage/_controle-accueil"
 ETAT = "/var/lib/projet2027/accueil-etat.json"
@@ -20,17 +22,17 @@ def lire(chemin, defaut):
     except Exception: return defaut
 
 ancien = lire(ETAT, {})
-maintenant = time.time(); h = datetime.now().hour; journee = 8 <= h < 22
+maintenant = time.time(); h = datetime.now(PARIS).hour; journee = 8 <= h < 22
 rapports = {}
 for f in glob.glob(os.path.join(DOSSIER, "*.json")):
     r = lire(f, None)
     if not isinstance(r, dict): continue
     pc = str(r.get("ordinateur") or os.path.basename(f)[:-5]).upper()
-    try: age = maintenant - datetime.fromisoformat(r.get("quand", "")[:19]).timestamp()
+    try: age = maintenant - datetime.fromisoformat(r.get("quand", "")[:19]).replace(tzinfo=PARIS).timestamp()
     except Exception: age = 10 ** 9
     rapports[pc] = (r, age)
 
-etat = {"quand": datetime.now().strftime("%d/%m/%Y %H:%M"), "ordinateurs": [], "differences": {}}
+etat = {"quand": datetime.now(PARIS).strftime("%d/%m/%Y %H:%M"), "ordinateurs": [], "differences": {}}
 problemes = []
 for pc in sorted(set(NOMS) | set(rapports)):
     nom = NOMS.get(pc, pc)
