@@ -58,6 +58,14 @@ if grep -q '"ok": false' /var/lib/projet2027/taches.json 2>/dev/null; then
   PROBLEMES+=("Une tache automatique a echoue (voir Taches)")
 fi
 
+# 5d. Dossier partage entre les ordinateurs (Syncthing) : reglage + ordinateurs absents trop longtemps
+if [ -x /usr/local/bin/projet2027-partage ]; then
+  SORTIE=$(/usr/local/bin/projet2027-partage 2>&1) || true
+  while IFS= read -r L; do
+    case "$L" in PROBLEME:*) PROBLEMES+=("${L#PROBLEME: }");; esac
+  done <<< "$SORTIE"
+fi
+
 # 6. Etat affiche sur la page telephone
 mkdir -p /var/lib/projet2027
 LISTE=""

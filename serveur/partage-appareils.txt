@@ -1,0 +1,3 @@
+# Ordinateurs autorises a recevoir le dossier « Partage hotels » (Syncthing).
+# Une ligne par ordinateur : IDENTIFIANT-SYNCTHING  Nom
+# L'identifiant n'est pas un mot de passe : chaque cote doit accepter l'autre.

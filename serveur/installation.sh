@@ -17,6 +17,8 @@ echo "== 3. Pare-feu (seulement SSH et le site web) =="
 ufw allow OpenSSH
 ufw allow 80/tcp
 ufw allow 443/tcp
+ufw allow 22000/tcp
+ufw allow 22000/udp
 ufw --force enable
 systemctl enable --now fail2ban
 
@@ -37,7 +39,9 @@ fi
 systemctl enable --now docker
 
 echo "== 6. Logiciels du projet =="
-mkdir -p /var/lib/projet2027
+mkdir -p /var/lib/projet2027 /var/lib/projet2027/partage
+chown 1000:1000 /var/lib/projet2027/partage
+install -m 755 "$DOSSIER/serveur/partage.sh" /usr/local/bin/projet2027-partage
 if [ -f "$DOSSIER/docker-compose.yml" ]; then
   docker compose -f "$DOSSIER/docker-compose.yml" up -d --remove-orphans
   # Relance pour prendre la nouvelle version des programmes et de la porte d'entree
