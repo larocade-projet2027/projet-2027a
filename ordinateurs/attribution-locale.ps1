@@ -1,4 +1,5 @@
-﻿# SECOURS (10/12/2026) : ancienne attribution faite par l'ordinateur de Pamiers, utilisee seulement si le Coeur ne repond pas depuis 10 minutes.
+﻿# Version 10/12/2026 20h (mise a jour automatique depuis le Coeur)
+# SECOURS (10/12/2026) : ancienne attribution faite par l'ordinateur de Pamiers, utilisee seulement si le Coeur ne repond pas depuis 10 minutes.
 # Attribution automatique des chambres - Hôtel La Rocade (règles d'Ivo du 04/12/2026, mises à jour le 10/12/2026)
 # Installée sur l'ordinateur de Pamiers le 10/12/2026.
 # 10/12 : Premium = la 143 d'abord, puis la 139 ; une chambre occupée dans le planning Amenitiz OU dans un commentaire compte comme prise ;
