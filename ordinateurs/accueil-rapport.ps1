@@ -8,7 +8,7 @@
 # 4. Se met a jour tout seul depuis GitHub (toutes les 30 min), seulement si la nouvelle version est sans faute.
 # 0. Gardien : pas de veille, ecran allume, demarrage automatique, Chrome rouvert s'il est ferme, diagnostic pour le Coeur.
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-10h'
+$Version = '2026-12-10i'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -97,6 +97,7 @@ try {
   $jl = Join-Path $Ici 'data\accueil.log'
   if (Test-Path $jl) {
     # sans noms de clients : ce qui est entre parentheses est retire
+    $diag['attribution_aucune'] = @(Get-Content $jl -Tail 3000 -Encoding UTF8 | Where-Object { $_ -match 'Attribution : AUCUNE' -and $_ -match ('^' + $maintenant.ToString('yyyy-MM-dd')) }).Count
     $diag['journal'] = @(Get-Content $jl -Tail 4000 -Encoding UTF8 | Where-Object { $_ -match 'ERREUR|Pas connect|redemarr|relanc|demarr' } | Select-Object -Last 12 |
       ForEach-Object { $l = ([string]$_) -replace '\([^)]*\)', '(...)'; if ($l.Length -gt 300) { $l.Substring(0, 300) } else { $l } })
   }
