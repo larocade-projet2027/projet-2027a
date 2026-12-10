@@ -8,7 +8,7 @@
 # 4. Se met a jour tout seul depuis GitHub (toutes les 30 min), seulement si la nouvelle version est sans faute.
 # 0. Gardien : pas de veille, ecran allume, demarrage automatique, Chrome rouvert s'il est ferme, diagnostic pour le Coeur.
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-10d'
+$Version = '2026-12-10e'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -79,6 +79,19 @@ if (-not $chromeOuvert -and $chromeExe) {
 try { $diag['connexion_auto'] = ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction Stop).AutoAdminLogon -eq '1') } catch {}
 try { $diag['redemarrage_en_attente'] = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') } catch {}
 try { $d = Get-PSDrive C; $diag['disque_libre_go'] = [math]::Round($d.Free / 1GB, 1) } catch {}
+# f) Factures automatiques VosFactures : file d'attente et factures retirees (le Coeur previent si une facture est bloquee)
+try {
+  $tf = Join-Path $Ici 'data\vosfactures-travaux.json'
+  if (Test-Path $tf) {
+    $tr = @((Get-Content $tf -Raw -Encoding UTF8 | ConvertFrom-Json) | Where-Object { $_ })
+    $diag['factures_en_attente'] = $tr.Count
+    $diag['factures_bloquees'] = @($tr | Where-Object { [int]$_.essais -ge 3 }).Count
+  }
+  $ab = Join-Path $Ici 'data\vf-abandons.json'
+  if (Test-Path $ab) {
+    $diag['factures_retirees_24h'] = @((Get-Content $ab -Raw -Encoding UTF8 | ConvertFrom-Json) | Where-Object { $_ -and ($maintenant - [datetime]::Parse([string]$_.quand)).TotalHours -lt 24 } | ForEach-Object { [string]$_.resa + ' : ' + [string]$_.raison })
+  }
+} catch {}
 # e) Ce qui s'est passe ces 3 derniers jours dans le journal de la page Accueil (sans noms : seulement les erreurs, coupees)
 try {
   $jl = Join-Path $Ici 'data\accueil.log'

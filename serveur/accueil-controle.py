@@ -46,6 +46,11 @@ for pc in sorted(set(NOMS) | set(rapports)):
         o["hotels"][k] = {"secondes": v.get("secondes"), "miseAJour": v.get("miseAJour"), "reservations": len(v.get("lignes") or [])}
     etat["ordinateurs"].append(o)
     limite = 30 * 60 if pc == "DESKTOP-K6P91AR" else 2 * 3600  # Pamiers doit marcher 24/24 : alerte au bout de 30 min
+    dg = r.get("diagnostic") or {}
+    if age < 20 * 60 and (dg.get("factures_bloquees") or 0) > 0:
+        problemes.append(f"Factures automatiques {nom} : {dg['factures_bloquees']} facture(s) VosFactures bloquee(s) (3 essais ou plus)")
+    for x in (dg.get("factures_retirees_24h") or [])[:3]:
+        problemes.append(f"Factures automatiques {nom} : facture retiree de la file ({x}) - a verifier dans VosFactures")
     if journee and age > limite:
         problemes.append(f"Page Accueil {nom} : aucune nouvelle depuis {int(age // 60)} min (ordinateur eteint, endormi ou bloque au redemarrage ?)")
     elif age < 20 * 60:
