@@ -7,7 +7,7 @@
 #    pour que sa page Accueil reste a jour sans que personne ait a se reconnecter.
 # 4. Se met a jour tout seul depuis GitHub (une fois par heure).
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-10a'
+$Version = '2026-12-10b'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -80,10 +80,12 @@ if ($partage -and $sante) {
     $s = $null; try { $s = [int]($sante.hotels.$h.secondes) } catch {}
     $ext = ''; try { $ext = [string]$sante.hotels.$h.extension } catch {}
     $copie = Join-Path $relais ($h + '.xlsx')
+    # dossier de l'export : data\amenitiz-metairie pour La Metairie, data\amenitiz (sans nom) pour La Rocade
+    $motif = $(if ($h -eq 'rocade') { '\\amenitiz(-rocade)?\\' } else { '\\amenitiz-' + $h + '\\' })
     if ($null -ne $s -and $s -lt 180 -and $ext -eq 'OK') {
       # Donneur : nos reservations sont fraiches -> on depose le dernier export de cet hotel
       $f = Get-ChildItem -Path (Join-Path $Ici 'data') -Filter '*.xlsx' -Recurse -ErrorAction SilentlyContinue |
-           Where-Object { $_.Length -gt 2000 -and $_.FullName -match $h -and ($maintenant - $_.LastWriteTime).TotalMinutes -lt 15 } |
+           Where-Object { $_.Length -gt 2000 -and $_.FullName -match $motif -and ($maintenant - $_.LastWriteTime).TotalMinutes -lt 15 } |
            Sort-Object LastWriteTime -Descending | Select-Object -First 1
       if ($f) {
         $exportsVus += $f.FullName.Substring($Ici.Length)
