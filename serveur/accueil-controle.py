@@ -45,8 +45,9 @@ for pc in sorted(set(NOMS) | set(rapports)):
     for k, v in (r.get("hotels") or {}).items():
         o["hotels"][k] = {"secondes": v.get("secondes"), "miseAJour": v.get("miseAJour"), "reservations": len(v.get("lignes") or [])}
     etat["ordinateurs"].append(o)
-    if journee and age > 2 * 3600:
-        problemes.append(f"Page Accueil {nom} : aucune nouvelle depuis {int(age // 3600)} h (ordinateur eteint ou endormi ?)")
+    limite = 30 * 60 if pc == "DESKTOP-K6P91AR" else 2 * 3600  # Pamiers doit marcher 24/24 : alerte au bout de 30 min
+    if journee and age > limite:
+        problemes.append(f"Page Accueil {nom} : aucune nouvelle depuis {int(age // 60)} min (ordinateur eteint, endormi ou bloque au redemarrage ?)")
     elif age < 20 * 60:
         if not r.get("page"):
             problemes.append(f"Page Accueil {nom} : ne repond plus, meme apres relance automatique")

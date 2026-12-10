@@ -8,7 +8,7 @@
 # 4. Se met a jour tout seul depuis GitHub (toutes les 30 min), seulement si la nouvelle version est sans faute.
 # 0. Gardien : pas de veille, ecran allume, demarrage automatique, Chrome rouvert s'il est ferme, diagnostic pour le Coeur.
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-10c'
+$Version = '2026-12-10d'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -68,11 +68,11 @@ try {
   if ((Test-Path $vbsPage) -and $lienPage.Count -eq 0) { Copy-Item $vbsPage (Join-Path $demarrage 'Accueil La Rocade.vbs') -Force; $reparations += 'page Accueil ajoutee au demarrage'; Log 'Page Accueil ajoutee au demarrage de la session.' }
   $diag['demarrage_auto'] = (Test-Path $lienCtl)
 } catch {}
-# c) Chrome doit etre ouvert (de 6 h a 23 h) : sans lui, Amenitiz n'envoie rien a la page Accueil
+# c) Chrome doit etre ouvert 24 h sur 24 : sans lui, Amenitiz n'envoie rien a la page Accueil
 $chromeExe = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 $chromeOuvert = @(Get-Process chrome -ErrorAction SilentlyContinue).Count -gt 0
 $diag['chrome'] = $chromeOuvert
-if (-not $chromeOuvert -and $chromeExe -and $heure -ge 6 -and $heure -lt 23) {
+if (-not $chromeOuvert -and $chromeExe) {
   try { Start-Process -FilePath $chromeExe -ArgumentList @($Base + '/'); $reparations += 'Chrome rouvert avec la page Accueil'; Log 'Chrome etait ferme : rouvert avec la page Accueil.'; Start-Sleep -Seconds 40 } catch {}
 }
 # d) Connexion automatique de Windows apres un redemarrage (sinon tout reste bloque sur l'ecran de connexion)
@@ -83,7 +83,9 @@ try { $d = Get-PSDrive C; $diag['disque_libre_go'] = [math]::Round($d.Free / 1GB
 try {
   $jl = Join-Path $Ici 'data\accueil.log'
   if (Test-Path $jl) {
-    $diag['journal'] = @(Get-Content $jl -Tail 4000 -Encoding UTF8 | Where-Object { $_ -match 'ERREUR|Pas connect|redemarr|relanc|demarr' } | Select-Object -Last 25 | ForEach-Object { if ($_.Length -gt 110) { $_.Substring(0, 110) } else { $_ } })
+    # sans noms de clients : ce qui est entre parentheses est retire
+    $diag['journal'] = @(Get-Content $jl -Tail 4000 -Encoding UTF8 | Where-Object { $_ -match 'ERREUR|Pas connect|redemarr|relanc|demarr' } | Select-Object -Last 12 |
+      ForEach-Object { $l = ([string]$_) -replace '\([^)]*\)', '(...)'; if ($l.Length -gt 300) { $l.Substring(0, 300) } else { $l } })
   }
 } catch {}
 try {

@@ -652,9 +652,8 @@ class App(BaseHTTPRequestHandler):
             lignes.append(("vert" if m < 20 and o.get("page") else "orange" if m < 180 else "rouge", f"📋 Page Accueil — {html.escape(o['nom'])}",
                            f"Dernier contrôle : il y a {m} min" + (" — réparé : " + html.escape(", ".join(o["reparations"])) if o.get("reparations") else "")))
             dg = o.get("diagnostic") or {}
-            if dg.get("connexion_auto") is False:
-                lignes.append(("orange", f"🔌 {html.escape(o['nom'])} : après une coupure ou une mise à jour Windows",
-                               "Windows attend le mot de passe au redémarrage : la page Accueil reste arrêtée tant que personne ne se connecte." + (f" Dernier démarrage : {html.escape(str(dg.get('demarrage')))}" if dg.get("demarrage") else "")))
+            if dg.get("chrome") is False:
+                lignes.append(("rouge", f"🌐 {html.escape(o['nom'])} : Chrome fermé", "Chrome n'a pas pu être rouvert tout seul : Amenitiz n'envoie plus rien à la page Accueil."))
         if ac.get("differences"): lignes.append(("rouge", "📋 Pages Accueil différentes", html.escape(json.dumps(ac["differences"], ensure_ascii=False))[:300]))
         pa = lire(os.path.join(DATA, "partage-etat.json"), {})
         for ap in pa.get("appareils", []):
