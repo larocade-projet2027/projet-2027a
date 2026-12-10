@@ -330,7 +330,7 @@ def controler(r, lire_mails=True):
                 if res and res.get("ok"):
                     if res.get("trouve"):
                         b = res["trouve"][0]
-                        trouves.append(f"{base} : bien dans Amenitiz (réf. {b.get('ref')}, chambre {b.get('chambre') or '?'}, du {fr(jour(b.get('arrivee','')))} au {fr(jour(b.get('depart','')))}).")
+                        trouves.append(f"{base} : bien dans Amenitiz (réf. {b.get('ref')}, chambre {b.get('chambre') or '?'}, du {'/'.join(reversed(str(b.get('arrivee','?')).split('-')))} au {'/'.join(reversed(str(b.get('depart','?')).split('-')))}).")
                     else:
                         problemes.append({"cle": f"absent-{e['id']}-{nom}", "texte": f"{base} : le robot a cherché dans tout Amenitiz, AUCUNE réservation à ce nom pour ces dates. Personne pas venue ? Si oui, rien à facturer et prévenir le 115."})
                     continue
