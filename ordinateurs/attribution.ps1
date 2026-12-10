@@ -47,7 +47,7 @@ function Attribuer-Chambres {
     foreach ($e in @($rep.ecrire)) {
       if (-not $e -or -not $e.id) { continue }
       $actuel = if ($coms.ContainsKey([string]$e.id)) { [string]$coms[[string]$e.id].t } else { '' }
-      if ($actuel -match '(?<![\d.,])\d{3}(?!\d|[.,]\d)') { continue }  # un numero deja ecrit n'est jamais change
+      if (-not $e.force -and $actuel -match '(?<![\d.,])\d{3}(?!\d|[.,]\d)') { continue }  # un numero deja ecrit n'est jamais change (sauf ordre de Claude)
       Save-Comment ([string]$e.id) ([string]$e.texte)
       Log ('Attribution (Coeur) : ' + $e.id + ' -> ' + $e.texte)
     }

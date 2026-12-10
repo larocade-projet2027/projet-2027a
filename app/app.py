@@ -235,6 +235,9 @@ class App(BaseHTTPRequestHandler):
             chs = {"quand": ch_e.get("quand"), "reservations": ch_e.get("nb"), "ordres_planning": len(ch_e.get("ordres", [])), "ecrits": len(ch_e.get("ecrits", [])),
                    "robot": [{"quand": v.get("quand"), "ok": v.get("ok"), "info": v.get("info", "")[:60], "essais": v.get("essais")} for v in list(ch_r.values())[-5:]],
                    "robots_vus": {k: time.strftime("%d/%m %H:%M", time.localtime(v)) for k, v in rc.items()}}
+            try:
+                import chambres as C; chs["ordres_claude"] = C.etat_ordres()
+            except Exception as x: chs["ordres_claude"] = str(x)[:80]
             return self.envoyer(200, json.dumps({"ok": True, "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
@@ -485,7 +488,7 @@ class App(BaseHTTPRequestHandler):
             return J({"ok": True})
         if ch == "/api/amz/resultat" and m == "POST":
             k = str(corps.get("action", ""))
-            if k.startswith("ligne-"):
+            if k.startswith("ligne-") or k.startswith("claude-"):
                 import chambres as C
                 C.resultat(k, corps.get("ok"), corps.get("info", "")); return J({"ok": True})
             robot[k] = {"ok": bool(corps.get("ok")), "info": str(corps.get("info", ""))[:300], "quand": time.strftime("%d/%m/%Y %H:%M"),

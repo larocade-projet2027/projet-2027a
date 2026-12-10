@@ -18,6 +18,23 @@ FAM = [104, 153, 105, 106]; F5 = [151]; PMR = [105, 106]; BUNG = list(range(161,
 TOUTES = SUP + PREM + TRI + FAM + F5 + BUNG
 
 def chemin(*p): return os.path.join(DATA, *p)
+
+# ----- Ordres de Claude (10/12/2026) -----
+# Claude ne travaille plus sur un ordinateur : il depose ses ordres dans le dossier app/ordres/ du depot GitHub
+# (seuls Ivo et Claude peuvent y ecrire). Le Coeur les lit et les distribue a ses bras (ordinateurs).
+# Fichier JSON : [{"id": "unique", "type": "ligne", "ref": "6104537685", "chambre": "140"},
+#                 {"id": "unique", "type": "commentaire", "ref": "6104537685", "texte": "140 OK ..."}]
+# Le resultat de chaque ordre est visible sur /sante (sans donnees clients).
+ORDRES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ordres")
+def ordres_claude():
+    out = []
+    try:
+        for f in sorted(os.listdir(ORDRES)):
+            if f.endswith(".json"):
+                try: out += [dict(o, fichier=f) for o in json.load(open(os.path.join(ORDRES, f), encoding="utf-8")) if isinstance(o, dict) and o.get("id")]
+                except Exception: pass
+    except Exception: pass
+    return out
 def lire(f, d):
     try:
         with open(f) as h: return json.load(h)
@@ -118,11 +135,20 @@ def recevoir(f):
     for e in ecrits: journal.append({"quand": datetime.now().strftime("%d/%m %H:%M"), "texte": f"{e['nom']} -> {e['texte'][:40]}"})
     ecrire(chemin("journal.json"), journal[-300:])
     ecrire(chemin("etat.json"), {"recu": time.time(), "quand": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(resas), "ordres": ordres, "problemes": pb, "ecrits": ecrits})
-    return {"ok": True, "ecrire": [{"id": e["id"], "texte": e["texte"]} for e in ecrits]}
+    faits = lire(chemin("ordres-faits.json"), {})
+    ecr = [{"id": e["id"], "texte": e["texte"]} for e in ecrits]
+    for o in ordres_claude():
+        if o.get("type") == "commentaire" and o["id"] not in faits:
+            ecr.append({"id": str(o.get("ref")), "texte": str(o.get("texte", ""))[:2000], "force": True})
+            faits[o["id"]] = {"ok": True, "info": "envoyé à Pamiers", "quand": time.strftime("%d/%m/%Y %H:%M")}
+    ecrire(chemin("ordres-faits.json"), faits)
+    return {"ok": True, "ecrire": ecr}
 
 def jobs():
     e = lire(chemin("etat.json"), {}); robot = lire(chemin("robot.json"), {})
-    return [o for o in e.get("ordres", []) if not (robot.get(o["cle"]) or {}).get("ok") and (robot.get(o["cle"]) or {}).get("essais", 0) < 3]
+    cl = [{"cle": "claude-" + str(o["id"]), "ref": str(o.get("ref")), "chambre": str(o.get("chambre")), "qui": "ordre de Claude", "avant": "?"}
+          for o in ordres_claude() if o.get("type") == "ligne"]
+    return [o for o in cl + e.get("ordres", []) if not (robot.get(o["cle"]) or {}).get("ok") and (robot.get(o["cle"]) or {}).get("essais", 0) < 3]
 
 def resultat(cle, ok, info):
     robot = lire(chemin("robot.json"), {})
@@ -140,3 +166,12 @@ def problemes():
     if 7 <= h < 23 and time.time() - rc.get("Pamiers", 0) > 20 * 60:
         pb.append({"cle": f"robot-pamiers-{date.today()}", "texte": "🤖 Le robot Amenitiz de Pamiers (extension Chrome) ne passe plus depuis 20 minutes : Chrome fermé, ou plus connecté à Amenitiz."})
     return pb
+
+def etat_ordres():
+    """Pour /sante : resultat de chaque ordre de Claude (sans nom de client)."""
+    robot = lire(chemin("robot.json"), {}); faits = lire(chemin("ordres-faits.json"), {})
+    out = {}
+    for o in ordres_claude():
+        x = robot.get("claude-" + str(o["id"])) or faits.get(o["id"])
+        out[o["id"]] = {"type": o.get("type"), "fait": bool(x and x.get("ok")), "info": (x or {}).get("info", "en attente")[:80], "quand": (x or {}).get("quand")}
+    return out
