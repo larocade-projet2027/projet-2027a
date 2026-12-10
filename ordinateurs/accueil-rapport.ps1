@@ -2,9 +2,12 @@
 # 1. Repare : relance la page si elle ne repond plus, redemande les reservations a Amenitiz si elles sont en retard.
 # 2. Rapporte : ecrit un petit resume (numeros de reservation + empreinte des commentaires, pas de noms)
 #    dans "Partage hotels\_controle-accueil" ; le serveur compare les 3 ordinateurs et previent si ce n'est pas pareil.
-# 3. Se met a jour tout seul depuis GitHub (une fois par heure).
+# 3. Relais Amenitiz (10/12/2026) : l'ordinateur dont Chrome est connecte a Amenitiz (Pamiers) depose ses exports
+#    dans "Partage hotels\_amenitiz" ; un ordinateur dont Chrome est deconnecte (Cordes) les reprend tout seul,
+#    pour que sa page Accueil reste a jour sans que personne ait a se reconnecter.
+# 4. Se met a jour tout seul depuis GitHub (une fois par heure).
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-09a'
+$Version = '2026-12-10a'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -65,6 +68,47 @@ if ($sante -and $heure -ge 7 -and $heure -lt 22) {
   }
 }
 
+$bureau = [Environment]::GetFolderPath('Desktop')
+$candidats = @((Join-Path $bureau 'Partage hotels'), "$env:USERPROFILE\Desktop\Partage hotels", "$env:USERPROFILE\OneDrive\Desktop\Partage hotels", "$env:USERPROFILE\OneDrive\Bureau\Partage hotels")
+$partage = $candidats | Where-Object { Test-Path $_ } | Select-Object -First 1
+$exportsVus = @()
+# ---- 2 bis. Relais Amenitiz par le dossier partage ----
+if ($partage -and $sante) {
+  $relais = Join-Path $partage '_amenitiz'
+  if (-not (Test-Path $relais)) { New-Item -ItemType Directory -Path $relais | Out-Null }
+  foreach ($h in @('rocade', 'metairie')) {
+    $s = $null; try { $s = [int]($sante.hotels.$h.secondes) } catch {}
+    $ext = ''; try { $ext = [string]$sante.hotels.$h.extension } catch {}
+    $copie = Join-Path $relais ($h + '.xlsx')
+    if ($null -ne $s -and $s -lt 180 -and $ext -eq 'OK') {
+      # Donneur : nos reservations sont fraiches -> on depose le dernier export de cet hotel
+      $f = Get-ChildItem -Path (Join-Path $Ici 'data') -Filter '*.xlsx' -Recurse -ErrorAction SilentlyContinue |
+           Where-Object { $_.Length -gt 2000 -and $_.FullName -match $h -and ($maintenant - $_.LastWriteTime).TotalMinutes -lt 15 } |
+           Sort-Object LastWriteTime -Descending | Select-Object -First 1
+      if ($f) {
+        $exportsVus += $f.FullName.Substring($Ici.Length)
+        if (-not (Test-Path $copie) -or (Get-Item $copie).LastWriteTime -lt $f.LastWriteTime) {
+          $tmp = Join-Path $env:TEMP ('relais-' + $h + '.xlsx'); Copy-Item $f.FullName $tmp -Force; Move-Item $tmp $copie -Force
+        }
+      }
+    } elseif ($null -ne $s -and $s -gt 1800 -and $heure -ge 6 -and $heure -lt 23 -and (Test-Path $copie)) {
+      # Receveur : Chrome deconnecte d'Amenitiz depuis plus de 30 min -> on reprend l'export depose par l'autre ordinateur
+      $c = Get-Item $copie
+      $cle = 'relais_' + $h
+      if (($maintenant - $c.LastWriteTime).TotalMinutes -lt 30 -and $etat[$cle] -ne $c.LastWriteTime.ToString('o')) {
+        try {
+          $octets = [IO.File]::ReadAllBytes($c.FullName)
+          Invoke-WebRequest -Uri ($Base + '/api/import?h=' + $h) -Method Post -Body $octets -ContentType 'application/octet-stream' -Headers @{ 'X-LaRocade' = 'extension' } -TimeoutSec 30 -UseBasicParsing | Out-Null
+          $etat[$cle] = $c.LastWriteTime.ToString('o')
+          $reparations += ('reservations ' + $h + ' reprises du dossier partage')
+          Log ("Chrome deconnecte d'Amenitiz : reservations {0} reprises du dossier partage ({1:HH:mm})." -f $h, $c.LastWriteTime)
+        } catch { Log ('Relais Amenitiz ' + $h + ' refuse par la page : ' + $_.Exception.Message) }
+      }
+    }
+  }
+  $s2 = LireJson '/api/sante'; if ($s2) { $sante = $s2 }
+}
+
 # ---- 3. Resume pour le serveur ----
 $hotels = @{}
 foreach ($h in @('rocade', 'metairie')) {
@@ -85,12 +129,9 @@ $elements = @()
 if ($etatPage) { foreach ($e in @($etatPage.elements)) { $elements += @{ nom = $e.nom; etat = $e.etat; detail = $e.detail } } }
 $rapport = @{
   ordinateur = $Moi; version = $Version; quand = $maintenant.ToString('yyyy-MM-ddTHH:mm:ss')
-  page = [bool]$sante; reparations = $reparations; elements = $elements; hotels = $hotels
+  page = [bool]$sante; reparations = $reparations; elements = $elements; hotels = $hotels; exports = $exportsVus
 }
 
-$bureau = [Environment]::GetFolderPath('Desktop')
-$candidats = @((Join-Path $bureau 'Partage hotels'), "$env:USERPROFILE\Desktop\Partage hotels", "$env:USERPROFILE\OneDrive\Desktop\Partage hotels", "$env:USERPROFILE\OneDrive\Bureau\Partage hotels")
-$partage = $candidats | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($partage) {
   $dossier = Join-Path $partage '_controle-accueil'
   if (-not (Test-Path $dossier)) { New-Item -ItemType Directory -Path $dossier | Out-Null }
@@ -100,7 +141,7 @@ if ($partage) {
   Move-Item $tmp $fich -Force
 } else { Log 'Dossier Partage hotels introuvable sur le Bureau : resume non envoye.' }
 
-# ---- 4. Mise a jour automatique (une fois par heure) ----
+# ---- 5. Mise a jour automatique (une fois par heure) ----
 $derniere = $null; try { $derniere = [datetime]::Parse($etat['maj']) } catch {}
 if (-not $derniere -or ($maintenant - $derniere).TotalMinutes -ge 60) {
   $etat['maj'] = $maintenant.ToString('o')
