@@ -8,7 +8,7 @@
 # 4. Se met a jour tout seul depuis GitHub (toutes les 30 min), seulement si la nouvelle version est sans faute.
 # 0. Gardien : pas de veille, ecran allume, demarrage automatique, Chrome rouvert s'il est ferme, diagnostic pour le Coeur.
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-10g'
+$Version = '2026-12-10h'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -183,7 +183,9 @@ if ($partage) {
   try {
     $dest = Join-Path $partage ('_programmes\' + $env:COMPUTERNAME)
     $fichiers = @(Get-ChildItem $Ici -Filter '*.ps1' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'avant|v25' })
-    $fichiers += @(Get-ChildItem (Join-Path $Ici 'extension-amenitiz') -File -ErrorAction SilentlyContinue)
+    $fichiers += @(Get-ChildItem (Join-Path $Ici 'extension-amenitiz') -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ne '.txt' })
+    # jamais de cle ni de code secret dans le dossier partage
+    Get-ChildItem $dest -Recurse -Filter 'cle*.txt' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     foreach ($f in $fichiers) {
       $rel = $f.FullName.Substring($Ici.Length).TrimStart('\')
       $cible = Join-Path $dest $rel
@@ -194,6 +196,13 @@ if ($partage) {
       }
     }
     $diag['attribution_active'] = (Test-Path (Join-Path $Ici 'data\attribution-active.txt'))
+    # 10/12/2026 : l'attribution des chambres se fait desormais a Pamiers ; on l'arrete sur l'etage de La Metairie (sinon doublons)
+    $attr = Join-Path $Ici 'data\attribution-active.txt'
+    if ($env:COMPUTERNAME -eq 'DESKTOP-TKO2OLM' -and (Test-Path $attr)) {
+      Move-Item $attr (Join-Path $Ici 'data\attribution-arretee-10-12.txt') -Force
+      $reparations += 'attribution des chambres arretee ici (faite a Pamiers)'
+      Log 'Attribution des chambres arretee sur cet ordinateur : elle se fait maintenant a Pamiers.'
+    }
   } catch {}
 }
 
