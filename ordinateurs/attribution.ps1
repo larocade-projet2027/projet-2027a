@@ -1,4 +1,4 @@
-# Attribution des chambres - Hotel La Rocade - 10/12/2026 : C'EST LE COEUR (serveur Projet 2027) QUI DECIDE.
+﻿# Attribution des chambres - Hotel La Rocade - 10/12/2026 : C'EST LE COEUR (serveur Projet 2027) QUI DECIDE.
 # Cet ordinateur (le « bras ») envoie toutes les minutes au Coeur les reservations (export Amenitiz + commentaires)
 # et ecrit dans les commentaires les numeros de chambre que le Coeur a choisis.
 # Le planning Amenitiz est remis sur la bonne ligne par le robot de l'extension Chrome (ordres du Coeur).
@@ -20,7 +20,32 @@ function Synchro-Extension {
   } catch { Log ('ERREUR synchro extension : ' + $_.Exception.Message) }
 }
 
+function MAJ-Depuis-Coeur {
+  # 10/12/2026 : les bras se mettent a jour tout seuls depuis le depot du Coeur (GitHub), toutes les 10 minutes.
+  # Claude n'a donc plus besoin d'etre relie a cet ordinateur pour changer ses programmes.
+  if ($script:majCoeurLe -and ((Get-Date) - $script:majCoeurLe).TotalMinutes -lt 10) { return }
+  $script:majCoeurLe = Get-Date
+  $base = 'https://raw.githubusercontent.com/larocade-projet2027/projet-2027a/main/ordinateurs/'
+  $liste = @(@('attribution.ps1', 'attribution.ps1'), @('attribution-locale.ps1', 'attribution-locale.ps1'),
+             @('extension-amenitiz/bg.js', 'extension-amenitiz\bg.js'), @('extension-amenitiz/content.js', 'extension-amenitiz\content.js'),
+             @('extension-amenitiz/manifest.json', 'extension-amenitiz\manifest.json'))
+  foreach ($x in $liste) {
+    try {
+      $wc = New-Object Net.WebClient
+      $b = $wc.DownloadData($base + $x[0] + '?t=' + [DateTime]::Now.Ticks)
+      if ($b.Length -lt 100) { continue }
+      $dst = Join-Path $root $x[1]
+      $avant = if (Test-Path $dst) { [IO.File]::ReadAllBytes($dst) } else { @() }
+      if ([Convert]::ToBase64String($avant) -ne [Convert]::ToBase64String($b)) {
+        if (Test-Path $dst) { Copy-Item $dst ($dst + '.precedent') -Force }
+        [IO.File]::WriteAllBytes($dst, $b); Log ('Mise a jour depuis le Coeur : ' + $x[0])
+      }
+    } catch { }
+  }
+}
+
 function Attribuer-Chambres {
+  MAJ-Depuis-Coeur
   Synchro-Extension
   $af = Join-Path $dataDir 'attribution-active.txt'
   if (-not (Test-Path $af)) { return }
