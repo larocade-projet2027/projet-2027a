@@ -43,7 +43,7 @@ async function synchro() {
   if (Date.now() - amzActif >= PAUSE_MS) {
     try { await robotAmenitiz(); } catch (e) { console.log('[La Rocade] erreur robot Amenitiz', e); robotBusy = false; }
     // 10/12/2026 : ordres du Coeur : creer les reservations 115 / Departement, puis ranger le planning sur les vraies chambres
-    try { const k = await lireCle(); if (k) { await robotPec(P27, k); await robotLignes(P27, k); } } catch (e) { console.log('[La Rocade] erreur robots du Coeur', e); robotPecOccupe = false; robotLignesOccupe = false; }
+    try { const k = await lireCle(); if (k) { await robotPec(P27, k); await robotLignes(P27, k); await robotRecherche(P27, k); } } catch (e) { console.log('[La Rocade] erreur robots du Coeur', e); robotPecOccupe = false; robotLignesOccupe = false; robotRechercheOccupe = false; }
   }
 }
 
@@ -423,4 +423,51 @@ async function robotLignes(SERVEUR, CLE) {
     } finally { if (tab) { try { await chrome.tabs.remove(tab.id); } catch (e) {} } }
   } catch (e) { console.log('[Projet 2027] planning : erreur', e); }
   finally { robotLignesOccupe = false; }
+}
+
+
+// ===== 10/12/2026 : chercher dans TOUTES les reservations Amenitiz (meme passees) un client 115 que le Coeur ne voit pas parmi les presents =====
+let robotRechercheOccupe = false;
+async function amzChercherPage(j) {
+  try {
+    if (!document.querySelector('meta[name="csrf-token"]') || /sign_in/.test(location.href)) return { ok: false, info: 'Chrome n\'est pas connecté à Amenitiz' };
+    const mots = (j.nom || '').split(/[\s,-]+/).filter(m => m.length >= 3).sort((a, b) => b.length - a.length);
+    if (!mots.length) return { ok: false, info: 'nom vide' };
+    const deb = new Date(j.arrivee); deb.setDate(deb.getDate() - 2); const fin = new Date(j.depart); fin.setDate(fin.getDate() + 2);
+    const iso = d => d.toISOString().slice(0, 10);
+    const trouve = [], vus = new Set();
+    for (const m of mots.slice(0, 2)) {
+      const t = await (await fetch('/fr/admin/inject-reservations?' + new URLSearchParams({ 'search[search_term]': m }),
+        { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/javascript, */*' } })).text();
+      for (const id of [...new Set([...t.matchAll(/booking_(\d+)/g)].map(x => x[1]))].slice(0, 20)) {
+        if (vus.has(id)) continue; vus.add(id);
+        const b = ((await (await fetch('/fr/api/v1/bookings/' + id, { headers: { Accept: 'application/json' } })).json()) || {}).data || {};
+        if (b.status === 'cancelled') continue;
+        if (b.arrival_date < iso(fin) && b.departure_date > iso(deb))
+          trouve.push({ ref: b.reference, arrivee: b.arrival_date, depart: b.departure_date, statut: b.status, chambre: ((b.booked_rooms || [])[0] || {}).individual_room_display || '' });
+      }
+    }
+    return { ok: true, trouve, info: trouve.length + ' réservation(s) trouvée(s)' };
+  } catch (e) { return { ok: false, info: String(e && e.message || e).slice(0, 200) }; }
+}
+async function robotRecherche(SERVEUR, CLE) {
+  if (robotRechercheOccupe) return;
+  robotRechercheOccupe = true;
+  let tab = null;
+  try {
+    const r = await fetch(SERVEUR + '/api/amz/jobs4?cle=' + encodeURIComponent(CLE), { cache: 'no-store' });
+    if (!r.ok) return;
+    const jobs = (await r.json()).jobs || [];
+    if (!jobs.length) return;
+    const wid = await fenetreService();
+    tab = await chrome.tabs.create({ windowId: wid, url: 'https://hotel-la-rocade.amenitiz.io/fr/admin/reservations', active: false });
+    await waitLoaded(tab.id);
+    for (const j of jobs) {
+      let res;
+      try { const out = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: amzChercherPage, args: [j] }); res = (out && out[0] && out[0].result) || { ok: false, info: 'pas de réponse de la page' }; }
+      catch (e) { res = { ok: false, info: String(e && e.message || e).slice(0, 200) }; }
+      await fetch(SERVEUR + '/api/amz/resultat', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ cle: CLE, action: j.cle, ok: res.ok, info: res.info, trouve: res.trouve || [] }) });
+    }
+  } catch (e) { console.log('[Projet 2027] recherche : erreur', e); }
+  finally { if (tab) { try { await chrome.tabs.remove(tab.id); } catch (e) {} } robotRechercheOccupe = false; }
 }

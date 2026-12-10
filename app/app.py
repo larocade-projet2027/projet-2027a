@@ -483,11 +483,22 @@ class App(BaseHTTPRequestHandler):
             # 10/12/2026 : mettre chaque reservation sur la ligne de sa vraie chambre dans le planning Amenitiz
             import chambres as C
             return J({"jobs": C.jobs()[:5]})
+        if ch == "/api/amz/jobs4":
+            # 10/12/2026 : chercher dans toutes les reservations Amenitiz (meme passees) un client 115 introuvable
+            e = P.lire(P.chemin("etat.json"), {}); rc = P.lire(P.chemin("recherches.json"), {})
+            jobs = [j for j in e.get("chercher", []) if not (rc.get(j["cle"]) or {}).get("ok") and (rc.get(j["cle"]) or {}).get("essais", 0) < 3]
+            return J({"jobs": jobs[:3]})
         if ch == "/api/amz/canaux" and m == "POST":
             P.ecrire(P.chemin("canaux.json"), {"agoda": bool(corps.get("agoda")), "connexions": str(corps.get("connexions", ""))[:500], "quand": time.strftime("%d/%m/%Y %H:%M")})
             return J({"ok": True})
         if ch == "/api/amz/resultat" and m == "POST":
             k = str(corps.get("action", ""))
+            if k.startswith("cherche-"):
+                rc = P.lire(P.chemin("recherches.json"), {})
+                tr = [{x: str(b.get(x, ""))[:40] for x in ("ref", "arrivee", "depart", "chambre", "statut")} for b in (corps.get("trouve") or [])[:5] if isinstance(b, dict)]
+                rc[k] = {"ok": bool(corps.get("ok")), "trouve": tr, "info": str(corps.get("info", ""))[:200], "quand": time.strftime("%d/%m/%Y %H:%M"),
+                         "essais": (rc.get(k) or {}).get("essais", 0) + (0 if corps.get("ok") else 1)}
+                P.ecrire(P.chemin("recherches.json"), dict(list(rc.items())[-500:])); return J({"ok": True})
             if k.startswith("ligne-") or k.startswith("claude-"):
                 import chambres as C
                 C.resultat(k, corps.get("ok"), corps.get("info", "")); return J({"ok": True})
@@ -615,7 +626,7 @@ class App(BaseHTTPRequestHandler):
                  '<form method=post><input type=hidden name=controler value=1><button class="gros">🔄 Contrôler maintenant</button></form></div>'
                  f'<h2>🔄 Dates à changer dans Amenitiz ({len(e.get("actions", []))})</h2>' + (acts or "<div class=carte>✅ Rien à changer.</div>") +
                  (f'<h2>🤖 Changé tout seul par le robot</h2><div class=carte><ul>{fait_robot}</ul></div>' if fait_robot else "") +
-                 f'<h2>⚠️ À regarder ({len(e.get("problemes", []))})</h2><div class=carte>' + (f"<ul>{pbs}</ul>" if pbs else "✅ Rien.") + '</div>'
+                 f'<h2>⚠️ À regarder ({len(e.get("problemes", []))})</h2><div class=carte>' + (f"<ul>{pbs}</ul>" if pbs else "✅ Rien.") + '</div>' + (('<h2>🔎 Retrouvés par le robot dans Amenitiz</h2><div class=carte><ul>' + "".join(f"<li>{html.escape(t)}</li>" for t in e.get("trouves", [])) + '</ul></div>') if e.get("trouves") else '') +
                  f'<h2>Clients 115 et Département présents</h2><div class=carte style="overflow-x:auto"><table><tr><th>Org.</th><th>Ch.</th><th>Client</th><th>Départ Amenitiz</th><th>Fin PEC lue</th><th>Dernier e-mail</th><th>Arrêt</th></tr>{lig}</table></div>')
         # Derniers e-mails lus (115 et Departement), avec ce que le serveur en a compris
         def resume(x):

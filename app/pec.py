@@ -313,6 +313,7 @@ def controler(r, lire_mails=True):
         elif c["organisme"] == "CD" and fin_pec and fin_pec >= auj and not (fin_pec <= depart <= fin_pec + timedelta(days=1)):
             problemes.append({"cle": f"cd-{c.get('id')}-{fin_pec}-{depart}", "texte": f"Département : pour {qui} (chambre {c['chambre']}), la dernière date lue dans les e-mails est le {fr(fin_pec)}, mais le départ dans Amenitiz est le {fr(depart)}. À vérifier (fin de prise en charge ou prolongation ?)."})
     # Prises en charge recues pour quelqu'un qui n'est pas a l'hotel
+    recherches = lire(chemin("recherches.json"), {}); chercher, trouves = [], []
     for e in mails:
         if e["quand"][:10] < (auj - timedelta(days=7)).isoformat(): continue
         for f in e.get("fiches", []):
@@ -320,7 +321,22 @@ def controler(r, lire_mails=True):
             if not du or du > auj or not f.get("personnes"): continue
             n = mots(f["personnes"][0]["nom"])
             if not any(n & set(c["mots"]) for c in presents if c["organisme"] == "115"):
-                problemes.append({"cle": f"absent-{e['id']}-{f['personnes'][0]['nom']}", "texte": f"115 : prise en charge reçue pour {f['personnes'][0]['nom']} {f['personnes'][0]['prenom']} (du {f.get('du')} au {f.get('au')}), mais introuvable parmi les clients présents (pas arrivé·e, ou nom différent dans Amenitiz ?)."})
+                # 10/12/2026 : le Coeur demande au robot Amenitiz de chercher ce nom dans TOUTES les reservations (meme passees)
+                nom, prenom = f["personnes"][0]["nom"], f["personnes"][0]["prenom"]
+                au = jour(f.get("au", "")) or (du + timedelta(days=1))
+                kc = f"cherche-{e['id'][-12:]}-{norm(nom)[:20]}"
+                res = recherches.get(kc)
+                base = f"115 : prise en charge reçue pour {nom} {prenom} (du {f.get('du')} au {f.get('au')})"
+                if res and res.get("ok"):
+                    if res.get("trouve"):
+                        b = res["trouve"][0]
+                        trouves.append(f"{base} : bien dans Amenitiz (réf. {b.get('ref')}, chambre {b.get('chambre') or '?'}, du {fr(jour(b.get('arrivee','')))} au {fr(jour(b.get('depart','')))}).")
+                    else:
+                        problemes.append({"cle": f"absent-{e['id']}-{nom}", "texte": f"{base} : le robot a cherché dans tout Amenitiz, AUCUNE réservation à ce nom pour ces dates. Personne pas venue ? Si oui, rien à facturer et prévenir le 115."})
+                    continue
+                if du <= auj:
+                    chercher.append({"cle": kc, "nom": nom, "arrivee": du.isoformat(), "depart": au.isoformat()})
+                problemes.append({"cle": f"absent-{e['id']}-{nom}", "texte": f"{base}, mais pas parmi les clients présents aujourd'hui. 🤖 Le robot Amenitiz va chercher dans toutes les réservations (même passées)."})
         if re.search(r"\bmodif", norm(e["objet"])) and e["organisme"] == "115":
             for c in presents:
                 if concerne(e, c):
@@ -354,7 +370,7 @@ def controler(r, lire_mails=True):
     bc = lire(chemin("robots-contact.json"), {})
     if a_creer and (not bc or time.time() - max(bc.values()) > 3600):
         problemes.append({"cle": f"robot-absent-{auj}", "texte": "🤖 Des réservations attendent d'être créées, mais aucun robot Amenitiz n'est passé depuis plus d'une heure (ordinateur de l'étage ou de Pamiers éteint, ou Chrome fermé / déconnecté d'Amenitiz)."})
-    etat = {"controle": datetime.now().strftime("%d/%m/%Y %H:%M"), "actions": actions, "creer": a_creer, "robot_fait": lire(chemin("etat.json"), {}).get("robot_fait", [])[-30:], "problemes": problemes, "fiches": sorted(fiches, key=lambda f: (f["organisme"], f["chambre"])),
+    etat = {"controle": datetime.now().strftime("%d/%m/%Y %H:%M"), "actions": actions, "creer": a_creer, "chercher": chercher, "trouves": trouves, "robot_fait": lire(chemin("etat.json"), {}).get("robot_fait", [])[-30:], "problemes": problemes, "fiches": sorted(fiches, key=lambda f: (f["organisme"], f["chambre"])),
             "nouveaux_mails": [{"quand": e["quand"], "organisme": e["organisme"], "objet": e["objet"]} for e in nouveaux]}
     ecrire(chemin("etat.json"), etat)
     return etat
