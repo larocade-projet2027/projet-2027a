@@ -422,6 +422,10 @@ class App(BaseHTTPRequestHandler):
             e = P.lire(P.chemin("etat.json"), {}); robot = P.lire(P.chemin("robot.json"), {})
             acts = [dict(a, robot=robot.get(a["cle"])) for a in e.get("actions", [])]
             return J({"controle": e.get("controle"), "actions": acts, "echecs_robot": [a for a in acts if a["robot"] and not a["robot"]["ok"]], "problemes": e.get("problemes", [])})
+        if ch == "/api/pont/resas" and m == "POST":
+            # 10/12/2026 : Pamiers envoie ses reservations, le Coeur decide les chambres (attribution + lignes du planning)
+            import chambres as C
+            return J(C.recevoir(json.loads(self.corps_brut(8000000) or b"{}")))
         if ch == "/api/pont/gmx" and m == "POST":
             # En-tetes des e-mails de la boite GMX de l'hotel, lus par le pont de Pamiers (le mot de passe reste sur l'ordinateur)
             import taches as T
@@ -467,11 +471,18 @@ class App(BaseHTTPRequestHandler):
             jobs = [j for j in e.get("creer", []) if j["cle"] not in faits and not (robot.get(j["cle"]) or {}).get("ok")
                     and (robot.get(j["cle"]) or {}).get("essais", 0) < 3]
             return J({"jobs": jobs[:3]})
+        if ch == "/api/amz/jobs3":
+            # 10/12/2026 : mettre chaque reservation sur la ligne de sa vraie chambre dans le planning Amenitiz
+            import chambres as C
+            return J({"jobs": C.jobs()[:5]})
         if ch == "/api/amz/canaux" and m == "POST":
             P.ecrire(P.chemin("canaux.json"), {"agoda": bool(corps.get("agoda")), "connexions": str(corps.get("connexions", ""))[:500], "quand": time.strftime("%d/%m/%Y %H:%M")})
             return J({"ok": True})
         if ch == "/api/amz/resultat" and m == "POST":
             k = str(corps.get("action", ""))
+            if k.startswith("ligne-"):
+                import chambres as C
+                C.resultat(k, corps.get("ok"), corps.get("info", "")); return J({"ok": True})
             robot[k] = {"ok": bool(corps.get("ok")), "info": str(corps.get("info", ""))[:300], "quand": time.strftime("%d/%m/%Y %H:%M"),
                         "essais": (robot.get(k) or {}).get("essais", 0) + (0 if corps.get("ok") else 1)}
             if k.startswith("creer-"):

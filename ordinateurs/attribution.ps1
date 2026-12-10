@@ -1,0 +1,43 @@
+# Attribution des chambres - Hotel La Rocade - 10/12/2026 : C'EST LE COEUR (serveur Projet 2027) QUI DECIDE.
+# Cet ordinateur (le « bras ») envoie toutes les minutes au Coeur les reservations (export Amenitiz + commentaires)
+# et ecrit dans les commentaires les numeros de chambre que le Coeur a choisis.
+# Le planning Amenitiz est remis sur la bonne ligne par le robot de l'extension Chrome (ordres du Coeur).
+# Si le Coeur ne repond pas pendant 10 minutes, l'ancienne attribution locale (attribution-locale.ps1) prend le relais.
+# Charge toutes les minutes par accueil.ps1.
+function Attribuer-Chambres {
+  $af = Join-Path $dataDir 'attribution-active.txt'
+  if (-not (Test-Path $af)) { return }
+  if (-not $script:coeurOkLe) { $script:coeurOkLe = Get-Date }
+  Use-Hotel 'rocade'
+  $resas = @(Get-Reservations)
+  if ($resas.Count -eq 0) { return }
+  $coms = Get-Comments
+  $liste = New-Object System.Collections.ArrayList
+  foreach ($r in $resas) {
+    $t = if ($coms.ContainsKey($r.id)) { [string]$coms[$r.id].t } else { [string]$r.comAmz }
+    [void]$liste.Add(@{ id = [string]$r.id; nom = [string]$r.nom; entreprise = [string]$r.entreprise; ci = $r.ci.ToString('yyyy-MM-dd'); co = $r.co.ToString('yyyy-MM-dd');
+      chambres = [string]$r.chambres; chNum = [string]$r.chNum; commentaire = $t; statut = [string]$r.statut; source = [string]$r.source })
+  }
+  $reservees = @()
+  $rf = Join-Path $dataDir 'chambres-reservees.txt'
+  if (Test-Path $rf) { $reservees = @(Get-Content $rf -Encoding UTF8 | Where-Object { $_ -match '^\s*\d{3}\s*;' } | ForEach-Object {
+      $p = $_.Split(';'); try { $p[0].Trim() + ';' + ([DateTime]::Parse($p[1].Trim())).ToString('yyyy-MM-dd') } catch { $null } } | Where-Object { $_ }) }
+  try {
+    $cle = (Get-Content (Join-Path $root 'pont-cle.txt') -Raw).Trim()
+    $corps = [Text.Encoding]::UTF8.GetBytes((@{ resas = $liste; reservees = $reservees } | ConvertTo-Json -Depth 5 -Compress))
+    $rep = Invoke-RestMethod -Uri 'https://200-234-73-222.sslip.io/api/pont/resas' -Method Post -Body $corps -ContentType 'application/json; charset=utf-8' -Headers @{ 'X-Cle-Pont' = $cle } -TimeoutSec 40
+    $script:coeurOkLe = Get-Date
+    foreach ($e in @($rep.ecrire)) {
+      if (-not $e -or -not $e.id) { continue }
+      $actuel = if ($coms.ContainsKey([string]$e.id)) { [string]$coms[[string]$e.id].t } else { '' }
+      if ($actuel -match '(?<![\d.,])\d{3}(?!\d|[.,]\d)') { continue }  # un numero deja ecrit n'est jamais change
+      Save-Comment ([string]$e.id) ([string]$e.texte)
+      Log ('Attribution (Coeur) : ' + $e.id + ' -> ' + $e.texte)
+    }
+  } catch {
+    Log ('Attribution : le Coeur ne repond pas (' + $_.Exception.Message + ')')
+    if (((Get-Date) - $script:coeurOkLe).TotalMinutes -ge 10) {
+      try { . (Join-Path $root 'attribution-locale.ps1'); Attribuer-Chambres-Local; Log 'Attribution : secours local utilise' } catch { Log ('ERREUR attribution locale : ' + $_.Exception.Message) }
+    }
+  }
+}

@@ -74,3 +74,64 @@ async function robotPec(SERVEUR, CLE) {
   } catch (e) { console.log('[Projet 2027] robot 115/Département : erreur', e); }
   finally { robotPecOccupe = false; }
 }
+
+// ===== 10/12/2026 : planning Amenitiz remis sur les vraies chambres (ordres du Coeur, /api/amz/jobs3) =====
+// Le surbooking affiche par Amenitiz n'a pas d'importance (decision d'Ivo) : c'est le Coeur qui gere les chambres.
+let robotLignesOccupe = false;
+
+// Execute dans la page Amenitiz : met la reservation « ref » sur la ligne « chambre »
+async function amzLignePage(ref, chambre) {
+  try {
+    const jeton = (document.querySelector('meta[name="csrf-token"]') || {}).content;
+    if (!jeton || /sign_in/.test(location.href)) return { ok: false, info: 'Chrome n\'est pas connecté à Amenitiz' };
+    const t = await (await fetch('/fr/admin/inject-reservations?' + new URLSearchParams({ 'search[search_term]': ref }),
+      { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/javascript, */*' } })).text();
+    const ids = [...new Set([...t.matchAll(/booking_(\d+)/g)].map(m => m[1]))];
+    let b = null;
+    for (const id of ids.slice(0, 5)) {
+      const x = (await (await fetch('/fr/api/v1/bookings/' + id, { headers: { Accept: 'application/json' } })).json()).data;
+      if (String(x.reference) === String(ref)) { b = x; break; }
+    }
+    if (!b) return { ok: false, info: 'réservation introuvable dans Amenitiz' };
+    if ((b.booked_rooms || []).length !== 1) return { ok: false, info: 'plusieurs chambres dans la réservation : laissé tel quel' };
+    const br = b.booked_rooms[0];
+    if (String(br.individual_room_display) === String(chambre)) return { ok: true, info: 'déjà sur la ligne ' + chambre };
+    const cands = await (await fetch('/fr/api/v1/booked_rooms/' + br.id + '/switch_candidates', { headers: { Accept: 'application/json' } })).json();
+    const liste = JSON.stringify(cands);
+    // on cherche {"id":X,...,"number"/"name":"148"} dans la reponse, quelle que soit sa forme
+    let ir = null;
+    (function f(o) { if (ir || !o || typeof o !== 'object') return; if (Array.isArray(o)) return o.forEach(f);
+      const nom = String(o.number ?? o.name ?? o.label ?? o.display ?? '').trim();
+      if (o.id && nom === String(chambre)) { ir = o.id; return; } Object.values(o).forEach(f); })(cands);
+    if (!ir) return { ok: false, info: 'ligne ' + chambre + ' introuvable dans Amenitiz (' + liste.slice(0, 80) + ')' };
+    const r = await fetch('/fr/api/v1/calendar/booked_rooms/' + br.id + '/switch', { method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': jeton }, body: JSON.stringify({ individual_room_id: ir }) });
+    if (!r.ok) return { ok: false, info: 'Amenitiz a répondu ' + r.status + ' ' + (await r.text()).slice(0, 120) };
+    return { ok: true, info: 'ligne ' + (br.individual_room_display || 'aucune') + ' → ' + chambre };
+  } catch (e) { return { ok: false, info: String(e && e.message || e).slice(0, 200) }; }
+}
+
+async function robotLignes(SERVEUR, CLE) {
+  if (robotLignesOccupe) return;
+  robotLignesOccupe = true;
+  try {
+    const r = await fetch(SERVEUR + '/api/amz/jobs3?cle=' + encodeURIComponent(CLE), { cache: 'no-store' });
+    if (!r.ok) return;
+    const jobs = (await r.json()).jobs || [];
+    if (!jobs.length) return;
+    const wid = await fenetreService();
+    let tab = null;
+    try {
+      tab = await chrome.tabs.create({ windowId: wid, url: 'https://hotel-la-rocade.amenitiz.io/fr/admin/reservations', active: false });
+      await waitLoaded(tab.id);
+      for (const j of jobs) {
+        let res;
+        try { const out = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: amzLignePage, args: [j.ref, j.chambre] }); res = (out && out[0] && out[0].result) || { ok: false, info: 'pas de réponse de la page' }; }
+        catch (e) { res = { ok: false, info: String(e && e.message || e).slice(0, 200) }; }
+        console.log('[Projet 2027] planning', j.qui, j.chambre, res);
+        await fetch(SERVEUR + '/api/amz/resultat', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ cle: CLE, action: j.cle, ok: res.ok, info: res.info }) });
+      }
+    } finally { if (tab) { try { await chrome.tabs.remove(tab.id); } catch (e) {} } }
+  } catch (e) { console.log('[Projet 2027] planning : erreur', e); }
+  finally { robotLignesOccupe = false; }
+}

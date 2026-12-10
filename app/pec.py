@@ -346,6 +346,10 @@ def controler(r, lire_mails=True):
                                 "lien": "", "pourquoi": f"115 : e-mail d'arrêt du {arr['quand'][:10]} (fin le {fr(d_arr)})" + (" — Amenitiz refuse les dates passées : départ mis à aujourd'hui" if d_arr < auj else "")})
     a_creer, pb_creer = creations(mails, presents, auj)
     problemes += pb_creer
+    try:
+        import chambres as C
+        problemes += C.problemes()
+    except Exception as x: problemes.append({"cle": f"chambres-err-{auj}", "texte": f"Attribution des chambres : erreur du Cœur ({x})"})
     # Surveillance des robots : des reservations attendent, mais aucun robot n'est passe depuis 1 heure
     bc = lire(chemin("robots-contact.json"), {})
     if a_creer and (not bc or time.time() - max(bc.values()) > 3600):

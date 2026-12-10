@@ -1,0 +1,139 @@
+# Projet 2027 - Le Coeur decide l'attribution des chambres de La Rocade (10/12/2026).
+# L'ordinateur de Pamiers (« bras ») envoie toutes les minutes la liste des reservations (export Amenitiz + commentaires).
+# Le Coeur repond :
+#   1. les numeros de chambre a ecrire dans le commentaire des nouvelles reservations (regles d'Ivo) ;
+#   2. les ordres « mettre la reservation sur la bonne ligne du planning Amenitiz », executes par le robot de Chrome.
+# Regles (Ivo, 04/12 et 10/12/2026) :
+#  - chambre du type reserve ; si complet on monte : Superieure/Premium -> Triple -> Familiale 4 -> 151 ;
+#  - Premium : la 143 d'abord, puis la 139 ; dans les autres types, la chambre libre depuis le plus longtemps (usure equilibree) ;
+#  - jamais de bungalow (161-167) ; une chambre occupee dans le planning OU ecrite dans un commentaire (115, Departement...) est prise ;
+#  - un numero deja ecrit dans un commentaire n'est jamais change ; le planning Amenitiz est remis sur ce numero
+#    (le surbooking affiche par Amenitiz n'a pas d'importance : c'est le Coeur qui gere les chambres).
+import json, os, re, time
+from datetime import date, datetime, timedelta
+
+DATA = "/data/chambres"
+SUP = [140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 154, 155, 156, 157]; PREM = [143, 139]; TRI = [101, 102, 103]
+FAM = [104, 153, 105, 106]; F5 = [151]; PMR = [105, 106]; BUNG = list(range(161, 168))
+TOUTES = SUP + PREM + TRI + FAM + F5 + BUNG
+
+def chemin(*p): return os.path.join(DATA, *p)
+def lire(f, d):
+    try:
+        with open(f) as h: return json.load(h)
+    except Exception: return d
+def ecrire(f, v):
+    os.makedirs(os.path.dirname(f), exist_ok=True); t = f + ".tmp"
+    with open(t, "w") as h: json.dump(v, h, ensure_ascii=False, indent=1)
+    os.replace(t, f)
+
+def numeros(t):
+    t = re.sub(r"(?i)an[cs]ien+\s*(n\s*°?\s*)?\d{3}", "", t or "")
+    t = re.sub(r"(?i)(?:est|donn[ée]e?|gard[ée]e?s?|r[ée]serv[ée]e?s?|libres?)\s+(?:au|pour le)\s+115", "", t)
+    t = re.sub(r"(?i)la\s+\d{3}\s+(?:est|reste)", "", t)
+    out = []
+    for m in re.findall(r"(?<![\d.,])(\d{3})(?!\d|[.,]\d)", t):  # « 103,90 € » n'est pas la chambre 103
+        n = int(m)
+        if n in TOUTES and n not in out: out.append(n)
+    return out
+
+def jour(s):
+    try: return datetime.strptime(s[:10], "%Y-%m-%d").date()
+    except Exception: return None
+
+def chaine_pour(typ):
+    c = (typ or "").lower()
+    if "low co" in c: return None
+    if "premium" in c: return [PREM, TRI, FAM, F5]
+    if "pmr" in c: return [PMR, FAM, F5]
+    if "sup" in c: return [SUP, TRI, FAM, F5]
+    if "tripl" in c: return [TRI, FAM, F5]
+    if "famil" in c: return [FAM, F5]
+    return None
+
+def decider(resas, reservees, auj=None):
+    """resas : [{id, nom, ci, co, chambres, chNum, commentaire, statut}] -> (commentaires a ecrire, ordres planning, problemes)"""
+    auj = auj or date.today()
+    occ = []
+    for r in resas:
+        if re.search(r"cancel|annul", (r.get("statut") or "").lower()): continue
+        ci, co = jour(r.get("ci", "")), jour(r.get("co", ""))
+        if not (ci and co): continue
+        r["_ci"], r["_co"] = ci, co
+        for n in numeros(r.get("commentaire", "")) + numeros(r.get("chNum", "")): occ.append((n, ci, co))
+    for n, jusq in reservees:
+        if jusq >= auj: occ.append((n, auj, jusq + timedelta(days=1)))
+    usure = {int(k): jour(v) for k, v in lire(chemin("usure.json"), {}).items() if jour(v)}
+    for n, ci, co in occ:
+        fin = min(co, auj) if ci <= auj else co
+        if fin <= auj and (n not in usure or usure[n] < fin): usure[n] = fin
+    ecrire(chemin("usure.json"), {str(k): v.isoformat() for k, v in sorted(usure.items())})
+    libre = lambda n, ci, co: not any(x == n and ci < b and a < co for x, a, b in occ)
+    ecrits, ordres, pb = [], [], []
+    for r in sorted([r for r in resas if "_ci" in r], key=lambda r: r["_ci"]):
+        if r["_co"] <= auj: continue
+        nom = (r.get("nom") or r.get("entreprise") or "?").strip()
+        nums = numeros(r.get("commentaire", ""))
+        if not nums:
+            plan = numeros(r.get("chNum", ""))
+            if plan:  # chambre deja choisie dans le planning : on la recopie
+                ecrits.append({"id": r["id"], "texte": (" + ".join(map(str, plan)) + " (planning Amenitiz) " + (r.get("commentaire") or "")).strip(), "nom": nom}); continue
+            chaine = chaine_pour(r.get("chambres", ""))
+            if not chaine: continue
+            m = re.match(r"\s*(\d+)", r.get("chambres", "")); nb = int(m.group(1)) if m else 1
+            pris = []
+            for _ in range(nb):
+                choix = None
+                for g in chaine:
+                    cands = [n for n in g if n not in pris and libre(n, r["_ci"], r["_co"])]
+                    if cands:
+                        choix = cands[0] if g is PREM else sorted(cands, key=lambda n: (usure.get(n, date(2000, 1, 1)), g.index(n)))[0]
+                        break
+                if choix: pris.append(choix); occ.append((choix, r["_ci"], r["_co"]))
+            if len(pris) < nb:
+                pb.append({"cle": f"aucune-{r['id']}", "texte": f"🛏️ Aucune chambre libre pour {nom} ({r['_ci']:%d/%m}-{r['_co']:%d/%m}, {r.get('chambres')}) : à régler à la main."}); continue
+            ecrits.append({"id": r["id"], "texte": (" + ".join(map(str, pris)) + " (attribuée par le Cœur) " + (r.get("commentaire") or "")).strip(), "nom": nom})
+            nums = pris
+        # Planning Amenitiz : une reservation d'une seule chambre doit etre sur la ligne de sa vraie chambre
+        plan = numeros(r.get("chNum", ""))
+        if len(nums) == 1 and plan != nums and re.match(r"\s*1\s*x", r.get("chambres") or "1 x"):
+            ordres.append({"cle": f"ligne-{r['id']}-{nums[0]}", "ref": str(r["id"]), "chambre": str(nums[0]), "qui": nom, "avant": ",".join(map(str, plan)) or "aucune"})
+    return ecrits, ordres, pb
+
+def recevoir(f):
+    """Appele par Pamiers (POST /api/pont/resas) ; renvoie les commentaires a ecrire."""
+    resas = [r for r in f.get("resas", []) if isinstance(r, dict)][:3000]
+    res = []
+    for l in f.get("reservees", []) or []:
+        try: n, j = str(l).split(";")[:2]; res.append((int(n), date.fromisoformat(j.strip()[:10])))
+        except Exception: pass
+    ecrits, ordres, pb = decider(resas, res)
+    robot = lire(chemin("robot.json"), {})
+    ordres = [o for o in ordres if not (robot.get(o["cle"]) or {}).get("ok") and (robot.get(o["cle"]) or {}).get("essais", 0) < 3]
+    for o in ordres:
+        x = robot.get(o["cle"])
+        if x and x.get("essais", 0) >= 3 and not x.get("ok"):
+            pb.append({"cle": "ligne-ko-" + o["cle"], "texte": f"🛏️ Le robot n'arrive pas à mettre {o['qui']} sur la ligne {o['chambre']} du planning Amenitiz : {x.get('info', '')}"})
+    journal = lire(chemin("journal.json"), [])
+    for e in ecrits: journal.append({"quand": datetime.now().strftime("%d/%m %H:%M"), "texte": f"{e['nom']} -> {e['texte'][:40]}"})
+    ecrire(chemin("journal.json"), journal[-300:])
+    ecrire(chemin("etat.json"), {"recu": time.time(), "quand": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(resas), "ordres": ordres, "problemes": pb, "ecrits": ecrits})
+    return {"ok": True, "ecrire": [{"id": e["id"], "texte": e["texte"]} for e in ecrits]}
+
+def jobs():
+    e = lire(chemin("etat.json"), {}); robot = lire(chemin("robot.json"), {})
+    return [o for o in e.get("ordres", []) if not (robot.get(o["cle"]) or {}).get("ok") and (robot.get(o["cle"]) or {}).get("essais", 0) < 3]
+
+def resultat(cle, ok, info):
+    robot = lire(chemin("robot.json"), {})
+    robot[cle] = {"ok": bool(ok), "info": str(info)[:300], "quand": time.strftime("%d/%m/%Y %H:%M"), "essais": (robot.get(cle) or {}).get("essais", 0) + (0 if ok else 1)}
+    ecrire(chemin("robot.json"), dict(list(robot.items())[-3000:]))
+
+def problemes():
+    """Pour le controle du Coeur (e-mail a Ivo) : rien recu de Pamiers depuis 15 min, aucune chambre, robot en echec."""
+    e = lire(chemin("etat.json"), {})
+    pb = list(e.get("problemes", []))
+    h = datetime.now().hour
+    if 7 <= h < 23 and (not e.get("recu") or time.time() - e["recu"] > 15 * 60):
+        pb.append({"cle": f"chambres-muet-{date.today()}-{h}", "texte": "🛏️ Attribution des chambres : l'ordinateur de Pamiers n'a rien envoyé au Cœur depuis plus de 15 minutes (éteint, ou page Accueil arrêtée)."})
+    return pb
