@@ -8,7 +8,7 @@
 # 4. Se met a jour tout seul depuis GitHub (toutes les 30 min), seulement si la nouvelle version est sans faute.
 # 0. Gardien : pas de veille, ecran allume, demarrage automatique, Chrome rouvert s'il est ferme, diagnostic pour le Coeur.
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-10f'
+$Version = '2026-12-10g'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -175,6 +175,26 @@ if ($partage -and $sante) {
     }
   }
   $s2 = LireJson '/api/sante'; if ($s2) { $sante = $s2 }
+}
+
+# ---- 2 ter. Copie des programmes de cet ordinateur dans le dossier partage (code seulement, aucune donnee client) ----
+# Sert a installer la meme version sur un autre ordinateur (ex. attribution des chambres de l'etage vers Pamiers).
+if ($partage) {
+  try {
+    $dest = Join-Path $partage ('_programmes\' + $env:COMPUTERNAME)
+    $fichiers = @(Get-ChildItem $Ici -Filter '*.ps1' -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'avant|v25' })
+    $fichiers += @(Get-ChildItem (Join-Path $Ici 'extension-amenitiz') -File -ErrorAction SilentlyContinue)
+    foreach ($f in $fichiers) {
+      $rel = $f.FullName.Substring($Ici.Length).TrimStart('\')
+      $cible = Join-Path $dest $rel
+      if (-not (Test-Path $cible) -or (Get-Item $cible).LastWriteTime -lt $f.LastWriteTime) {
+        $dossier = Split-Path $cible -Parent
+        if (-not (Test-Path $dossier)) { New-Item -ItemType Directory -Path $dossier -Force | Out-Null }
+        Copy-Item $f.FullName $cible -Force
+      }
+    }
+    $diag['attribution_active'] = (Test-Path (Join-Path $Ici 'data\attribution-active.txt'))
+  } catch {}
 }
 
 # ---- 3. Resume pour le serveur ----
