@@ -22,7 +22,7 @@ def lire(chemin, defaut):
     except Exception: return defaut
 
 ancien = lire(ETAT, {})
-maintenant = time.time(); h = datetime.now(PARIS).hour; journee = 8 <= h < 22
+maintenant = time.time(); h = datetime.now(PARIS).hour; journee = 6 <= h < 23  # le personnel regarde la page des 6 h du matin
 rapports = {}
 for f in glob.glob(os.path.join(DOSSIER, "*.json")):
     r = lire(f, None)
@@ -40,7 +40,8 @@ for pc in sorted(set(NOMS) | set(rapports)):
         etat["ordinateurs"].append({"nom": nom, "installe": False}); continue
     r, age = rapports[pc]
     o = {"nom": nom, "installe": True, "minutes": int(age // 60), "page": r.get("page"), "version": r.get("version"),
-         "reparations": r.get("reparations") or [], "hotels": {}}
+         "reparations": r.get("reparations") or [], "hotels": {},
+         "diagnostic": {k: v for k, v in (r.get("diagnostic") or {}).items() if k not in ("journal",)}}
     for k, v in (r.get("hotels") or {}).items():
         o["hotels"][k] = {"secondes": v.get("secondes"), "miseAJour": v.get("miseAJour"), "reservations": len(v.get("lignes") or [])}
     etat["ordinateurs"].append(o)

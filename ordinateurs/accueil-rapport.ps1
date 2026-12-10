@@ -5,9 +5,10 @@
 # 3. Relais Amenitiz (10/12/2026) : l'ordinateur dont Chrome est connecte a Amenitiz (Pamiers) depose ses exports
 #    dans "Partage hotels\_amenitiz" ; un ordinateur dont Chrome est deconnecte (Cordes) les reprend tout seul,
 #    pour que sa page Accueil reste a jour sans que personne ait a se reconnecter.
-# 4. Se met a jour tout seul depuis GitHub (une fois par heure).
+# 4. Se met a jour tout seul depuis GitHub (toutes les 30 min), seulement si la nouvelle version est sans faute.
+# 0. Gardien : pas de veille, ecran allume, demarrage automatique, Chrome rouvert s'il est ferme, diagnostic pour le Coeur.
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-10b'
+$Version = '2026-12-10c'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -41,6 +42,56 @@ try { if (Test-Path $EtatFich) { $o = Get-Content $EtatFich -Raw | ConvertFrom-J
 $maintenant = Get-Date
 $reparations = @()
 
+# ---- 0. Gardien de l'ordinateur (10/12/2026) : il doit rester allume, avec Chrome ouvert, 24 h sur 24 ----
+$diag = [ordered]@{}
+$heure = $maintenant.Hour
+try { $diag['demarrage'] = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('dd/MM/yyyy HH:mm') } catch {}
+# a) Une fois par jour : jamais de mise en veille, ecran toujours allume (sur secteur)
+$jour = $maintenant.ToString('yyyy-MM-dd')
+if ($etat['veille'] -ne $jour) {
+  try {
+    powercfg /change standby-timeout-ac 0 | Out-Null
+    powercfg /change hibernate-timeout-ac 0 | Out-Null
+    powercfg /change monitor-timeout-ac 0 | Out-Null
+    $etat['veille'] = $jour
+    Log 'Veille et extinction de l ecran desactivees (controle du jour).'
+  } catch {}
+}
+# b) Le controle demarre aussi a l'ouverture de la session (en plus de la tache toutes les 5 min)
+try {
+  $demarrage = [Environment]::GetFolderPath('Startup')
+  $vbsCtl = Join-Path $Ici 'accueil-rapport.vbs'
+  $lienCtl = Join-Path $demarrage 'Projet 2027 - Controle Accueil.vbs'
+  if ((Test-Path $vbsCtl) -and -not (Test-Path $lienCtl)) { Copy-Item $vbsCtl $lienCtl -Force; $reparations += 'controle ajoute au demarrage'; Log 'Controle ajoute au demarrage de la session.' }
+  $vbsPage = Join-Path $Ici 'accueil-demarrer.vbs'
+  $lienPage = @(Get-ChildItem $demarrage -Filter '*.vbs' -ErrorAction SilentlyContinue | Where-Object { (Get-Content $_.FullName -Raw) -match 'accueil-demarrer' -or $_.Name -match 'Accueil La' })
+  if ((Test-Path $vbsPage) -and $lienPage.Count -eq 0) { Copy-Item $vbsPage (Join-Path $demarrage 'Accueil La Rocade.vbs') -Force; $reparations += 'page Accueil ajoutee au demarrage'; Log 'Page Accueil ajoutee au demarrage de la session.' }
+  $diag['demarrage_auto'] = (Test-Path $lienCtl)
+} catch {}
+# c) Chrome doit etre ouvert (de 6 h a 23 h) : sans lui, Amenitiz n'envoie rien a la page Accueil
+$chromeExe = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+$chromeOuvert = @(Get-Process chrome -ErrorAction SilentlyContinue).Count -gt 0
+$diag['chrome'] = $chromeOuvert
+if (-not $chromeOuvert -and $chromeExe -and $heure -ge 6 -and $heure -lt 23) {
+  try { Start-Process -FilePath $chromeExe -ArgumentList @($Base + '/'); $reparations += 'Chrome rouvert avec la page Accueil'; Log 'Chrome etait ferme : rouvert avec la page Accueil.'; Start-Sleep -Seconds 40 } catch {}
+}
+# d) Connexion automatique de Windows apres un redemarrage (sinon tout reste bloque sur l'ecran de connexion)
+try { $diag['connexion_auto'] = ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction Stop).AutoAdminLogon -eq '1') } catch {}
+try { $diag['redemarrage_en_attente'] = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') } catch {}
+try { $d = Get-PSDrive C; $diag['disque_libre_go'] = [math]::Round($d.Free / 1GB, 1) } catch {}
+# e) Ce qui s'est passe ces 3 derniers jours dans le journal de la page Accueil (sans noms : seulement les erreurs, coupees)
+try {
+  $jl = Join-Path $Ici 'data\accueil.log'
+  if (Test-Path $jl) {
+    $diag['journal'] = @(Get-Content $jl -Tail 4000 -Encoding UTF8 | Where-Object { $_ -match 'ERREUR|Pas connect|redemarr|relanc|demarr' } | Select-Object -Last 25 | ForEach-Object { if ($_.Length -gt 110) { $_.Substring(0, 110) } else { $_ } })
+  }
+} catch {}
+try {
+  $diag['allumages'] = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 6005, 6006, 1074, 41, 42, 1; StartTime = $maintenant.AddDays(-4) } -MaxEvents 40 -ErrorAction Stop |
+    Where-Object { $_.Id -ne 1 -or $_.ProviderName -match 'Power-Troubleshooter' } |
+    ForEach-Object { '{0:dd/MM HH:mm} {1}' -f $_.TimeCreated, $(switch ($_.Id) { 6005 { 'demarrage' } 6006 { 'arret' } 1074 { 'arret/redemarrage demande' } 41 { 'arret brutal (courant ?)' } 42 { 'mise en veille' } 1 { 'sortie de veille' } }) })
+} catch {}
+
 # ---- 1. La page Accueil repond ? sinon on la relance ----
 $sante = LireJson '/api/sante'
 if (-not $sante) {
@@ -52,7 +103,7 @@ if (-not $sante) {
 
 # ---- 2. Reservations en retard ? on redemande a Amenitiz (de 7 h a 22 h) ----
 $heure = $maintenant.Hour
-if ($sante -and $heure -ge 7 -and $heure -lt 22) {
+if ($sante -and $heure -ge 6 -and $heure -lt 23) {
   foreach ($p in $sante.hotels.PSObject.Properties) {
     $s = [int]($p.Value.secondes)
     if ($s -gt 600) {
@@ -131,7 +182,7 @@ $elements = @()
 if ($etatPage) { foreach ($e in @($etatPage.elements)) { $elements += @{ nom = $e.nom; etat = $e.etat; detail = $e.detail } } }
 $rapport = @{
   ordinateur = $Moi; version = $Version; quand = $maintenant.ToString('yyyy-MM-ddTHH:mm:ss')
-  page = [bool]$sante; reparations = $reparations; elements = $elements; hotels = $hotels; exports = $exportsVus
+  page = [bool]$sante; reparations = $reparations; elements = $elements; hotels = $hotels; exports = $exportsVus; diagnostic = $diag
 }
 
 if ($partage) {
@@ -145,13 +196,15 @@ if ($partage) {
 
 # ---- 5. Mise a jour automatique (une fois par heure) ----
 $derniere = $null; try { $derniere = [datetime]::Parse($etat['maj']) } catch {}
-if (-not $derniere -or ($maintenant - $derniere).TotalMinutes -ge 60) {
+if (-not $derniere -or ($maintenant - $derniere).TotalMinutes -ge 30) {
   $etat['maj'] = $maintenant.ToString('o')
   try {
     $neuf = Join-Path $env:TEMP 'accueil-rapport-neuf.ps1'
     Invoke-WebRequest -Uri $Source -OutFile $neuf -TimeoutSec 30 -UseBasicParsing
     $ancien = $MyInvocation.MyCommand.Path
-    if ((Test-Path $neuf) -and (Get-Item $neuf).Length -gt 1000 -and (Get-Content $neuf -Raw) -match 'Projet 2027 - controle de la page Accueil') {
+    $erreurs = $null; $jetons = $null
+    try { [void][System.Management.Automation.Language.Parser]::ParseFile($neuf, [ref]$jetons, [ref]$erreurs) } catch { $erreurs = @('lecture impossible') }
+    if ((Test-Path $neuf) -and (Get-Item $neuf).Length -gt 1000 -and (Get-Content $neuf -Raw) -match 'Projet 2027 - controle de la page Accueil' -and @($erreurs).Count -eq 0) {
       if ((Get-FileHash $neuf).Hash -ne (Get-FileHash $ancien).Hash) { Copy-Item $neuf $ancien -Force; Log 'Controle mis a jour depuis GitHub.' }
     }
   } catch {}
