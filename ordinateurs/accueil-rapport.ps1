@@ -8,7 +8,7 @@
 # 4. Se met a jour tout seul depuis GitHub (toutes les 30 min), seulement si la nouvelle version est sans faute.
 # 0. Gardien : pas de veille, ecran allume, demarrage automatique, Chrome rouvert s'il est ferme, diagnostic pour le Coeur.
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-10e'
+$Version = '2026-12-10f'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -159,8 +159,8 @@ if ($partage -and $sante) {
           $tmp = Join-Path $env:TEMP ('relais-' + $h + '.xlsx'); Copy-Item $f.FullName $tmp -Force; Move-Item $tmp $copie -Force
         }
       }
-    } elseif ($null -ne $s -and $s -gt 1800 -and $heure -ge 6 -and $heure -lt 23 -and (Test-Path $copie)) {
-      # Receveur : Chrome deconnecte d'Amenitiz depuis plus de 30 min -> on reprend l'export depose par l'autre ordinateur
+    } elseif ($null -ne $s -and $s -gt 600 -and $heure -ge 6 -and $heure -lt 23 -and (Test-Path $copie)) {
+      # Receveur : Chrome deconnecte d Amenitiz depuis plus de 10 min -> on reprend l'export depose par l'autre ordinateur
       $c = Get-Item $copie
       $cle = 'relais_' + $h
       if (($maintenant - $c.LastWriteTime).TotalMinutes -lt 30 -and $etat[$cle] -ne $c.LastWriteTime.ToString('o')) {
