@@ -4,7 +4,24 @@
 # Le planning Amenitiz est remis sur la bonne ligne par le robot de l'extension Chrome (ordres du Coeur).
 # Si le Coeur ne repond pas pendant 10 minutes, l'ancienne attribution locale (attribution-locale.ps1) prend le relais.
 # Charge toutes les minutes par accueil.ps1.
+function Synchro-Extension {
+  # 10/12/2026 : Chrome charge l'extension depuis le dossier « Extension La Rocade » du Bureau.
+  # On y recopie toujours la derniere version (C:\CommandeQR\extension-amenitiz) : elle se recharge alors toute seule.
+  try {
+    $src = Join-Path $root 'extension-amenitiz'
+    foreach ($dst in @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Extension La Rocade'), 'C:\Users\hotel\Desktop\Extension La Rocade') | Select-Object -Unique) {
+      if (-not (Test-Path $dst)) { continue }
+      foreach ($f in @('bg.js', 'content.js', 'manifest.json', 'cle.txt')) {
+        $a = Join-Path $src $f; $b = Join-Path $dst $f
+        if (-not (Test-Path $a)) { continue }
+        if (-not (Test-Path $b) -or (Get-FileHash $a).Hash -ne (Get-FileHash $b).Hash) { Copy-Item $a $b -Force; Log ('Extension : ' + $f + ' mis a jour dans ' + $dst) }
+      }
+    }
+  } catch { Log ('ERREUR synchro extension : ' + $_.Exception.Message) }
+}
+
 function Attribuer-Chambres {
+  Synchro-Extension
   $af = Join-Path $dataDir 'attribution-active.txt'
   if (-not (Test-Path $af)) { return }
   if (-not $script:coeurOkLe) { $script:coeurOkLe = Get-Date }
