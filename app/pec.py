@@ -72,6 +72,11 @@ def lire_pdf_115(t):
     f = {}
     m = re.search(r"Du\s+(\d\d/\d\d/\d{4})\s+Au\s+(\d\d/\d\d/\d{4})", t)
     if m: f["du"], f["au"] = m.group(1), m.group(2)
+    else:
+        # 10/12/2026 : « Du 10/12/2026 Au Jusqu'a nouvel ordre » -> pas de date de fin (regle du 24/11 : jusqu'au 1er du mois suivant)
+        m = re.search(r"Du\s+(\d\d/\d\d/\d{4})", t)
+        if m: f["du"] = m.group(1)
+        if re.search(r"nouvel\s+ordre", t, re.I): f["nouvel_ordre"] = True
     bloc = re.split(r"Nom\s+Pr[ée]nom\s+Adulte\s+Enfant\s+Age", t)
     personnes = []
     if len(bloc) > 1:
@@ -85,7 +90,7 @@ def lire_pdf_115(t):
     f["annule_remplace"] = "ANNULE ET REMPLACE" in t.upper()
     return f
 
-MOTS_ARRET = r"\barr[eê]t\b|fin de (?:la )?prise en charge|fin de pec|exclu|annul(?!e et rempla)|ne sera pas (?:prolong|renouvel)|pas de prolongation|quitt|d[ée]part\b|sortie"
+MOTS_ARRET = r"\best annulee?\b|\barr[eê]t\b|fin de (?:la )?prise en charge|fin de pec|exclu|annul(?!e et rempla)|ne sera pas (?:prolong|renouvel)|pas de prolongation|quitt|d[ée]part\b|sortie"
 MOTS_FACTURE = r"factur.{0,80}(?:trouve pas|manque|envoyer|renvoyer|pas re[cç]u|merci de)|(?:trouve pas|pas re[cç]u|manque).{0,60}factur"
 
 def scanner(r):
@@ -124,8 +129,12 @@ def scanner(r):
     return nouveaux
 
 # ---------------- Clients presents (page d'accueil de Pamiers) ----------------
+GENERIQUES = {"ok", "est", "les", "des", "une", "pour", "avec", "attribuee", "auto", "donnee", "planning", "amenitiz", "non", "smoking", "ancien", "ansien",
+              "pansion", "complet", "comlet", "facture", "repas", "seulement", "depuis", "plus", "enfant", "anfant", "bebe", "societe", "soiree", "etape"}
+
 def organisme_client(a):
     t = norm(" ".join(a.get(k, "") for k in ("nom", "entreprise", "commentaire")))
+    t = re.sub(r"(?:est|donnee?|gardee?s?|reservee?s?|libre)s?\s+(?:au|pour le)\s+115", " ", t)  # « la 155 est au 115 » ne fait pas un client 115
     if re.search(r"conseil|consej|connsej|depart[ea]?m[ae]n?t|\bcd\b|\bdsd\b", t): return "CD"
     if re.search(r"\b115\b|sandra|siao|herisson", t): return "115"
     if re.search(r"pr[ea]fect", t): return "PREF"
@@ -140,7 +149,8 @@ def clients():
         c = dict(a); c["organisme"] = org
         m = re.match(r"\s*(1\d\d)\b", a.get("commentaire", "")) or re.search(r"\b(1\d\d)\b", a.get("commentaire", ""))
         c["chambre"] = m.group(1) if m else ""
-        c["mots"] = sorted(mots(a.get("nom", "") + " " + a.get("entreprise", "") + " " + a.get("commentaire", "")) - {"ok"})
+        nm = mots(a.get("nom", "") + " " + a.get("entreprise", "")) - GENERIQUES
+        c["mots"] = sorted(nm or (mots(a.get("commentaire", "")) - GENERIQUES))
         out.append(c)
     return out, d.get("recu")
 
@@ -150,8 +160,23 @@ def concerne(e, c):
     noms = set()
     for f in e.get("fiches", []):
         for p in f.get("personnes", []): noms |= mots(p["nom"])
-    if not noms: noms = mots(e["objet"] + " " + e["texte"][:1500] + " " + " ".join(e.get("pdf_texte", []))[:1500])
+    if not noms: noms = noms_du_texte(e)
     return bool(noms & set(c["mots"]))
+
+def noms_du_texte(e):
+    t = e["objet"] + " " + e["texte"][:2500] + " " + " ".join(e.get("pdf_texte", []))[:1500]
+    n = {w for w in re.findall(r"\b[A-ZÀ-Ü][A-ZÀ-Ü'\-]{2,}\b", t)}
+    n |= {m for m in re.findall(r"\b(?:Mme|Madame|Mr|M\.|Monsieur|Mlle)\s+([A-ZÀ-Ü][A-Za-zÀ-ÿ'\-]{2,})", t)}
+    return set().union(*[mots(x) for x in n]) - VIDES - GENERIQUES - {"siao", "urgence", "rocade", "hotel", "fwd", "urgent", "pdf", "resa", "dsd", "daefp", "ase", "cordialement", "bonjour"} if n else set()
+
+def annulations(mails):
+    """Noms dont la prise en charge a ete annulee par e-mail (« la reservation pour Mr X est annulee »), avec la date de l'e-mail."""
+    out = {}
+    for e in mails:
+        t = norm(e["objet"] + " " + e["texte"][:1500])
+        if re.search(r"\best annulee?s?\b|\bannulation\b|\bsont annulees\b|reservation annulee", t):
+            for n in noms_du_texte(e): out[n] = max(out.get(n, ""), e["quand"])
+    return out
 
 def premier_du_mois_suivant(d):
     m = (d.replace(day=28) + timedelta(days=4)).replace(day=1)
@@ -172,7 +197,8 @@ def lire_texte_libre(e):
     t = e.get("objet", "") + " \n " + e.get("texte", "")[:2500] + " " + " ".join(e.get("pdf_texte", []))[:2000]
     n = norm(t)
     nom = None
-    m = re.search(r"\b(?i:mme|madame|mr|m\.|monsieur|mlle)\s+([A-ZÀ-Ü][A-ZÀ-Ü'\-]{2,}(?:\s+[A-ZÀ-Ü][A-ZÀ-Ü'\-]{2,})?)", t)
+    m = re.search(r"\b(?i:mme|madame|mr|m\.|monsieur|mlle)\s+([A-ZÀ-Ü][A-ZÀ-Ü'\-]{2,}(?:\s+[A-ZÀ-Ü][A-ZÀ-Ü'\-]{2,})?)", t) or \
+        re.search(r"\b(?i:mme|madame|mr|monsieur|mlle)\s+([A-ZÀ-Ü][a-zà-ÿ'\-]{2,})", t)
     if m: nom = m.group(1).strip()
     fin = None
     an = int(e["quand"][:4]); recu = date.fromisoformat(e["quand"][:10])
@@ -201,12 +227,14 @@ def creations(mails, presents, auj):
     """Liste des reservations a creer (cle unique : jamais deux fois la meme)."""
     faits = set(lire(chemin("faits.json"), [])); robot = lire(chemin("robot.json"), {})
     pris, out, pb = [], [], []
+    annules = annulations(mails)
     for e in mails:
         if e["quand"][:10] < (auj - timedelta(days=10)).isoformat() or e.get("arret"): continue
         cas = []
         if e["organisme"] == "115":
             for f in e.get("fiches", []):
                 du, au = jour(f.get("du", "")), jour(f.get("au", ""))
+                if du and not au and f.get("nouvel_ordre"): au = premier_du_mois_suivant(du)  # « jusqu'a nouvel ordre »
                 if not (du and au and f.get("personnes")): continue
                 p = f["personnes"][0]
                 cas.append({"nom": p["nom"], "prenom": p.get("prenom", ""), "du": du, "au": au,
@@ -214,12 +242,16 @@ def creations(mails, presents, auj):
                             "adultes": 1 + sum(1 for x in f["personnes"][1:] if not ((x.get("age") or "").replace(",", ".").split(".")[0].isdigit() and int((x.get("age") or "0").replace(",", ".").split(".")[0]) < 18))})
         else:
             x = lire_texte_libre(e)
+            if x["nom"] and not x["au"] and e["quand"][:10] >= (auj - timedelta(days=1)).isoformat() and \
+                    re.search(r"prise en charge|mise a l.abri|accueil|heberg|ce soir|cette nuit|en urgence", norm(e["objet"] + " " + e["texte"][:1500])):
+                x["au"] = x["du"] + timedelta(days=1)  # pas de date de fin : 1 nuit, Ivo est prevenu ; une prolongation viendra par e-mail
             if x["nom"] and x["au"]: cas.append({"nom": x["nom"], "prenom": "Mme" if re.search(r"\b(mme|madame)\b", norm(e["texte"] + e["objet"])) else "M.", "du": x["du"], "au": x["au"], "adultes": 1, "enfants": 1 if x["enfant"] else 0})
             elif re.search(r"accueil|mise a l.abri|prise en charge|heberg", norm(e["objet"] + e["texte"][:500])) and \
                     not any(mots(e["objet"] + " " + e["texte"][:1500]) & set(p["mots"]) for p in presents):  # personne deja a l'hotel : rien a creer
                 pb.append({"cle": f"illisible-{e['id']}", "texte": f"{e['organisme']} : e-mail du {e['quand'][:10]} « {e['objet'][:80]} » : je n'ai pas pu lire le nom ou la date de fin. Réservation à créer à la main si besoin."})
         for c in cas:
             if c["au"] <= auj: continue  # sejour deja fini
+            if any(annules.get(n, "") > e["quand"] for n in mots(c["nom"])): continue  # annule par un e-mail plus recent
             if any(mots(c["nom"]) & set(p["mots"]) for p in presents): continue  # deja a l'hotel
             cle = f"creer-{e['organisme']}-{norm(c['nom']).replace(' ', '')}-{c['du']}-{c['au']}"
             if cle in faits or cle in robot and robot[cle].get("ok"): continue
@@ -289,6 +321,10 @@ def controler(r, lire_mails=True):
             n = mots(f["personnes"][0]["nom"])
             if not any(n & set(c["mots"]) for c in presents if c["organisme"] == "115"):
                 problemes.append({"cle": f"absent-{e['id']}-{f['personnes'][0]['nom']}", "texte": f"115 : prise en charge reçue pour {f['personnes'][0]['nom']} {f['personnes'][0]['prenom']} (du {f.get('du')} au {f.get('au')}), mais introuvable parmi les clients présents (pas arrivé·e, ou nom différent dans Amenitiz ?)."})
+        if re.search(r"\bmodif", norm(e["objet"])) and e["organisme"] == "115":
+            for c in presents:
+                if concerne(e, c):
+                    problemes.append({"cle": f"modif-{e['id']}-{c.get('id')}", "texte": f"✏️ 115 : réservation MODIFIÉE pour {(c.get('entreprise') or c.get('nom') or '?')} (chambre {c['chambre']}) le {e['quand'][:10]} : « {e['texte'][:160]} ». Mettre à jour le commentaire (repas) pour la facture."})
         if e["reclame_facture"]:
             problemes.append({"cle": f"facture-{e['id']}", "texte": f"🧾 {e['organisme']} réclame une facture ({e['quand'][:10]}) : « {e['objet'][:90]} ». Il faut la faire et l'envoyer."})
     faits = set(lire(chemin("faits.json"), []))
