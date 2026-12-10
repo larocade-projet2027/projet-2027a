@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "La Rocade - Amenitiz",
-  "version": "3.9",
+  "version": "3.9.1",
   "description": "Ouvre « Nouvelle réservation » d'Amenitiz, envoie les réservations des 2 hôtels à la page toutes les 30 secondes, fait les factures automatiques dans VosFactures, et change les dates de départ demandées par le serveur Projet 2027 (robot Amenitiz), et exécute les ordres du Cœur : réservations 115 / Département et planning remis sur les vraies chambres.",
   "permissions": [
     "alarms",
