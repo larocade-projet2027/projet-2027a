@@ -135,8 +135,8 @@ def problemes():
     pb = list(e.get("problemes", []))
     h = datetime.now().hour
     if 7 <= h < 23 and (not e.get("recu") or time.time() - e["recu"] > 15 * 60):
-        pb.append({"cle": f"chambres-muet-{date.today()}-{h}", "texte": "🛏️ Attribution des chambres : l'ordinateur de Pamiers n'a rien envoyé au Cœur depuis plus de 15 minutes (éteint, ou page Accueil arrêtée)."})
+        pb.append({"cle": f"chambres-muet-{date.today()}", "texte": "🛏️ Attribution des chambres : l'ordinateur de Pamiers n'a rien envoyé au Cœur depuis plus de 15 minutes (éteint, ou page Accueil arrêtée)."})
     rc = lire("/data/pec/robots-contact.json", {})
     if 7 <= h < 23 and time.time() - rc.get("Pamiers", 0) > 20 * 60:
-        pb.append({"cle": f"robot-pamiers-{date.today()}-{h}", "texte": "🤖 Le robot Amenitiz de Pamiers (extension Chrome) ne passe plus depuis 20 minutes : Chrome fermé, ou plus connecté à Amenitiz."})
+        pb.append({"cle": f"robot-pamiers-{date.today()}", "texte": "🤖 Le robot Amenitiz de Pamiers (extension Chrome) ne passe plus depuis 20 minutes : Chrome fermé, ou plus connecté à Amenitiz."})
     return pb
