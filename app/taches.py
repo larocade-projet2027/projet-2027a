@@ -448,6 +448,10 @@ def tache_codes(r, mode):
     c = lire(CODES, {}); auj = date.today().isoformat()
     rob = c.get("robot") or {}; re_ = rob.get("etat", "")
     pb, faits = [], []
+    if not str(c.get("fait_le", "")).startswith(auj) and re_.startswith(auj) and "ENCOURS" in re_:
+        try: dure = (datetime.now() - datetime.strptime(re_[:16], "%Y-%m-%d %H:%M")).total_seconds() / 60
+        except Exception: dure = 0
+        if dure < 75: return f"⏳ Le robot des codes travaille (commencé à {re_[11:16]}), on attend"
     if not str(c.get("fait_le", "")).startswith(auj):
         pb.append(f"Les codes des chambres d'aujourd'hui ne sont pas encore faits (derniers codes : {c.get('fait_le') or 'inconnu'}).")
         # Le Coeur repare tout seul : s'il n'est pas en train de tourner, il relance le robot des codes

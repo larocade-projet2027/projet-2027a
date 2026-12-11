@@ -7,7 +7,7 @@
 # data\codes-chambres.json (lu par le pont -> alerte du serveur).
 # Ne tape jamais de mot de passe, n'annule jamais un code, ne touche jamais aux bungalows.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-11j'
+$VERSION = '2026-12-11m'
 $root = 'C:\CommandeQR'
 $data = Join-Path $root 'data'
 $logFile = Join-Path $data 'codes-robot.log'
@@ -183,7 +183,7 @@ function Lire-Image([Drawing.Bitmap]$bmp) {
     return [string]$res.Text
   } catch { Log ('OCR erreur : ' + $_.Exception.Message); return '' }
 }
-function Lire-Lignes([Drawing.Bitmap]$bmp) {
+function Lire-Lignes([Drawing.Bitmap]$bmp, [switch]$Mots) {
   # Renvoie les lignes lues avec leur position verticale (en pixels de l'image d'origine)
   $out = @()
   if (-not $script:ocrOk) { return $out }
@@ -198,9 +198,13 @@ function Lire-Lignes([Drawing.Bitmap]$bmp) {
     $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
     $res = Attendre-WinRT ($eng.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
     foreach ($l in @($res.Lines)) {
-      $mots = @($l.Words); if (-not $mots.Count) { continue }
-      $br = $mots[0].BoundingRect; $yy = [double]$br.Y; $hh = [double]$br.Height
-      $out += [pscustomobject]@{ texte = [string]$l.Text; y = [int](($yy + $hh / 2.0) / 3.0) }
+      $mm = @($l.Words); if (-not $mm.Count) { continue }
+      if ($Mots) {
+        foreach ($w in $mm) { $br = $w.BoundingRect; $out += [pscustomobject]@{ texte = [string]$w.Text; y = [int](([double]$br.Y + [double]$br.Height / 2.0) / 3.0) } }
+      } else {
+        $br = $mm[0].BoundingRect; $yy = [double]$br.Y; $hh = [double]$br.Height
+        $out += [pscustomobject]@{ texte = [string]$l.Text; y = [int](($yy + $hh / 2.0) / 3.0) }
+      }
     }
     $st.Dispose(); Remove-Item $f -Force -ErrorAction SilentlyContinue
   } catch { Log ('OCR lignes erreur : ' + $_.Exception.Message) }
@@ -429,30 +433,38 @@ function Ouvrir-Liste {
   Clic (TX $OFF_CHECKINFO[0]) (TY $OFF_CHECKINFO[1]); Start-Sleep -Seconds 4
   for ($t = 0; $t -lt 3; $t++) {
     $l = Lire-Liste
-    $jourTxt = (Get-Date).ToString('dd.MM.yyyy')
+    $jourTxt = (Get-Date).ToString('dd.MM.')
     if ($l.Count -and ($l[0].reserve -like ($jourTxt + '*'))) { return $true }
     Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Start-Sleep -Seconds 2
   }
   return $false
 }
 function Lire-Liste {
-  # Lignes visibles : chambre + date/heure de réservation + y écran
-  $x0 = TX $OFF_LISTE_X0; $y0 = TY $OFF_LISTE_Y0
-  $b = Capture $x0 $y0 (P $OFF_LISTE_L) (P $OFF_LISTE_H); $ls = Lire-Lignes $b; $b.Dispose()
+  # Lignes visibles : chambre + date/heure de réservation + y écran (on lit les 2 colonnes séparément, puis on les apparie par hauteur)
+  Move-To (TX 300) (TY 11); Pause 400   # souris hors de la liste (sinon une bulle d'aide cache la 1re ligne)
+  $y0 = TY $OFF_LISTE_Y0; $h = P $OFF_LISTE_H
+  $bc = Capture (TX 322) $y0 (P 68) $h; $colCh = @(Lire-Lignes $bc -Mots | Where-Object { $_.texte -match '^\d{3}$' }); $bc.Dispose()
+  $br = Capture (TX 421) $y0 (P 86) $h; try { $br.Save((Join-Path $imgDir 'liste-reserve.png'), [Drawing.Imaging.ImageFormat]::Png) } catch {}; $colRes = Lire-Lignes $br; $br.Dispose()
+  $script:listeBrute = (@($colCh | Select-Object -First 3 | ForEach-Object { $_.texte }) -join ' | ') + ' // ' + (@($colRes | Select-Object -First 3 | ForEach-Object { $_.texte }) -join ' | ')
   $out = @()
-  foreach ($l in $ls) {
-    $t = ($l.texte -replace '\s+', ' ')
-    if ($t -match '(\d{3})\s+1\s+(\d{2}[.,]\d{2}[.,]\d{4})\s+(\d{1,2}[:.]\d{2})') {
-      $out += [pscustomobject]@{ chambre = $Matches[1]; reserve = (($Matches[2] -replace ',', '.') + ' ' + ($Matches[3] -replace '\.', ':')); y = $y0 + $l.y }
+  foreach ($c in $colCh) {
+    if ($c.texte -notmatch '(\d{3})\s*$') { continue }
+    $num = $Matches[1]
+    $r = @($colRes | Sort-Object { [Math]::Abs($_.y - $c.y) }) | Select-Object -First 1
+    if (-not $r -or [Math]::Abs($r.y - $c.y) -gt (P 8)) { continue }
+    $t = ($r.texte -replace '\s+', ' ')
+    # la date est parfois mal lue (« 11.129026 ») : on garde le jour et le mois du début, et l'heure de la fin
+    if ($t -match '^\s*(\d{2})[.,]?(\d{2}).*?(\d{1,2})[:.](\d{2})\s*$') {
+      $out += [pscustomobject]@{ chambre = $num; reserve = ($Matches[1] + '.' + $Matches[2] + '. ' + $Matches[3] + ':' + $Matches[4]); y = $y0 + $c.y }
     }
   }
-  return $out
+  return @($out | Sort-Object y)
 }
 function Imprimer-Paquets([string[]]$chambres, [int]$paquets) {
   $pasImprimees = @{}
   if (-not $chambres.Count -or $paquets -lt 1) { return $pasImprimees }
-  $jourTxt = (Get-Date).ToString('dd.MM.yyyy')
-  if (-not (Ouvrir-Liste)) { Log 'Liste Check-INFO : tri par date impossible'; foreach ($c in $chambres) { $pasImprimees[$c] = $paquets }; return $pasImprimees }
+  $jourTxt = (Get-Date).ToString('dd.MM.')
+  if (-not (Ouvrir-Liste)) { Log ('Liste Check-INFO : tri par date impossible ; lu = ' + $script:listeBrute); foreach ($c in $chambres) { $pasImprimees[$c] = $paquets }; return $pasImprimees }
   for ($pq = 1; $pq -le $paquets; $pq++) {
     Log ('Impression du paquet ' + $pq + '/' + $paquets)
     foreach ($ch in $chambres) {
@@ -487,7 +499,7 @@ function Ouvrir-Liste-Haut {
   # Revenir en haut : cliquer deux fois l'en-tête « Réservé » (le tri reste du plus récent au plus ancien)
   Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Pause 1500
   Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Pause 1500
-  $l = @(Lire-Liste); $jourTxt = (Get-Date).ToString('dd.MM.yyyy')
+  $l = @(Lire-Liste); $jourTxt = (Get-Date).ToString('dd.MM.')
   if ($l.Count -and $l[0].reserve -like ($jourTxt + '*')) { return $true }
   Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Pause 1500
   return $true
