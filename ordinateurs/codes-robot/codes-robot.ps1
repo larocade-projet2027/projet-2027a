@@ -7,7 +7,7 @@
 # data\codes-chambres.json (lu par le pont -> alerte du serveur).
 # Ne tape jamais de mot de passe, n'annule jamais un code, ne touche jamais aux bungalows.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-11i'
+$VERSION = '2026-12-11j'
 $root = 'C:\CommandeQR'
 $data = Join-Path $root 'data'
 $logFile = Join-Path $data 'codes-robot.log'
@@ -420,6 +420,79 @@ function Creer-Code([string]$cle, [string]$chambre, [int]$n, [int]$copies, [Date
   return @{ etat = 'PAS FAIT (formulaire faux 2 fois)' }
 }
 
+# ---------- Impression en PAQUETS (vendredi / samedi / dimanche, ou lundi ... jeudi) ----------
+# Liste « Check-INFO » triée par « Réservé » (plus récents en haut) : clic droit sur la colonne Nom -> fiche jaune -> imprimer.
+$OFF_SELECTION = @(239, 45); $OFF_CHECKINFO = @(94, 45); $OFF_TRI_RESERVE = @(445, 135); $OFF_LISTE_FLECHE_BAS = @(580, 362)
+$OFF_LISTE_X0 = 15; $OFF_LISTE_Y0 = 145; $OFF_LISTE_L = 570; $OFF_LISTE_H = 218; $OFF_NOM_X = 125
+function Ouvrir-Liste {
+  Clic (TX $OFF_SELECTION[0]) (TY $OFF_SELECTION[1]); Start-Sleep -Seconds 2
+  Clic (TX $OFF_CHECKINFO[0]) (TY $OFF_CHECKINFO[1]); Start-Sleep -Seconds 4
+  for ($t = 0; $t -lt 3; $t++) {
+    $l = Lire-Liste
+    $jourTxt = (Get-Date).ToString('dd.MM.yyyy')
+    if ($l.Count -and ($l[0].reserve -like ($jourTxt + '*'))) { return $true }
+    Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Start-Sleep -Seconds 2
+  }
+  return $false
+}
+function Lire-Liste {
+  # Lignes visibles : chambre + date/heure de réservation + y écran
+  $x0 = TX $OFF_LISTE_X0; $y0 = TY $OFF_LISTE_Y0
+  $b = Capture $x0 $y0 (P $OFF_LISTE_L) (P $OFF_LISTE_H); $ls = Lire-Lignes $b; $b.Dispose()
+  $out = @()
+  foreach ($l in $ls) {
+    $t = ($l.texte -replace '\s+', ' ')
+    if ($t -match '(\d{3})\s+1\s+(\d{2}[.,]\d{2}[.,]\d{4})\s+(\d{1,2}[:.]\d{2})') {
+      $out += [pscustomobject]@{ chambre = $Matches[1]; reserve = (($Matches[2] -replace ',', '.') + ' ' + ($Matches[3] -replace '\.', ':')); y = $y0 + $l.y }
+    }
+  }
+  return $out
+}
+function Imprimer-Paquets([string[]]$chambres, [int]$paquets) {
+  $pasImprimees = @{}
+  if (-not $chambres.Count -or $paquets -lt 1) { return $pasImprimees }
+  $jourTxt = (Get-Date).ToString('dd.MM.yyyy')
+  if (-not (Ouvrir-Liste)) { Log 'Liste Check-INFO : tri par date impossible'; foreach ($c in $chambres) { $pasImprimees[$c] = $paquets }; return $pasImprimees }
+  for ($pq = 1; $pq -le $paquets; $pq++) {
+    Log ('Impression du paquet ' + $pq + '/' + $paquets)
+    foreach ($ch in $chambres) {
+      $fait = $false
+      for ($defil = 0; $defil -le 12 -and -not $fait; $defil++) {
+        $vis = @(Lire-Liste)
+        $ligne = @($vis | Where-Object { $_.chambre -eq $ch -and $_.reserve -like ($jourTxt + '*') }) | Select-Object -First 1
+        $limite = (TY ($OFF_LISTE_Y0 + $OFF_LISTE_H)) - (P 45)   # les 2 dernières lignes ne réagissent pas au clic droit
+        if ($ligne -and $ligne.y -lt $limite) {
+          ClicDroit (TX $OFF_NOM_X) $ligne.y; Start-Sleep -Seconds 3
+          $jaune = $false; for ($w = 0; $w -lt 6 -and -not $jaune; $w++) { $jaune = Est-Jaune (TX $OFF_JAUNE_TEST[0]) (TY $OFF_JAUNE_TEST[1]); if (-not $jaune) { Pause 600 } }
+          if (-not $jaune) { Log ($ch + ' : fiche jaune pas ouverte depuis la liste'); break }
+          $nb = Capture (TX 435) (TY 92) (P 55) (P 26); $num = Chiffres (Lire-Image $nb); $nb.Dispose()
+          if ($num -and $num -ne $ch) { Log ($ch + ' : la fiche ouverte est celle de ' + $num + ' -> pas imprimee'); Clic (TX $OFF_FERMER_JAUNE[0]) (TY $OFF_FERMER_JAUNE[1]); Start-Sleep -Seconds 2; break }
+          Clic (TX $OFF_IMPRIMER[0]) (TY $OFF_IMPRIMER[1]); Start-Sleep -Seconds 4
+          Clic (TX $OFF_FERMER_JAUNE[0]) (TY $OFF_FERMER_JAUNE[1]); Start-Sleep -Seconds 2
+          $fait = $true
+        } elseif ($ligne -or $vis.Count) {
+          # la chambre n'est pas (assez haut) à l'écran : on descend la liste d'une ligne
+          Clic (TX $OFF_LISTE_FLECHE_BAS[0]) (TY $OFF_LISTE_FLECHE_BAS[1]); Pause 700
+        } else { break }
+      }
+      if (-not $fait) { $pasImprimees[$ch] = 1 + [int]$pasImprimees[$ch]; Log ($ch + ' : PAS imprimee dans le paquet ' + $pq) }
+      # on remonte en haut de la liste pour la chambre suivante (re-tri = retour en haut)
+      if (-not (Ouvrir-Liste-Haut)) { }
+    }
+    Start-Sleep -Seconds 12   # petit temps entre deux paquets
+  }
+  return $pasImprimees
+}
+function Ouvrir-Liste-Haut {
+  # Revenir en haut : cliquer deux fois l'en-tête « Réservé » (le tri reste du plus récent au plus ancien)
+  Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Pause 1500
+  Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Pause 1500
+  $l = @(Lire-Liste); $jourTxt = (Get-Date).ToString('dd.MM.yyyy')
+  if ($l.Count -and $l[0].reserve -like ($jourTxt + '*')) { return $true }
+  Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Pause 1500
+  return $true
+}
+
 function Envoyer-Mail($objet, $texte) {
   try {
     $ed = Join-Path $data 'envois'; if (-not (Test-Path $ed)) { New-Item -ItemType Directory -Path $ed | Out-Null }
@@ -435,7 +508,8 @@ $essaiNum = 1
 try { $ancien = ([IO.File]::ReadAllText($etatFile)).Trim().Split(' '); if ($ancien[0] -eq $jour.ToString('yyyy-MM-dd')) { $essaiNum = [int]$ancien[3] + 1 } } catch {}
 $demande = $null; $demFile = Join-Path $data 'codes-robot-maintenant.txt'
 if (Test-Path $demFile) { $demande = ([IO.File]::ReadAllText($demFile)).Trim(); Remove-Item $demFile -Force }
-$essaiMode = ($demande -match '^ESSAI')
+$essaiMode = ($demande -match '^(ESSAI|IMPRIMER)')
+$imprMode = ($demande -match '^IMPRIMER')
 if (-not $essaiMode) { Ecrire-Etat 'ENCOURS' $essaiNum }
 Log ('==== Robot des codes demarre (version ' + $VERSION + ', essai ' + $essaiNum + ', demande="' + $demande + '")')
 
@@ -444,7 +518,8 @@ $dow = [int]$jour.DayOfWeek   # 0 dimanche ... 5 vendredi
 if ($dow -ge 5 -or $dow -eq 0) { $n = (8 - $dow) % 7; if ($n -eq 0) { $n = 1 } } else { $n = 5 - $dow }
 $copies = $n
 $liste = $CHAMBRES
-if ($essaiMode) { $liste = @($demande -replace '^ESSAI', '' -split '[\s,;]+' | Where-Object { @('161','162','163','164','165','166','167','100') -contains $_ }); if (-not $liste.Count) { $liste = @('161') }; $copies = 1 }
+if ($imprMode) { $liste = @($demande -replace '^IMPRIMER', '' -split '[\s,;]+' | Where-Object { $_ -match '^\d{3}$' }); $copies = 2 }
+elseif ($essaiMode) { $liste = @($demande -replace '^ESSAI', '' -split '[\s,;]+' | Where-Object { @('161','162','163','164','165','166','167','100') -contains $_ }); if (-not $liste.Count) { $liste = @('161') }; $copies = 1 }
 elseif ($demande) { $liste = @($demande -split '[\s,;]+' | Where-Object { $CHAMBRES -contains $_ }) }
 
 $progFile = Join-Path $data 'codes-robot-progres.txt'
@@ -455,10 +530,11 @@ try {
   Init-Echelle
   Ouvrir-TGC
   foreach ($ch in $liste) {
+    if ($imprMode) { $resultats[$ch] = @{ etat = 'fait'; code = '' }; continue }
     $cle = $ch
     $deja = @($progres | Where-Object { $_.StartsWith($jour.ToString('yyyy-MM-dd') + ' ' + $ch + ' ') }) | Select-Object -First 1
     if ($deja -and -not $essaiMode) { $resultats[$ch] = @{ etat = 'fait'; code = ([string]$deja.Split(' ')[2]) }; Log ($ch + ' : deja fait aujourd''hui (essai precedent)'); continue }
-    try { $resCh = Creer-Code $cle $ch $n $copies $jour } catch { $resCh = @{ etat = ('PAS FAIT : ' + $_.Exception.Message) }; Log ($ch + ' : ERREUR ' + $_.Exception.Message) }
+    try { $resCh = Creer-Code $cle $ch $n 0 $jour } catch { $resCh = @{ etat = ('PAS FAIT : ' + $_.Exception.Message) }; Log ($ch + ' : ERREUR ' + $_.Exception.Message) }
     $resultats[$ch] = $resCh
     if ($resCh.etat -eq 'fait' -and -not $essaiMode) { try { Add-Content -Path $progFile -Value ($jour.ToString('yyyy-MM-dd') + ' ' + $ch + ' ' + [string]$resCh.code + ' ') -Encoding UTF8 } catch {} }
     # Lock Manager a peut-être planté : on repart proprement
@@ -466,13 +542,26 @@ try {
   }
   # Contrôle final : chaque chambre faite doit avoir une barre jusqu'au jour de fin
   foreach ($ch in @($resultats.Keys)) {
+    if ($imprMode) { break }
     if ($resultats[$ch].etat -eq 'fait' -and $ch -ne '105' -and $ch -ne '106') {
       $y = Position-Ligne $ch
       if (-not (Code-Deja-Valable $y $n)) { $resultats[$ch].etat = 'a verifier (barre pas vue)'; Log ($ch + ' : barre du code pas vue au controle final') }
     }
   }
+  # Impression en paquets : chaque paquet contient une feuille de chaque chambre faite aujourd'hui
+  $impFile = Join-Path $data 'codes-robot-imprime.txt'
+  $dejaImp = @(); if (Test-Path $impFile) { $dejaImp = @(Get-Content $impFile -Encoding UTF8 | Where-Object { $_.StartsWith($jour.ToString('yyyy-MM-dd') + ' ') } | ForEach-Object { $_.Split(' ')[1] }) }
+  $aImprimer = @($resultats.Keys | Where-Object { $resultats[$_].etat -like 'fait*' -and ($imprMode -or $essaiMode -or $dejaImp -notcontains $_) })
+  if ($aImprimer.Count -and $copies -gt 0) {
+    $script:pasImp = Imprimer-Paquets $aImprimer $copies
+    foreach ($ch in $aImprimer) {
+      if (-not $script:pasImp.ContainsKey($ch)) { if (-not $essaiMode) { Add-Content -Path $impFile -Value ($jour.ToString('yyyy-MM-dd') + ' ' + $ch) -Encoding UTF8 } }
+      else { Log ($ch + ' : ' + $script:pasImp[$ch] + ' feuille(s) pas imprimee(s)') }
+    }
+  }
   try { [void](Premier-Plan $script:tgc); Clic (TX $OFF_OK[0]) (TY $OFF_OK[1]) } catch {}
 } catch { $erreur = $_.Exception.Message; Log ('ERREUR GENERALE : ' + $erreur) }
+if (-not $script:pasImp) { $script:pasImp = @{} }
 
 $fin = $jour.AddDays($n)
 $periode = ($jour.ToString('dddd dd/MM/yyyy', [Globalization.CultureInfo]'fr-FR') + ' 11:00 -> ' + $fin.ToString('dddd dd/MM/yyyy', [Globalization.CultureInfo]'fr-FR') + ' 12:00')
@@ -493,7 +582,7 @@ $lignesMail = @(); foreach ($ch in $faits) { $c = [string]$resultats[$ch].code; 
 $longs = @($resultats.Keys | Where-Object { $resultats[$_].etat -like 'code long*' })
 if ($manque.Count -eq 0 -and -not $erreur) {
   Ecrire-Etat 'OK' $essaiNum
-  $txt = ('Bonjour Ivo,' + $CRLF + $CRLF + 'Les codes des chambres sont faits et imprimés (' + $copies + ' feuilles par chambre, à ranger en ' + $copies + ' paquets).' + $CRLF + 'Période : ' + $periode + $CRLF + $CRLF + ($lignesMail -join $CRLF) + $CRLF + $CRLF + $(if ($longs.Count) { 'Codes longs gardés (pas touchés) : ' + ($longs -join ', ') + $CRLF + $CRLF } else { '' }) + 'Message automatique du robot des codes (ordinateur de La Rocade).')
+  $txt = ('Bonjour Ivo,' + $CRLF + $CRLF + 'Les codes des chambres sont faits et imprimés en ' + $copies + ' paquets (un paquet par jour, chaque chambre une fois par paquet).' + $(if ($script:pasImp.Count) { $CRLF + '⚠️ Feuilles pas imprimées (à refaire à la main, les codes sont ci-dessous) : ' + (($script:pasImp.Keys | ForEach-Object { $_ + ' x' + $script:pasImp[$_] }) -join ', ') } else { '' }) + $CRLF + 'Période : ' + $periode + $CRLF + $CRLF + ($lignesMail -join $CRLF) + $CRLF + $CRLF + $(if ($longs.Count) { 'Codes longs gardés (pas touchés) : ' + ($longs -join ', ') + $CRLF + $CRLF } else { '' }) + 'Message automatique du robot des codes (ordinateur de La Rocade).')
   Envoyer-Mail ('✅ Codes des chambres faits - ' + $jour.ToString('dd/MM')) $txt
   Log ('==== Termine OK : ' + $faits.Count + ' codes faits')
 } else {

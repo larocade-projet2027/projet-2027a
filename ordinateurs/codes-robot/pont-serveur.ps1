@@ -5,7 +5,7 @@
 #  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
 # Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-11a'
+$VERSION = '2026-12-11b'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $LOCAL = 'http://localhost:8765'
 $root = 'C:\CommandeQR'
@@ -322,7 +322,8 @@ function Codes-Rapport() {
   }
   $re = ''; try { $re = ([IO.File]::ReadAllText((Join-Path $data 'codes-robot-dernier.txt'))).Trim() } catch {}
   $jr = @(); try { $jr = @(Get-Content (Join-Path $data 'codes-robot.log') -Tail 8 -Encoding UTF8 | ForEach-Object { ($_ -replace 'code=\d+', 'code=****') }) } catch {}
-  $c.robot_etat = $re; $c.robot_journal = $jr
+  $rv = ''; try { $rv = [string]((Select-String -Path (Join-Path $root 'codes-robot.ps1') -Pattern "^\`$VERSION = '([^']+)'" | Select-Object -First 1).Matches[0].Groups[1].Value) } catch {}
+  $c.robot_etat = $re; $c.robot_journal = $jr; $c.robot_version = $rv; $c.pont_version = $VERSION
   $corps = $c | ConvertTo-Json -Depth 4 -Compress
   if ($corps -eq $script:codesEnvoye) { return }
   $null = Serveur-Post '/api/pont/codes' $utf8.GetBytes($corps)
@@ -378,6 +379,7 @@ while ($true) {
     if ($tour % 1440 -eq 9) { try { Gmx } catch { Log ('ERREUR GMX : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 2) { try { Gmx-Chercher } catch { Log ('ERREUR recherche GMX : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 4) { try { Copier-Pdf } catch { Log ('ERREUR copie PDF : ' + $_.Exception.Message) } }
+    if ($tour % 720 -eq 6) { $script:codesEnvoye = '' }   # nouvelles au Coeur au moins une fois par heure
     if ($tour % 10 -eq 7) { try { Codes-Rapport } catch { Log ('ERREUR codes chambres : ' + $_.Exception.Message) } }
     if ($tour % 12 -eq 1) { try { Codes-Ordre } catch { Log ('ERREUR ordre robot des codes : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 5) { try { Diag-LM } catch { Log ('ERREUR diagnostic LM : ' + $_.Exception.Message) } }

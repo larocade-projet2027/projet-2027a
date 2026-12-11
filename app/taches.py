@@ -39,6 +39,7 @@ TACHES = [
     ("agoda", "Agoda ↔ Amenitiz : branchement et nouvelles réservations Agoda", lambda d: True, ["09:34", "19:34"], "reel"),
     ("relances", "Relances des factures impayées (Qonto + e-mails aux clients)", lambda d: d.weekday() < 5, ["10:17"], "essai"),
     ("cles", "Coffre des codes (VosFactures, Gmail) : contrôle et réparation", lambda d: True, [f"{h:02d}:07" for h in range(24)], "reel"),
+    ("robotcodes", "Robot des codes des chambres prêt (ordinateur de La Rocade allumé, robot installé)", lambda d: True, ["11:47", "20:47"], "reel"),
     ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi (robot relancé si besoin)", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20", "16:20"], "reel"),
 ]
 
@@ -412,7 +413,8 @@ def recevoir_codes(f):
          "chambres": [{"chambre": str(c.get("chambre", ""))[:6], "etat": str(c.get("etat", ""))[:60]} for c in f.get("chambres", [])[:60] if isinstance(c, dict)]}
     if not f.get("chambres") and ancien.get("chambres"):   # simple nouvelle du robot : on garde les derniers codes connus
         v.update({k: ancien.get(k) for k in ("fait_le", "periode", "paquets", "chambres")})
-    v["robot"] = {"etat": str(f.get("robot_etat", ""))[:40], "journal": [str(x)[:160] for x in (f.get("robot_journal") or [])[-8:]]}
+    v["robot"] = {"etat": str(f.get("robot_etat", ""))[:40], "journal": [str(x)[:160] for x in (f.get("robot_journal") or [])[-8:]],
+                  "version": str(f.get("robot_version", ""))[:20], "pont": str(f.get("pont_version", ""))[:20]}
     ecrire(CODES, v)
 
 # ----- Ordres du Coeur au robot des codes -----
@@ -460,6 +462,19 @@ def tache_codes(r, mode):
              "écran non verrouillé, Lock Manager ouvert. Sinon, faire les codes à la main dans Lock Manager (Temporary Guest Code), sans agrandir la fenêtre.")
     return ("⚠️ " + " ; ".join(pb) if pb else f"✅ Codes faits le {c.get('fait_le')} ({len(c.get('chambres', []))} chambres)") + (" (" + " ; ".join(faits) + ")" if faits else "")
 
+def tache_robot_codes(r, mode):
+    """Tous les jours : le Coeur verifie que le robot des codes de La Rocade est pret (ordinateur allume, pont et robot installes)."""
+    c = lire(CODES, {}); rob = c.get("robot") or {}; pb = []
+    try: age = (datetime.now() - datetime.strptime(c.get("recu", ""), "%Y-%m-%d %H:%M")).total_seconds() / 3600
+    except Exception: age = 999
+    if age > 3: pb.append(f"L'ordinateur de La Rocade ne donne plus de nouvelles du robot des codes depuis {int(age) if age < 999 else '?'} h (ordinateur éteint, ou programme du pont arrêté).")
+    elif not rob.get("version"): pb.append("Le robot des codes n'est plus installé sur l'ordinateur de La Rocade (fichier codes-robot.ps1 absent).")
+    e = rob.get("etat", "")
+    if "ECHEC 3" in e: pb.append(f"Le dernier passage du robot des codes a échoué 3 fois ({e[:16]}).")
+    signaler("robotcodes", pb, r, "robot des codes des chambres (La Rocade)",
+             "Que faire : allumer l'ordinateur de La Rocade (écran non verrouillé), laisser Lock Manager ouvert. Le robot et le serveur s'occupent du reste.")
+    return "⚠️ " + " ; ".join(pb) if pb else f"✅ Robot des codes prêt (version {rob.get('version')}, dernier passage : {e or 'aucun'})"
+
 # ---------- Coffre des codes : controle toutes les heures ----------
 def tache_cles(r, mode):
     """Teste les codes VosFactures et Gmail. S'il ne marche plus, remet tout seul un ancien code du coffre qui marche ;
@@ -496,7 +511,7 @@ def tache_cles(r, mode):
     return "✅ Codes VosFactures et Gmail OK" + (" (" + " ; ".join(faits) + ")" if faits else "")
 
 FONCTIONS = {"cles": tache_cles, "menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
-             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes, "relances": lambda r, mode: __import__("relances").tache(r, mode)}
+             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes, "robotcodes": tache_robot_codes, "relances": lambda r, mode: __import__("relances").tache(r, mode)}
 
 def lancer(cle, r):
     e = etat(); t = e.setdefault(cle, {}); mode = t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)
