@@ -238,6 +238,9 @@ class App(BaseHTTPRequestHandler):
             try:
                 import chambres as C; chs["ordres_claude"] = C.etat_ordres()
             except Exception as x: chs["ordres_claude"] = str(x)[:80]
+            cc = lire(os.path.join(DATA, "codes-chambres.json"), {})
+            chs["codes_portes"] = {"fait_le": cc.get("fait_le"), "robot": (cc.get("robot") or {}).get("etat"), "journal": (cc.get("robot") or {}).get("journal", [])[-3:],
+                                   "ordre_en_attente": (lire(os.path.join(DATA, "codes-ordre.json"), {}).get("en_attente") or {}).get("id")}
             return self.envoyer(200, json.dumps({"ok": True, "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
@@ -443,6 +446,12 @@ class App(BaseHTTPRequestHandler):
         if ch == "/api/pont/codes" and m == "POST":
             import taches as T
             T.recevoir_codes(json.loads(self.corps_brut() or b"{}")); return J({"ok": True})
+        if ch == "/api/pont/codes-ordre":
+            # 11/12/2026 : ordres du Coeur au robot des codes de La Rocade (GET = ordre a faire, POST {"id"} = ordre pris)
+            import taches as T
+            if m == "POST":
+                T.ordre_codes_fait(str(json.loads(self.corps_brut() or b"{}").get("id", ""))); return J({"ok": True})
+            return J(T.ordre_codes())
         if ch == "/api/pont/arrivees" and m == "POST":
             f = json.loads(self.corps_brut() or b"{}"); garde = ("id", "nom", "entreprise", "commentaire", "arrivee", "depart", "total", "source")
             arr = [{k: str(a.get(k, ""))[:300] for k in garde} for a in f.get("arrivees", [])[:300] if isinstance(a, dict)]

@@ -1,0 +1,394 @@
+# Projet 2027 - Pont entre le serveur (Infomaniak) et l'ordinateur de Pamiers.
+#  1. Les commandes passees sur le menu du serveur sont envoyees au logiciel du menu de Pamiers,
+#     qui imprime les 3 tickets sur la Brother (bon de cuisine, ticket reception, facture).
+#  2. La carte reste la meme des deux cotes (changee sur le serveur ou a Pamiers).
+#  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
+# Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
+$ErrorActionPreference = 'Stop'
+$VERSION = '2026-12-11a'
+$SERVEUR = 'https://200-234-73-222.sslip.io'
+$LOCAL = 'http://localhost:8765'
+$root = 'C:\CommandeQR'
+$data = Join-Path $root 'data'
+$logFile = Join-Path $data 'pont.log'
+$dernierFich = Join-Path $data 'pont-carte-commune.txt'
+$menuPath = Join-Path $root 'menu.json'
+
+function Log($m) {
+  try {
+    if ((Test-Path $logFile) -and (Get-Item $logFile).Length -gt 2MB) { Move-Item $logFile ($logFile + '.ancien') -Force }
+    Add-Content -Path $logFile -Value ("{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date), $m) -Encoding UTF8
+  } catch {}
+}
+
+$mutex = New-Object System.Threading.Mutex($false, 'Local\Projet2027Pont')
+if (-not $mutex.WaitOne(0)) { exit 0 }   # deja en marche
+
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$cle = (Get-Content (Join-Path $root 'pont-cle.txt') -Raw).Trim()
+$utf8 = New-Object Text.UTF8Encoding($false)
+
+function Client() {
+  $w = New-Object Net.WebClient
+  $w.Encoding = [Text.Encoding]::UTF8
+  $w.Headers.Add('X-Cle-Pont', $cle)
+  $w.Headers.Add('Content-Type', 'application/json')
+  return $w
+}
+function Serveur-Get($chemin) { return (Client).DownloadString($SERVEUR + $chemin) }
+function Serveur-Post($chemin, [byte[]]$octets) { return $utf8.GetString((Client).UploadData($SERVEUR + $chemin, 'POST', $octets)) }
+function Sha([byte[]]$b) {
+  $h = [Security.Cryptography.SHA256]::Create().ComputeHash($b)
+  return (($h | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
+# Envoie une commande au logiciel du menu de Pamiers. Renvoie @(ok, info, recommencer)
+function Envoyer-Local($corps) {
+  $req = [Net.HttpWebRequest]::Create($LOCAL + '/api/order')
+  $req.Method = 'POST'; $req.ContentType = 'application/json'; $req.Timeout = 20000
+  $b = $utf8.GetBytes(($corps | ConvertTo-Json -Depth 6 -Compress))
+  $req.ContentLength = $b.Length
+  try {
+    $s = $req.GetRequestStream(); $s.Write($b, 0, $b.Length); $s.Close()
+    $r = $req.GetResponse(); $t = (New-Object IO.StreamReader($r.GetResponseStream(), [Text.Encoding]::UTF8)).ReadToEnd(); $r.Close()
+    return @($true, ('bon n' + [char]0xB0 + ' ' + ($t | ConvertFrom-Json).number), $false)
+  } catch [Net.WebException] {
+    $resp = $_.Exception.Response
+    if ($resp -and [int]$resp.StatusCode -eq 409) {
+      $t = (New-Object IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8)).ReadToEnd()
+      $it = ''; try { $it = ($t | ConvertFrom-Json).item } catch {}
+      return @($false, ('plat indisponible a Pamiers : ' + $it), $false)
+    }
+    return @($false, $_.Exception.Message, $true)
+  }
+}
+
+function Menu-Local-OK() {
+  try { $w = New-Object Net.WebClient; $null = $w.DownloadString($LOCAL + '/api/info'); return $true } catch { return $false }
+}
+
+$dernierRelance = [datetime]::MinValue
+function Reparer-Menu-Local() {
+  if (((Get-Date) - $script:dernierRelance).TotalMinutes -lt 3) { return }
+  $script:dernierRelance = Get-Date
+  Log 'Le logiciel du menu ne repond pas : relance.'
+  try { schtasks.exe /Run /TN CommandeQR | Out-Null } catch {}
+  Start-Sleep -Seconds 20
+  if (-not (Menu-Local-OK)) {
+    try { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\CommandeQR\serveur.ps1"' } catch {}
+  }
+}
+
+function Commandes() {
+  $j = Serveur-Get '/api/pont/commandes' | ConvertFrom-Json   # (PowerShell 5 : le tableau arrive en un seul bloc)
+  $liste = @($j)
+  foreach ($c in $liste) {
+    if ($null -eq $c -or $null -eq $c.numero) { continue }
+    $res = Envoyer-Local $c.corps
+    if ($res[2]) { Log ('Commande serveur n' + $c.numero + ' : Pamiers ne repond pas (' + $res[1] + '), nouvel essai bientot'); Reparer-Menu-Local; return }
+    $f = @{ numero = $c.numero; ok = $res[0]; info = $res[1] } | ConvertTo-Json -Compress
+    $null = Serveur-Post '/api/pont/fait' $utf8.GetBytes($f)
+    Log ('Commande serveur n' + $c.numero + ' table ' + $c.corps.table + ' -> ' + $res[1])
+  }
+}
+
+# Carte identique des deux cotes. Celui qui a change depuis la derniere fois gagne (le serveur si les deux).
+function Carte() {
+  $commun = ''; if (Test-Path $dernierFich) { $commun = (Get-Content $dernierFich -Raw).Trim() }
+  $w = Client; $srv = $w.DownloadData($SERVEUR + '/api/pont/carte')
+  $loc = [IO.File]::ReadAllBytes($menuPath)
+  $hs = Sha $srv; $hl = Sha $loc
+  if ($hs -eq $hl) { if ($commun -ne $hs) { Set-Content $dernierFich $hs }; return }
+  if ($commun -eq '' -or ($hs -eq $commun)) {
+    # Changee a Pamiers (ou premier passage) : on l'envoie au serveur
+    $null = Serveur-Post '/api/pont/carte' $loc
+    Set-Content $dernierFich $hl; Log 'Carte de Pamiers envoyee au serveur.'
+  } else {
+    # Changee sur le serveur : on l'installe a Pamiers par sa page de gestion (garde l'historique)
+    $null = (New-Object Net.WebClient).UploadData($LOCAL + '/api/admin/menu', 'POST', $srv)
+    Start-Sleep -Milliseconds 500
+    $hl2 = Sha ([IO.File]::ReadAllBytes($menuPath))
+    Set-Content $dernierFich $hl2
+    if ($hl2 -ne $hs) { $null = Serveur-Post '/api/pont/carte' ([IO.File]::ReadAllBytes($menuPath)) }
+    Log 'Carte du serveur installee a Pamiers.'
+  }
+}
+
+function Etat([bool]$okLocal) {
+  $stock = $null; $epuises = @()
+  if ($okLocal) {
+    try { $wl = New-Object Net.WebClient; $wl.Encoding = [Text.Encoding]::UTF8; $stock = $wl.DownloadString($LOCAL + '/api/admin/stock') | ConvertFrom-Json } catch {}
+    try { $wl = New-Object Net.WebClient; $je = $wl.DownloadString($LOCAL + '/api/epuises') | ConvertFrom-Json; $epuises = @($je) } catch {}
+  }
+  $st = @{}; if ($stock) { foreach ($p in $stock.PSObject.Properties) { $st[$p.Name] = [int]$p.Value } }
+  $corps = @{ menu_local = $okLocal; version = $VERSION; stock = $st; epuises = @($epuises | ForEach-Object { [int]$_ }) } | ConvertTo-Json -Depth 4 -Compress
+  $rep = Serveur-Post '/api/pont/etat' $utf8.GetBytes($corps) | ConvertFrom-Json
+  foreach ($e in @($rep.stock_envois)) {
+    if ($null -eq $e) { continue }
+    try {
+      $b = $utf8.GetBytes((@{ id = [int]$e.id; n = $e.n } | ConvertTo-Json -Compress))
+      $null = (New-Object Net.WebClient).UploadData($LOCAL + '/api/admin/stock', 'POST', $b)
+      Log ('Portions de l''article ' + $e.id + ' mises a ' + $e.n + ' (depuis le serveur)')
+    } catch { Log ('ERREUR portions : ' + $_.Exception.Message) }
+  }
+}
+
+# Arrivees du jour de la page d'accueil (sans telephone ni e-mail) -> serveur, pour le controle des factures Soiree etape.
+# Le serveur peut demander de forcer une facture : id ajoute dans data\vf-forcer.txt (le logiciel d'accueil la fait).
+function Arrivees() {
+  $wl = New-Object Net.WebClient; $wl.Encoding = [Text.Encoding]::UTF8
+  $acc = $wl.DownloadString('http://localhost:8767/api/accueil') | ConvertFrom-Json
+  $liste = @()
+  foreach ($a in @($acc.arrivees)) {
+    if ($null -eq $a) { continue }
+    $liste += , @{ id = [string]$a.id; nom = [string]$a.nom; entreprise = [string]$a.entreprise; commentaire = [string]$a.commentaire; arrivee = [string]$a.arrivee; depart = [string]$a.depart; total = [string]$a.total; source = [string]$a.source }
+  }
+  # Clients presents (recouches + arrivees du jour) : pour le controle 115 / Departement
+  $pres = @()
+  foreach ($a in (@($acc.recouches) + @($acc.arrivees))) {
+    if ($null -eq $a) { continue }
+    $pres += , @{ id = [string]$a.id; nom = [string]$a.nom; entreprise = [string]$a.entreprise; commentaire = [string]$a.commentaire; arrivee = [string]$a.arrivee; depart = [string]$a.depart; total = ''; source = [string]$a.source }
+  }
+  $corps = @{ arrivees = $liste; presents = $pres } | ConvertTo-Json -Depth 4 -Compress
+  $rep = Serveur-Post '/api/pont/arrivees' $utf8.GetBytes($corps) | ConvertFrom-Json
+  foreach ($id in @($rep.forcer)) {
+    if (-not $id) { continue }
+    Add-Content -Path (Join-Path $data 'vf-forcer.txt') -Value ([string]$id) -Encoding ASCII
+    Log ('Facture demandee par le serveur pour la reservation ' + $id)
+  }
+}
+
+# Boite GMX de l'hotel : lit les EN-TETES des e-mails des 2 derniers jours (lecture seule, IMAP) et les envoie au serveur
+# (secretaire : e-mails administratifs ; Agoda). Le mot de passe reste sur cet ordinateur (chiffre par Windows, data\envoi-gmail.json).
+function Gmx() {
+  $boites = @()
+  $f = Join-Path $data 'envoi-gmail.json'
+  if (Test-Path $f) { $c = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json; if ($c.motdepasse -and ([string]$c.expediteur -match 'gmx')) { $boites += , $c } }
+  $f2 = Join-Path $data 'gmx-boites.json'
+  if (Test-Path $f2) { $j = Get-Content $f2 -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($b in @($j)) { if ($b.expediteur -and $b.motdepasse) { $boites += , $b } } }
+  foreach ($c in $boites) { try { Gmx-Boite $c } catch { Log ('ERREUR GMX ' + $c.expediteur + ' : ' + $_.Exception.Message) } }
+}
+function Gmx-Boite($c) {
+  $mdp = (New-Object Net.NetworkCredential('', (ConvertTo-SecureString ([string]$c.motdepasse)))).Password
+  $tcp = New-Object Net.Sockets.TcpClient('imap.gmx.net', 993)
+  try {
+    $ssl = New-Object Net.Security.SslStream($tcp.GetStream(), $false)
+    $ssl.AuthenticateAsClient('imap.gmx.net')
+    $ssl.ReadTimeout = 30000
+    $lec = New-Object IO.StreamReader($ssl, [Text.Encoding]::UTF8)
+    $ecr = New-Object IO.StreamWriter($ssl, (New-Object Text.UTF8Encoding($false))); $ecr.NewLine = "`r`n"; $ecr.AutoFlush = $true
+    $null = $lec.ReadLine()
+    function Cmd($tag, $txt) {
+      $ecr.WriteLine($tag + ' ' + $txt)
+      $sb = New-Object Text.StringBuilder
+      while ($true) { $l = $lec.ReadLine(); if ($null -eq $l) { break }; $null = $sb.AppendLine($l); if ($l.StartsWith($tag + ' ')) { break } }
+      return $sb.ToString()
+    }
+    $q = { param($x) '"' + ($x -replace '\\', '\\' -replace '"', '\"') + '"' }
+    $r = Cmd 'A1' ('LOGIN ' + (& $q ([string]$c.expediteur)) + ' ' + (& $q $mdp))
+    if ($r -notmatch 'A1 OK') { throw 'GMX refuse la connexion IMAP' }
+    # Tous les dossiers : boite de reception + les boites ramassees par le Ramasseur GMX (resarocade, sasurocade...),
+    # sauf envoyes, corbeille, spam, brouillons
+    $lst = Cmd 'A2' 'LIST "" "*"'
+    $dossiers = @()
+    foreach ($l in ($lst -split "`n")) {
+      if ($l -match '^\* LIST \(([^)]*)\) "[^"]*" (.+)$') {
+        $att = $Matches[1]; $nom = $Matches[2].Trim()
+        if ($att -match '\\(Sent|Trash|Junk|Drafts|Noselect)') { continue }
+        if ($nom -match '(?i)gesendet|envoy|papierkorb|corbeille|spam|entw|brouillon|outbox|sortie|unbekannt') { continue }
+        $dossiers += , $nom
+      }
+    }
+    if ($dossiers.Count -eq 0) { $dossiers = @('INBOX') }
+    $depuis = (Get-Date).AddDays(-2).ToString('dd-MMM-yyyy', [Globalization.CultureInfo]::InvariantCulture)
+    $n = 10; $resume = @()
+    foreach ($d in $dossiers) {
+      $n++; $r = Cmd ('B' + $n) ('EXAMINE ' + $d)
+      if ($r -notmatch ('B' + $n + ' OK')) { continue }
+      $n++; $r = Cmd ('B' + $n) ('SEARCH SINCE ' + $depuis)
+      $ids = @(); foreach ($l in ($r -split "`n")) { if ($l -match '^\* SEARCH(.*)') { $ids = @($Matches[1].Trim() -split '\s+' | Where-Object { $_ }) } }
+      if ($ids.Count -eq 0) { continue }
+      $ids = @($ids | Select-Object -Last 150)
+      $n++; $brut = Cmd ('B' + $n) ('FETCH ' + ($ids -join ',') + ' (BODY.PEEK[HEADER.FIELDS (SUBJECT FROM DATE MESSAGE-ID TO)])')
+      $nomLisible = $d.Trim('"')
+      $corps = @{ boite = ([string]$c.expediteur + ' / ' + $nomLisible); brut = $brut } | ConvertTo-Json -Compress
+      $null = Serveur-Post '/api/pont/gmx' $utf8.GetBytes($corps)
+      $resume += ($nomLisible + ' ' + ([regex]::Matches($brut, '(?m)^\* \d+ FETCH')).Count)
+    }
+    Log ('GMX ' + $c.expediteur + ' : ' + $dossiers.Count + ' dossiers lus ; e-mails des 2 derniers jours = ' + ($resume -join ', '))
+    $null = Cmd 'A5' 'LOGOUT'
+  } finally { $tcp.Close() }
+}
+
+# Recherche ponctuelle dans GMX (lecture seule) : si data\gmx-chercher.txt existe (un mot par ligne, ex. gadda),
+# copie les e-mails trouves (recus ET envoyes, tous dossiers) dans data\gmx-resultat.txt puis efface la demande.
+# Le mot de passe reste sur cet ordinateur ; rien n'est modifie dans la boite.
+function Gmx-Chercher() {
+  $dem = Join-Path $data 'gmx-chercher.txt'
+  if (-not (Test-Path $dem)) { return }
+  $mots = @(Get-Content $dem -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[\w@.\-]{3,60}$' })
+  Remove-Item $dem -Force
+  if ($mots.Count -eq 0) { return }
+  $boites = @()
+  $f = Join-Path $data 'envoi-gmail.json'
+  if (Test-Path $f) { $c = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json; if ($c.motdepasse -and ([string]$c.expediteur -match 'gmx')) { $boites += , $c } }
+  $f2 = Join-Path $data 'gmx-boites.json'
+  if (Test-Path $f2) { $j = Get-Content $f2 -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($b in @($j)) { if ($b.expediteur -and $b.motdepasse) { $boites += , $b } } }
+  $sortie = Join-Path $data 'gmx-resultat.txt'
+  $sw = New-Object IO.StreamWriter($sortie, $false, (New-Object Text.UTF8Encoding($false)))
+  try {
+    $sw.WriteLine('RECHERCHE ' + ($mots -join ',') + ' le ' + (Get-Date).ToString('dd/MM/yyyy HH:mm'))
+    foreach ($c in $boites) {
+      try {
+        $mdp = (New-Object Net.NetworkCredential('', (ConvertTo-SecureString ([string]$c.motdepasse)))).Password
+        $tcp = New-Object Net.Sockets.TcpClient('imap.gmx.net', 993)
+        try {
+          $ssl = New-Object Net.Security.SslStream($tcp.GetStream(), $false)
+          $ssl.AuthenticateAsClient('imap.gmx.net'); $ssl.ReadTimeout = 60000
+          $lec = New-Object IO.StreamReader($ssl, [Text.Encoding]::UTF8)
+          $ecr = New-Object IO.StreamWriter($ssl, (New-Object Text.UTF8Encoding($false))); $ecr.NewLine = "`r`n"; $ecr.AutoFlush = $true
+          $null = $lec.ReadLine()
+          function Cmd2($tag, $txt) {
+            $ecr.WriteLine($tag + ' ' + $txt)
+            $sb = New-Object Text.StringBuilder
+            while ($true) { $l = $lec.ReadLine(); if ($null -eq $l) { break }; $null = $sb.AppendLine($l); if ($l.StartsWith($tag + ' ')) { break } }
+            return $sb.ToString()
+          }
+          $q = { param($x) '"' + ($x -replace '\\', '\\' -replace '"', '\"') + '"' }
+          $r = Cmd2 'C1' ('LOGIN ' + (& $q ([string]$c.expediteur)) + ' ' + (& $q $mdp))
+          if ($r -notmatch 'C1 OK') { $sw.WriteLine('### BOITE ' + $c.expediteur + ' : connexion refusee'); continue }
+          $lst = Cmd2 'C2' 'LIST "" "*"'
+          $dossiers = @()
+          foreach ($l in ($lst -split "`n")) {
+            if ($l -match '^\* LIST \(([^)]*)\) "[^"]*" (.+)$') {
+              $att = $Matches[1]; $nom = $Matches[2].Trim()
+              if ($att -match '\\(Trash|Junk|Noselect)') { continue }
+              if ($nom -match '(?i)papierkorb|corbeille|spam') { continue }
+              $dossiers += , $nom
+            }
+          }
+          $n = 10
+          foreach ($d in $dossiers) {
+            $n++; $r = Cmd2 ('D' + $n) ('EXAMINE ' + $d)
+            if ($r -notmatch ('D' + $n + ' OK')) { continue }
+            $ids = @()
+            foreach ($m in $mots) {
+              $n++; $r = Cmd2 ('D' + $n) ('SEARCH TEXT ' + (& $q $m))
+              foreach ($l in ($r -split "`n")) { if ($l -match '^\* SEARCH(.*)') { $ids += @($Matches[1].Trim() -split '\s+' | Where-Object { $_ }) } }
+            }
+            $ids = @($ids | Sort-Object { [int]$_ } -Unique | Select-Object -Last 60)
+            $sw.WriteLine('### BOITE ' + $c.expediteur + ' / ' + $d.Trim('"') + ' : ' + $ids.Count + ' e-mail(s)')
+            foreach ($id in $ids) {
+              $n++; $brut = Cmd2 ('D' + $n) ('FETCH ' + $id + ' (BODY.PEEK[]<0.400000>)')
+              $sw.WriteLine('=== MAIL ' + $id + ' DOSSIER ' + $d.Trim('"'))
+              $sw.WriteLine($brut)
+            }
+          }
+          $null = Cmd2 'C9' 'LOGOUT'
+        } finally { $tcp.Close() }
+      } catch { $sw.WriteLine('### ERREUR ' + $c.expediteur + ' : ' + $_.Exception.Message) }
+    }
+    $sw.WriteLine('FIN')
+  } finally { $sw.Close() }
+  Log ('Recherche GMX faite (' + ($mots -join ',') + ') -> data\gmx-resultat.txt')
+}
+
+# Copie de factures PDF telechargees par Chrome (Telechargements) dans data\factures-societes, pour pouvoir les envoyer.
+# Demande : data\copier-pdf.txt (un nom de fichier par ligne, seulement des .pdf du dossier Telechargements).
+function Copier-Pdf() {
+  $dem = Join-Path $data 'copier-pdf.txt'
+  if (-not (Test-Path $dem)) { return }
+  $noms = @(Get-Content $dem -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[\w\-. ()]+\.pdf$' })
+  Remove-Item $dem -Force
+  $src = Join-Path $env:USERPROFILE 'Downloads'
+  $dst = Join-Path $data 'factures-societes'
+  if (-not (Test-Path $dst)) { New-Item -ItemType Directory -Path $dst | Out-Null }
+  foreach ($n in $noms) {
+    $f = Join-Path $src $n
+    if (Test-Path $f) { Copy-Item $f (Join-Path $dst $n) -Force; Log ('PDF copie dans data\factures-societes : ' + $n) }
+    else { Log ('PDF introuvable dans Telechargements : ' + $n) }
+  }
+}
+
+# Diagnostic Lock Manager (lecture seule) : si data\diag-lm.txt existe -> resultat dans data\diag-lm-resultat.txt
+$script:codesEnvoye = ''
+function Codes-Rapport() {
+  # Envoie au serveur l'etat des codes des chambres (sans les chiffres des codes) + l'etat du robot des codes
+  $f = Join-Path $data 'codes-chambres.json'
+  $c = @{ fait_le = ''; periode = ''; paquets_imprimes = $null; chambres = @() }
+  if (Test-Path $f) {
+    $j = [IO.File]::ReadAllText($f, $utf8) | ConvertFrom-Json
+    $c = @{ fait_le = [string]$j.fait_le; periode = [string]$j.periode; paquets_imprimes = $j.paquets_imprimes; chambres = @($j.chambres | ForEach-Object { @{ chambre = [string]$_.chambre; etat = [string]$_.etat } }) }
+  }
+  $re = ''; try { $re = ([IO.File]::ReadAllText((Join-Path $data 'codes-robot-dernier.txt'))).Trim() } catch {}
+  $jr = @(); try { $jr = @(Get-Content (Join-Path $data 'codes-robot.log') -Tail 8 -Encoding UTF8 | ForEach-Object { ($_ -replace 'code=\d+', 'code=****') }) } catch {}
+  $c.robot_etat = $re; $c.robot_journal = $jr
+  $corps = $c | ConvertTo-Json -Depth 4 -Compress
+  if ($corps -eq $script:codesEnvoye) { return }
+  $null = Serveur-Post '/api/pont/codes' $utf8.GetBytes($corps)
+  $script:codesEnvoye = $corps
+  Log ('Codes chambres envoyes au serveur (' + [string]$j.fait_le + ')')
+}
+
+# Ordres du Coeur au robot des codes (11/12/2026) : le serveur dit 'fais les codes' -> data\codes-robot-maintenant.txt
+function Codes-Ordre() {
+  $o = (Serveur-Get '/api/pont/codes-ordre') | ConvertFrom-Json
+  if (-not $o -or -not $o.id) { return }
+  $dem = Join-Path $data 'codes-robot-maintenant.txt'
+  if (-not (Test-Path $dem)) { [IO.File]::WriteAllText($dem, [string]$o.ordre, $utf8) }
+  $null = Serveur-Post '/api/pont/codes-ordre' $utf8.GetBytes((@{ id = [string]$o.id } | ConvertTo-Json -Compress))
+  Log ('Ordre du Coeur pour le robot des codes : "' + [string]$o.ordre + '" (' + [string]$o.id + ')')
+}
+
+function Diag-LM() {
+  $dem = Join-Path $data 'diag-lm.txt'
+  if (-not (Test-Path $dem)) { return }
+  Remove-Item $dem -Force
+  $o = New-Object Collections.Generic.List[string]
+  $o.Add('DIAG ' + (Get-Date).ToString('dd/MM/yyyy HH:mm:ss') + ' utilisateur=' + $env:USERNAME)
+  try { Get-Process | Where-Object { $_.ProcessName -match 'lock|sag|tgc' } | ForEach-Object { $o.Add('PROCESS ' + $_.ProcessName + ' id=' + $_.Id + ' debut=' + $(try { $_.StartTime } catch { '?' })) } } catch { $o.Add('ERR process ' + $_.Exception.Message) }
+  $dir = 'C:\Users\Public\Documents\Schulte-Schlagbaum AG\LockManager61\DATA'
+  $o.Add('DOSSIER existe=' + (Test-Path $dir))
+  try { Get-ChildItem $dir -Force | ForEach-Object { $o.Add('FICHIER ' + $_.Name + ' taille=' + $_.Length + ' modif=' + $_.LastWriteTime + ' attr=' + $_.Attributes) } } catch { $o.Add('ERR liste ' + $_.Exception.Message) }
+  $f = Join-Path $dir 'LM6.sil'
+  $o.Add('LM6.sil existe=' + (Test-Path $f))
+  try { $s = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite'); $o.Add('LM6.sil lecture OK, taille=' + $s.Length); $s.Close() } catch { $o.Add('LM6.sil lecture ERREUR : ' + $_.Exception.Message) }
+  try { $s = [IO.File]::Open($f, 'Open', 'ReadWrite', 'ReadWrite'); $o.Add('LM6.sil ecriture OK'); $s.Close() } catch { $o.Add('LM6.sil ecriture ERREUR : ' + $_.Exception.Message) }
+  try { $o.Add('ACL ' + ((Get-Acl $f).Access | ForEach-Object { $_.IdentityReference.ToString() + ':' + $_.FileSystemRights + ':' + $_.AccessControlType }) -join ' | ') } catch { $o.Add('ERR acl ' + $_.Exception.Message) }
+  try { Get-ChildItem 'C:\Users\Public\Documents\Schulte-Schlagbaum AG' -Recurse -Filter '*.sil' -Force -ErrorAction SilentlyContinue | ForEach-Object { $o.Add('SIL ' + $_.FullName + ' taille=' + $_.Length + ' modif=' + $_.LastWriteTime) } } catch {}
+  try { $w = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction Stop; $o.Add('AUTOLOGON AutoAdminLogon=' + $w.AutoAdminLogon + ' DefaultUserName=' + $w.DefaultUserName + ' mdp_enregistre=' + [bool]$w.DefaultPassword) } catch { $o.Add('ERR autologon ' + $_.Exception.Message) }
+  try { $o.Add('DEMARRAGE_WINDOWS ' + (Get-CimInstance Win32_OperatingSystem).LastBootUpTime) } catch {}
+  [IO.File]::WriteAllLines((Join-Path $data 'diag-lm-resultat.txt'), $o, (New-Object Text.UTF8Encoding($false)))
+  Log 'Diagnostic Lock Manager fait -> data\diag-lm-resultat.txt'
+}
+
+Log ('Pont demarre (version ' + $VERSION + ')')
+$tour = 0; $erreurs = 0
+$moi = $MyInvocation.MyCommand.Path; $maDate = (Get-Item $moi).LastWriteTime
+while ($true) {
+  try {
+    Commandes
+    if ($tour % 6 -eq 0) {
+      $ok = Menu-Local-OK
+      if (-not $ok) { Reparer-Menu-Local; $ok = Menu-Local-OK }
+      if ($ok) { Carte }
+      Etat $ok
+    }
+    if ($tour % 60 -eq 3) { try { Arrivees } catch { Log ('ERREUR arrivees : ' + $_.Exception.Message) } }
+    if ($tour % 1440 -eq 9) { try { Gmx } catch { Log ('ERREUR GMX : ' + $_.Exception.Message) } }
+    if ($tour % 6 -eq 2) { try { Gmx-Chercher } catch { Log ('ERREUR recherche GMX : ' + $_.Exception.Message) } }
+    if ($tour % 6 -eq 4) { try { Copier-Pdf } catch { Log ('ERREUR copie PDF : ' + $_.Exception.Message) } }
+    if ($tour % 10 -eq 7) { try { Codes-Rapport } catch { Log ('ERREUR codes chambres : ' + $_.Exception.Message) } }
+    if ($tour % 12 -eq 1) { try { Codes-Ordre } catch { Log ('ERREUR ordre robot des codes : ' + $_.Exception.Message) } }
+    if ($tour % 6 -eq 5) { try { Diag-LM } catch { Log ('ERREUR diagnostic LM : ' + $_.Exception.Message) } }
+    if ($erreurs -gt 0) { Log 'Serveur de nouveau joignable.' }
+    $erreurs = 0
+  } catch {
+    $erreurs++
+    if ($erreurs -eq 1 -or $erreurs % 60 -eq 0) { Log ('ERREUR : ' + $_.Exception.Message) }
+  }
+  $tour++
+  Start-Sleep -Seconds 5
+  # Nouvelle version installee : on s'arrete, le gardien relance la nouvelle dans les 30 secondes
+  try { if ((Get-Item $moi).LastWriteTime -ne $maDate) { Log 'Nouvelle version du pont : redemarrage'; $mutex.ReleaseMutex(); exit 0 } } catch {}
+}

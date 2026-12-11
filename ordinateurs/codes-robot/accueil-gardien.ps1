@@ -1,0 +1,226 @@
+﻿# Gardien 24 h/24 de la page Accueil (La Rocade / La Métairie)
+# Toutes les 30 secondes : contrôle tout, répare ce qui peut l'être, et écrit l'état dans data\etat.json (affiché sur la page)
+$ErrorActionPreference = 'Continue'
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$dataDir = Join-Path $root 'data'
+$logFile = Join-Path $dataDir 'accueil.log'
+$etatFile = Join-Path $dataDir 'etat.json'
+$utf8 = New-Object Text.UTF8Encoding($false)
+function Log($m) { try { Add-Content -Path $logFile -Value ("{0:yyyy-MM-dd HH:mm:ss} [gardien] {1}" -f (Get-Date), $m) -Encoding UTF8 } catch {} }
+
+# Un seul gardien à la fois
+$created = $false
+$mutex = New-Object System.Threading.Mutex($true, 'Local\AccueilLaRocadeGardien', [ref]$created)
+if (-not $created) { exit }
+Log 'Gardien démarré (contrôle complet toutes les 30 secondes)'
+
+$hasMenu = Test-Path (Join-Path $root 'serveur.ps1')
+$menuPort = 8765; $menuPublic = ''
+if ($hasMenu) {
+  try { $cfg = Get-Content (Join-Path $root 'config.json') -Raw -Encoding UTF8 | ConvertFrom-Json; $menuPort = [int]$cfg.port; $menuPublic = [string]$cfg.urlPublique } catch {}
+}
+
+function Find-Chrome {
+  foreach ($p in @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe")) {
+    if ($p -and (Test-Path $p)) { return $p }
+  }
+  return $null
+}
+function Start-Accueil {
+  Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + (Join-Path $root 'accueil.ps1') + '"'))
+}
+function Stop-Accueil {
+  try {
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*\accueil.ps1*' } | ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate | Out-Null }
+  } catch { Log ('ERREUR arrêt : ' + $_.Exception.Message) }
+}
+function Get-Url([string]$u, [int]$t = 10) {
+  try { return (Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec $t) } catch { return $null }
+}
+function Item($nom, $etat, $detail) { return [ordered]@{ nom = $nom; etat = $etat; detail = $detail } }
+
+$selfPath = $MyInvocation.MyCommand.Path
+$selfStamp = (Get-Item $selfPath).LastWriteTime
+$fails = 0
+$lastChrome = [DateTime]::MinValue
+$prevState = @{}
+$recRepair = ''
+$vfAlerte = ''
+while ($true) {
+  $items = @()
+
+  # 1. La page Accueil répond-elle ?
+  $sante = $null
+  $r = Get-Url 'http://localhost:8767/api/sante' 15
+  if ($r -and $r.StatusCode -eq 200) { try { $sante = $r.Content | ConvertFrom-Json } catch {} }
+  if ($sante) {
+    $fails = 0
+    $items += Item 'Page Accueil' 'ok' 'Fonctionne'
+  } else {
+    $fails++
+    if ($fails -ge 2) {
+      Log 'La page ne répond plus : redémarrage automatique'
+      Stop-Accueil; Start-Sleep -Seconds 3; Start-Accueil; $fails = 0
+      $items += Item 'Page Accueil' 'repare' 'Ne répondait plus : redémarrée automatiquement'
+    } else { $items += Item 'Page Accueil' 'attention' 'Ne répond pas, nouvel essai dans 30 secondes' }
+  }
+
+  # 2. Internet
+  $net = Get-Url 'https://hotel-la-rocade.amenitiz.io/' 10
+  if ($net) { $items += Item 'Internet' 'ok' 'Connexion OK' } else { $items += Item 'Internet' 'panne' 'Pas d''internet ou Amenitiz injoignable (vérifiez la box)' }
+
+  # 3. Réservations Amenitiz de chaque hôtel (doivent arriver toutes les 30 secondes)
+  $stale = $false
+  if ($sante -and $sante.hotels) {
+    foreach ($p in $sante.hotels.PSObject.Properties) {
+      $h = $p.Value; $sec = [int]$h.secondes; $nom = 'Réservations ' + $h.nom
+      if ($sec -ge 0 -and $sec -le 180) { $items += Item $nom 'ok' ('À jour (il y a ' + $sec + ' s)') }
+      elseif ([string]$h.extension -like 'Pas connect*') { $items += Item $nom 'panne' 'Chrome n''est plus connecté à Amenitiz : ouvrez Amenitiz dans Chrome et reconnectez-vous'; $stale = $true }
+      elseif ($sec -lt 0) { $items += Item $nom 'attention' 'Aucune réservation reçue pour l''instant'; $stale = $true }
+      else { $items += Item $nom 'attention' ('Dernière mise à jour il y a ' + [int]($sec / 60) + ' min'); $stale = $true }
+    }
+  }
+
+  # 4. Chrome ouvert (l'extension en a besoin) : relancé tout seul s'il a été fermé
+  $chromeOn = @(Get-Process -Name chrome -ErrorAction SilentlyContinue).Count -gt 0
+  if ($chromeOn) { $items += Item 'Chrome + extension' 'ok' 'Chrome est ouvert (Amenitiz + VosFactures gardés ouverts derrière)' }
+  elseif (((Get-Date) - $lastChrome).TotalMinutes -ge 1) {
+    $c = Find-Chrome
+    if ($c) {
+      try { Start-Process -FilePath $c -ArgumentList @('--start-minimized', 'https://hotel-la-rocade.amenitiz.io/fr/admin/dashboard') -WindowStyle Minimized; Log 'Chrome était fermé : relancé automatiquement (réduit)' } catch {}
+    }
+    $lastChrome = Get-Date
+    $items += Item 'Chrome + extension' 'repare' 'Chrome était fermé : relancé automatiquement'
+  } else { $items += Item 'Chrome + extension' 'attention' 'Chrome est fermé : il sera relancé automatiquement dans 1 minute' }
+
+  # 5. Menu QR du restaurant et imprimante (ordinateur de Pamiers seulement)
+  if ($hasMenu) {
+    $m = Get-Url ("http://localhost:$menuPort/api/info") 10
+    if ($m) { $items += Item 'Menu QR (restaurant)' 'ok' 'Fonctionne' } else { $items += Item 'Menu QR (restaurant)' 'panne' 'Ne répond pas (son propre gardien le relance toutes les 5 minutes)' }
+    if ($menuPublic) {
+      $pm = Get-Url ($menuPublic.TrimEnd('/') + '/api/info') 15
+      if ($pm) { $items += Item 'Menu QR en 4G (internet)' 'ok' 'Accessible depuis internet' } else { $items += Item 'Menu QR en 4G (internet)' 'attention' 'Pas accessible depuis internet en ce moment (Tailscale)' }
+    }
+    try {
+      $pr = @(Get-CimInstance Win32_Printer -ErrorAction Stop | Where-Object { $_.Name -match 'L2730' -and $_.Name -notmatch 'fax|phone|tele' })
+      if ($pr.Count -eq 0) { $items += Item 'Imprimante Brother' 'attention' 'Imprimante introuvable' }
+      elseif ($pr[0].WorkOffline) { $items += Item 'Imprimante Brother' 'panne' 'Hors ligne : vérifiez qu''elle est allumée et branchée' }
+      else { $items += Item 'Imprimante Brother' 'ok' 'Prête' }
+    } catch {}
+  }
+
+  # 6. Feuille des recouches imprimée chaque matin à 8 h (ordinateur de Pamiers seulement)
+  if ($hasMenu) {
+    $now = Get-Date; $today = $now.ToString('yyyy-MM-dd')
+    $rf = Join-Path $dataDir 'recouches-imprime.txt'
+    $st = ''; if (Test-Path $rf) { try { $st = (Get-Content $rf -Raw).Trim() } catch {} }
+    if ($st.StartsWith($today)) { $items += Item 'Feuille des recouches (8 h)' 'ok' ('Imprimée ce matin' + $(if ($st.Length -gt 11) { ' à ' + $st.Substring(11) } else { '' })) }
+    elseif ($now.Hour -lt 8 -or ($now.Hour -eq 8 -and $now.Minute -lt 35)) { $items += Item 'Feuille des recouches (8 h)' 'ok' 'Impression prévue à 8 h' }
+    else {
+      # pas imprimée : après midi le logiciel ne le fait plus tout seul, le gardien la relance une fois
+      if ($now.Hour -ge 12 -and $recRepair -ne $today) {
+        $recRepair = $today
+        try { [IO.File]::WriteAllText((Join-Path $dataDir 'imprimer-recouches-maintenant.txt'), 'gardien', $utf8); Log 'Feuille des recouches pas imprimée ce matin : impression relancée' } catch {}
+      }
+      $items += Item 'Feuille des recouches (8 h)' 'panne' 'Pas imprimée ce matin : vérifiez la Brother (papier, allumée) ; nouvel essai automatique'
+    }
+  }
+
+  # 7. Connexion de Chrome à VosFactures (factures automatiques) : vérifiée par l'extension toutes les 2 minutes
+  $sf = Join-Path $dataDir 'sessions.json'
+  $vfEtat = ''
+  if (Test-Path $sf) {
+    try {
+      $sj = Get-Content $sf -Raw -Encoding UTF8 | ConvertFrom-Json
+      $age = ((Get-Date) - [DateTime]::Parse([string]$sj.quand)).TotalMinutes
+      if ($age -gt 10) { $items += Item 'VosFactures (factures auto)' 'attention' 'Pas de nouvelles de l''extension Chrome depuis plus de 10 minutes' }
+      elseif ([string]$sj.vosfactures -eq 'ok') { $items += Item 'VosFactures (factures auto)' 'ok' 'Chrome est connecté à VosFactures'; $vfEtat = 'ok' }
+      elseif ([string]$sj.vosfactures -eq 'deconnecte') { $items += Item 'VosFactures (factures auto)' 'panne' 'Chrome n''est plus connecté à VosFactures : ouvrez cordes.vosfactures.fr dans Chrome et reconnectez-vous (cochez « Se souvenir de moi »)'; $vfEtat = 'deconnecte' }
+      else { $items += Item 'VosFactures (factures auto)' 'attention' 'VosFactures ne répond pas (internet ?)' }
+    } catch {}
+  }
+  # Secours (si l'extension n'envoie pas encore son état) : on regarde le journal des factures
+  if (-not $vfEtat) {
+    try {
+      $last = @(Get-Content $logFile -Tail 400 -Encoding UTF8 | Where-Object { $_ -match 'facture VosFactures|Facture VosFactures F/' }) | Select-Object -Last 1
+      if ($last -match 'Pas connect') {
+        $items += Item 'VosFactures (factures auto)' 'panne' 'Chrome n''est plus connecté à VosFactures : ouvrez cordes.vosfactures.fr dans Chrome et reconnectez-vous (cochez « Se souvenir de moi »)'; $vfEtat = 'deconnecte'
+      } elseif (-not (Test-Path $sf)) { $items += Item 'VosFactures (factures auto)' 'ok' 'Pas d''erreur de connexion' }
+    } catch {}
+  }
+  # Alerte par e-mail à Ivo dès que VosFactures se déconnecte (une seule fois par déconnexion)
+  if ($vfEtat -eq 'deconnecte' -and $vfAlerte -ne 'envoyee') {
+    try {
+      $ed = Join-Path $dataDir 'envois'
+      if (-not (Test-Path $ed)) { New-Item -ItemType Directory -Path $ed | Out-Null }
+      $al = [ordered]@{ a = @('pic09100@gmail.com'); cc = @(); objet = '⚠️ VosFactures déconnecté - Hôtel La Rocade'; texte = ('Bonjour Ivo,' + [char]13 + [char]10 + [char]13 + [char]10 + 'Chrome n''est plus connecté à VosFactures sur l''ordinateur de l''hôtel : les factures automatiques sont en attente.' + [char]13 + [char]10 + 'Ouvrez cordes.vosfactures.fr dans Chrome et reconnectez-vous (cochez « Se souvenir de moi »). Les factures en attente partiront toutes seules juste après.' + [char]13 + [char]10 + [char]13 + [char]10 + 'Message automatique de la page Accueil La Rocade.'); pieces = @() }
+      [IO.File]::WriteAllText((Join-Path $ed ('alerte-vosfactures-' + (Get-Date).ToString('yyyyMMdd-HHmm') + '.envoi')), ($al | ConvertTo-Json), $utf8)
+      Log 'VosFactures déconnecté : alerte envoyée par e-mail à Ivo'
+    } catch {}
+    $vfAlerte = 'envoyee'
+  }
+  if ($vfEtat -eq 'ok') { $vfAlerte = '' }
+
+  # Écriture de l'état + journal des changements
+  $global = 'ok'
+  foreach ($i in $items) { if ($i.etat -eq 'panne') { $global = 'panne' } elseif ($i.etat -ne 'ok' -and $global -eq 'ok') { $global = 'attention' } }
+  foreach ($i in $items) {
+    $k = $i.nom
+    if ($prevState.ContainsKey($k) -and $prevState[$k] -ne $i.etat) { Log ($k + ' : ' + $prevState[$k] + ' -> ' + $i.etat + ' (' + $i.detail + ')') }
+    $prevState[$k] = $i.etat
+  }
+  $etat = [ordered]@{ controle = (Get-Date).ToString('dd/MM/yyyy HH:mm:ss'); global = $global; elements = @($items) }
+  try { [IO.File]::WriteAllText($etatFile, ($etat | ConvertTo-Json -Depth 4), $utf8) } catch {}
+
+  # Pont Projet 2027 (serveur Infomaniak <-> menu de Pamiers et Brother) : toujours en marche
+  $pontPs = Join-Path $root 'pont-serveur.ps1'
+  if ((Test-Path $pontPs) -and (Test-Path (Join-Path $root 'pont-cle.txt'))) {
+    $pontOk = $false
+    try { $mx = [System.Threading.Mutex]::OpenExisting('Local\Projet2027Pont'); $mx.Dispose(); $pontOk = $true } catch {}
+    if (-not $pontOk) {
+      try { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $pontPs + '"')); Log 'Pont Projet 2027 (re)lancé' } catch { Log ('ERREUR pont : ' + $_.Exception.Message) }
+    }
+  }
+  # Robot des codes des chambres (Lock Manager) : lundi et vendredi à partir de 13 h 17, 3 essais au plus, ou à la demande
+  $crPs = Join-Path $root 'codes-robot.ps1'
+  $crStop = Join-Path $dataDir 'codes-robot-stop.txt'
+  if (Test-Path $crStop) {
+    try {
+      Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*codes-robot.ps1*' } | ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate | Out-Null; Log 'Robot des codes arrêté (demande d''arrêt)' }
+      Remove-Item $crStop -Force
+    } catch { Log ('ERREUR arrêt robot des codes : ' + $_.Exception.Message) }
+  }
+  if (Test-Path $crPs) {
+    try {
+      $lancer = Test-Path (Join-Path $dataDir 'codes-robot-maintenant.txt')
+      $n2 = Get-Date
+      if (-not $lancer -and -not (Test-Path (Join-Path $dataDir 'codes-robot-pause.txt')) -and ($n2.DayOfWeek -eq 'Monday' -or $n2.DayOfWeek -eq 'Friday') -and ($n2.Hour * 60 + $n2.Minute) -ge 797 -and $n2.Hour -lt 19) {
+        $st = @(); try { $st = ([IO.File]::ReadAllText((Join-Path $dataDir 'codes-robot-dernier.txt'))).Trim().Split(' ') } catch {}
+        if ($st.Count -lt 4 -or $st[0] -ne $n2.ToString('yyyy-MM-dd')) { $lancer = $true }
+        else {
+          $age = ($n2 - [DateTime]::ParseExact(($st[0] + ' ' + $st[1]), 'yyyy-MM-dd HH:mm', $null)).TotalMinutes
+          if ((($st[2] -eq 'ECHEC' -and $age -ge 20) -or ($st[2] -eq 'ENCOURS' -and $age -ge 45)) -and [int]$st[3] -lt 3) { $lancer = $true }
+        }
+      }
+      if ($lancer) {
+        $enMarche = $false
+        try { $mx = [System.Threading.Mutex]::OpenExisting('Local\CodesRobotRocade'); $mx.Dispose(); $enMarche = $true } catch {}
+        if (-not $enMarche) {
+          Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $crPs + '"'))
+          Log 'Robot des codes des chambres lancé'
+          Start-Sleep -Seconds 15
+        }
+      }
+    } catch { Log ('ERREUR robot des codes : ' + $_.Exception.Message) }
+  }
+  Start-Sleep -Seconds 30
+  # Nouvelle version du gardien installée : il se remplace tout seul
+  try {
+    if ((Get-Item $selfPath).LastWriteTime -ne $selfStamp) {
+      Log 'Nouvelle version du gardien : redémarrage'
+      $mutex.ReleaseMutex(); $mutex.Dispose()
+      Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $selfPath + '"'))
+      exit
+    }
+  } catch {}
+}

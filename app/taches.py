@@ -39,7 +39,7 @@ TACHES = [
     ("agoda", "Agoda ↔ Amenitiz : branchement et nouvelles réservations Agoda", lambda d: True, ["09:34", "19:34"], "reel"),
     ("relances", "Relances des factures impayées (Qonto + e-mails aux clients)", lambda d: d.weekday() < 5, ["10:17"], "essai"),
     ("cles", "Coffre des codes (VosFactures, Gmail) : contrôle et réparation", lambda d: True, [f"{h:02d}:07" for h in range(24)], "reel"),
-    ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20"], "reel"),
+    ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi (robot relancé si besoin)", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20", "16:20"], "reel"),
 ]
 
 def etat(): return lire(FICH, {})
@@ -405,22 +405,60 @@ def tache_agoda(r, mode):
 CODES = os.path.join(DATA, "codes-chambres.json")
 
 def recevoir_codes(f):
-    ecrire(CODES, {"recu": datetime.now().strftime("%Y-%m-%d %H:%M"), "fait_le": str(f.get("fait_le", ""))[:20],
-                   "periode": str(f.get("periode", ""))[:80], "paquets": f.get("paquets_imprimes"),
-                   "chambres": [{"chambre": str(c.get("chambre", ""))[:6], "etat": str(c.get("etat", ""))[:60]} for c in f.get("chambres", [])[:60] if isinstance(c, dict)]})
+    # 11/12/2026 : le pont envoie aussi l'etat du ROBOT DES CODES (codes-robot.ps1, ordinateur de La Rocade)
+    ancien = lire(CODES, {})
+    v = {"recu": datetime.now().strftime("%Y-%m-%d %H:%M"), "fait_le": str(f.get("fait_le", ""))[:20],
+         "periode": str(f.get("periode", ""))[:80], "paquets": f.get("paquets_imprimes"),
+         "chambres": [{"chambre": str(c.get("chambre", ""))[:6], "etat": str(c.get("etat", ""))[:60]} for c in f.get("chambres", [])[:60] if isinstance(c, dict)]}
+    if not f.get("chambres") and ancien.get("chambres"):   # simple nouvelle du robot : on garde les derniers codes connus
+        v.update({k: ancien.get(k) for k in ("fait_le", "periode", "paquets", "chambres")})
+    v["robot"] = {"etat": str(f.get("robot_etat", ""))[:40], "journal": [str(x)[:160] for x in (f.get("robot_journal") or [])[-8:]]}
+    ecrire(CODES, v)
+
+# ----- Ordres du Coeur au robot des codes -----
+# Le pont de La Rocade vient chercher l'ordre (GET /api/pont/codes-ordre) et le donne au robot.
+#   ordre ""            -> toutes les chambres du batiment principal (jamais les bungalows)
+#   ordre "139 142"     -> seulement ces chambres
+#   ordre "ESSAI 161"   -> essai sur un bungalow (161 a 167 : pas de vraie serrure)
+# Claude peut aussi deposer un ordre dans le depot : app/ordres/codes-*.json = {"id": "unique", "ordre": "..."}.
+CODES_ORDRE = os.path.join(DATA, "codes-ordre.json")
+def ordre_codes():
+    st = lire(CODES_ORDRE, {"faits": []}); faits = st.get("faits", [])
+    if st.get("en_attente") and st["en_attente"]["id"] not in faits: return st["en_attente"]
+    try:
+        import chambres as C
+        for f in sorted(os.listdir(C.ORDRES)):
+            if f.startswith("codes") and f.endswith(".json"):
+                o = json.load(open(os.path.join(C.ORDRES, f), encoding="utf-8"))
+                for x in (o if isinstance(o, list) else [o]):
+                    if isinstance(x, dict) and x.get("id") and x["id"] not in faits: return {"id": str(x["id"]), "ordre": str(x.get("ordre", ""))[:60]}
+    except Exception: pass
+    return {}
+def ordre_codes_fait(i):
+    st = lire(CODES_ORDRE, {"faits": []}); st.setdefault("faits", []).append(str(i)[:60]); st["faits"] = st["faits"][-200:]
+    if st.get("en_attente", {}).get("id") == i: st["en_attente"] = None
+    ecrire(CODES_ORDRE, st)
+def donner_ordre_codes(ordre=""):
+    st = lire(CODES_ORDRE, {"faits": []}); i = datetime.now().strftime("coeur-%Y%m%d-%H%M")
+    st["en_attente"] = {"id": i, "ordre": ordre}; ecrire(CODES_ORDRE, st); return i
 
 def tache_codes(r, mode):
     c = lire(CODES, {}); auj = date.today().isoformat()
-    pb = []
+    rob = c.get("robot") or {}; re_ = rob.get("etat", "")
+    pb, faits = [], []
     if not str(c.get("fait_le", "")).startswith(auj):
         pb.append(f"Les codes des chambres d'aujourd'hui ne sont pas encore faits (derniers codes : {c.get('fait_le') or 'inconnu'}).")
+        # Le Coeur repare tout seul : s'il n'est pas en train de tourner, il relance le robot des codes
+        if not (re_.startswith(auj) and "ENCOURS" in re_):
+            donner_ordre_codes(""); faits.append("robot des codes relancé par le serveur")
+        if rob.get("journal"): pb.append("Dernières nouvelles du robot : " + " | ".join(rob["journal"][-3:]))
     else:
         rates = [x["chambre"] for x in c.get("chambres", []) if "fait" not in x.get("etat", "") and "long" not in x.get("etat", "")]
         if rates: pb.append("Codes pas faits pour les chambres : " + ", ".join(rates))
     signaler("codes", pb, r, "codes des chambres de La Rocade",
-             "Que faire : vérifier que l'ordinateur de La Rocade est allumé avec Lock Manager ouvert, puis demander à Claude « fais les codes ». "
-             "Sinon, faire les codes à la main dans Lock Manager (Temporary Guest Code), sans agrandir la fenêtre.")
-    return "⚠️ " + " ; ".join(pb) if pb else f"✅ Codes faits le {c.get('fait_le')} ({len(c.get('chambres', []))} chambres)"
+             "Le serveur a relancé le robot des codes tout seul. Si ça ne passe toujours pas : vérifier que l'ordinateur de La Rocade est allumé, "
+             "écran non verrouillé, Lock Manager ouvert. Sinon, faire les codes à la main dans Lock Manager (Temporary Guest Code), sans agrandir la fenêtre.")
+    return ("⚠️ " + " ; ".join(pb) if pb else f"✅ Codes faits le {c.get('fait_le')} ({len(c.get('chambres', []))} chambres)") + (" (" + " ; ".join(faits) + ")" if faits else "")
 
 # ---------- Coffre des codes : controle toutes les heures ----------
 def tache_cles(r, mode):
