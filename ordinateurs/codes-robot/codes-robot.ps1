@@ -7,7 +7,7 @@
 # data\codes-chambres.json (lu par le pont -> alerte du serveur).
 # Ne tape jamais de mot de passe, n'annule jamais un code, ne touche jamais aux bungalows.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-11h'
+$VERSION = '2026-12-11i'
 $root = 'C:\CommandeQR'
 $data = Join-Path $root 'data'
 $logFile = Join-Path $data 'codes-robot.log'
@@ -86,16 +86,27 @@ function P([double]$v) { return [int][Math]::Round($v * $script:S) }
 function Rect($h) { return [W32]::Visible($h) }   # bords visibles (sans la marge invisible de Windows 10)
 function Pause([int]$ms) { Start-Sleep -Milliseconds $ms }
 function Move-To([int]$x, [int]$y) { [void][W32]::SetCursorPos($x, $y); Pause 60 }
-function Clic([int]$x, [int]$y) { Move-To $x $y; [W32]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Pause 60; [W32]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Pause 250 }
-function DoubleClic([int]$x, [int]$y) { Move-To $x $y; for ($i = 0; $i -lt 2; $i++) { [W32]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Pause 40; [W32]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Pause 60 }; Pause 250 }
-function ClicDroit([int]$x, [int]$y) { Move-To $x $y; [W32]::mouse_event(8, 0, 0, 0, [IntPtr]::Zero); Pause 60; [W32]::mouse_event(16, 0, 0, 0, [IntPtr]::Zero); Pause 300 }
+$script:lmIds = @()
+function Garde {
+  # Avant chaque clic ou touche : la fenêtre active doit être Lock Manager, sinon on la remet ; si impossible on arrête tout de suite
+  $script:lmIds = @(Get-Process -Name LockManager6 -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id })
+  $fg = [W32]::GetForegroundWindow()
+  if ($script:lmIds -contains [W32]::Pid($fg)) { return }
+  Log ('Une autre fenetre est passee devant : "' + [W32]::Title($fg) + '" -> on remet Lock Manager')
+  $cible = $script:tgc; $dlg = @(Fenetres-LM | Where-Object { $_.titre -like '*servation invit*' }) | Select-Object -First 1; if ($dlg) { $cible = $dlg.h }
+  if ($cible -eq [IntPtr]::Zero -or -not (Premier-Plan $cible)) { throw 'Lock Manager n''est plus au premier plan (quelqu''un utilise l''ordinateur ?) : arret par securite' }
+  Pause 500
+}
+function Clic([int]$x, [int]$y) { Garde; Move-To $x $y; [W32]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Pause 60; [W32]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Pause 250 }
+function DoubleClic([int]$x, [int]$y) { Garde; Move-To $x $y; for ($i = 0; $i -lt 2; $i++) { [W32]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Pause 40; [W32]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Pause 60 }; Pause 250 }
+function ClicDroit([int]$x, [int]$y) { Garde; Move-To $x $y; [W32]::mouse_event(8, 0, 0, 0, [IntPtr]::Zero); Pause 60; [W32]::mouse_event(16, 0, 0, 0, [IntPtr]::Zero); Pause 300 }
 function Glisser([int]$x1, [int]$x2, [int]$y) {
-  Move-To $x1 $y; Pause 150
+  Garde; Move-To $x1 $y; Pause 150
   [W32]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Pause 150
   for ($k = 1; $k -le 6; $k++) { Move-To ([int]($x1 + ($x2 - $x1) * $k / 6)) $y; Pause 90 }
   Pause 150; [W32]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Pause 600
 }
-function Touches($t) { [System.Windows.Forms.SendKeys]::SendWait($t); Pause 200 }
+function Touches($t) { Garde; [System.Windows.Forms.SendKeys]::SendWait($t); Pause 200 }
 function Premier-Plan($h) {
   for ($i = 1; $i -le 6; $i++) {
     if ([W32]::IsIconic($h)) { [void][W32]::ShowWindow($h, 9); Pause 800 }
@@ -186,9 +197,10 @@ function Lire-Lignes([Drawing.Bitmap]$bmp) {
     $sb = Attendre-WinRT ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
     $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
     $res = Attendre-WinRT ($eng.RecognizeAsync($sb)) ([Windows.Media.Ocr.OcrResult])
-    foreach ($l in $res.Lines) {
-      $w0 = $l.Words[0].BoundingRect
-      $out += [pscustomobject]@{ texte = [string]$l.Text; y = [int](($w0.Y + $w0.Height / 2) / 3) }
+    foreach ($l in @($res.Lines)) {
+      $mots = @($l.Words); if (-not $mots.Count) { continue }
+      $br = $mots[0].BoundingRect; $yy = [double]$br.Y; $hh = [double]$br.Height
+      $out += [pscustomobject]@{ texte = [string]$l.Text; y = [int](($yy + $hh / 2.0) / 3.0) }
     }
     $st.Dispose(); Remove-Item $f -Force -ErrorAction SilentlyContinue
   } catch { Log ('OCR lignes erreur : ' + $_.Exception.Message) }
@@ -310,6 +322,12 @@ function Code-Deja-Valable([int]$y, [int]$n) {
 }
 
 function Fermer-Popup { Clic (TX 40) (TY 250); Pause 900 }   # un seul clic dans la zone noire « Filtre » (jamais Echap : Echap cache la grille ; jamais 2 clics sur la barre de titre : ça agrandit)
+function Lire-Champ([int]$x, [int]$y, [int]$w, [int]$h) {
+  # Lit un petit champ gris (texte gris sur fond gris) : on le passe en noir et blanc avant de le lire
+  $b = Capture $x $y $w $h
+  for ($i = 0; $i -lt $b.Width; $i++) { for ($j = 0; $j -lt $b.Height; $j++) { $c = $b.GetPixel($i, $j); if (($c.R + $c.G + $c.B) -lt 480) { $b.SetPixel($i, $j, [Drawing.Color]::Black) } else { $b.SetPixel($i, $j, [Drawing.Color]::White) } } }
+  $t = Lire-Image $b; $b.Dispose(); return (($t -replace '\s+', ' ').Trim())
+}
 function Lire-Dialogue($d) {
   $txt = @(); foreach ($c in [W32]::Children($d)) { $t = [W32]::Text($c); if ($t) { $txt += $t.Trim() } }
   return $txt
@@ -322,7 +340,7 @@ function Creer-Code([string]$cle, [string]$chambre, [int]$n, [int]$copies, [Date
   if ($chambre -ne '105' -and $chambre -ne '106' -and (Code-Deja-Valable $y $n)) { return @{ etat = 'code long deja en place' } }
   $attFin = $debut.AddDays($n).ToString('dd/MM/yyyy'); $attDeb = $debut.ToString('dd/MM/yyyy')
   for ($essai = 1; $essai -le 2; $essai++) {
-    [void](Premier-Plan $script:tgc)
+    if (-not (Premier-Plan $script:tgc)) { throw 'Lock Manager pas au premier plan' }
     Clic (TX $OFF_CHAMBRE[0]) (TY $OFF_CHAMBRE[1]); Touches '^a'; Touches ($chambre -replace 'BAS', ''); Touches '{TAB}'; Pause 1500
     $y2 = Chercher-Ligne ($chambre -replace 'BAS', '')
     if ($y2 -lt 0) { $script:page = -1; $y2 = Position-Ligne $cle }
@@ -351,6 +369,11 @@ function Creer-Code([string]$cle, [string]$chambre, [int]$n, [int]$copies, [Date
     $textes = Lire-Dialogue $d
     $ok = [bool](@($textes | Where-Object { $_ -match ('(^|\D)' + $chambre + '(\D|$)') -and $_ -notmatch '/' }).Count)
     $okDates = (($textes -join ' ') -like ('*' + $attDeb + '*')) -and (($textes -join ' ') -like ('*' + $attFin + '*'))
+    if (-not $ok) {
+      $des = Lire-Champ ($dr.Left + (P 230)) ($dr.Top + (P 37)) (P 108) (P 17)
+      $ok = ($des -match ('(^|\D)' + $chambre + '$'))
+      Log ($chambre + ' : designation lue a l''ecran = "' + $des + '"')
+    }
     if (-not $ok -or -not $okDates) {
       # Secours : lecture de l'écran
       $b = Capture ($dr.Left + (P 60)) ($dr.Top + (P 30)) (P 385) (P 66); $o = Lire-Image $b; $b.Dispose()

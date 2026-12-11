@@ -194,7 +194,7 @@ while ($true) {
     try {
       $lancer = Test-Path (Join-Path $dataDir 'codes-robot-maintenant.txt')
       $n2 = Get-Date
-      if (-not $lancer -and -not (Test-Path (Join-Path $dataDir 'codes-robot-pause.txt')) -and ($n2.DayOfWeek -eq 'Monday' -or $n2.DayOfWeek -eq 'Friday') -and ($n2.Hour * 60 + $n2.Minute) -ge 797 -and $n2.Hour -lt 19) {
+      if (-not $lancer -and -not ((Test-Path (Join-Path $dataDir 'codes-robot-pause.txt')) -and ([IO.File]::ReadAllText((Join-Path $dataDir 'codes-robot-pause.txt')) -match 'pause')) -and ($n2.DayOfWeek -eq 'Monday' -or $n2.DayOfWeek -eq 'Friday') -and ($n2.Hour * 60 + $n2.Minute) -ge 797 -and $n2.Hour -lt 19) {
         $st = @(); try { $st = ([IO.File]::ReadAllText((Join-Path $dataDir 'codes-robot-dernier.txt'))).Trim().Split(' ') } catch {}
         if ($st.Count -lt 4 -or $st[0] -ne $n2.ToString('yyyy-MM-dd')) { $lancer = $true }
         else {
