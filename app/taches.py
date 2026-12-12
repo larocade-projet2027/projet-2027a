@@ -115,7 +115,7 @@ def tache_prevision(cat):
         if mode == "essai":
             envoyer_mail(r, POUR_IVO, f"Projet 2027 (essai) : factures {nom} du {d:%d/%m} au {fn:%d/%m}",
                          f"Bonjour Ivo,\n\nCe que le serveur préparerait (rien n'est créé, c'est un essai à comparer avec la préparation habituelle) :\n\n{detail}\n\nTotal : {tot:.2f} €\n\nLe serveur Projet 2027")
-        return f"{len(l)} factures prévues, {tot:.2f} € ({mode})."
+        return f"{sum(1 for x in l if x.get('total'))} factures prévues, {tot:.2f} € ({mode})."
     return f
 
 def tache_envoi_essai(nom):

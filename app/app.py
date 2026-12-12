@@ -1115,7 +1115,7 @@ class App(BaseHTTPRequestHandler):
                 d, fn, l = prevision(cat)
                 tot = sum(x.get("total", 0) for x in l)
                 tr = "".join(f'<tr><td>{html.escape(str(x.get("chambre") or x.get("erreur")))}</td><td>{x.get("nuits", "")}</td><td>{x.get("total", 0):.2f} €</td><td><small>{html.escape(str(x.get("modele")))}' + (f'<br>🍽️ {html.escape(x["repas_selon"])}' if x.get("repas_selon") else "") + '</small></td></tr>' for x in l)
-                blocs.append(f'<div class=carte><h2>Prochaine facturation {titre}</h2><p>Du {d:%d/%m} au {fn:%d/%m} : <b>{len(l)} factures, {tot:.2f} €</b> (prévision, rien n\'est encore créé)</p><table><tr><th>Chambre</th><th>Nuits</th><th>Total</th><th>Modèle</th></tr>{tr}</table></div>')
+                blocs.append(f'<div class=carte><h2>Prochaine facturation {titre}</h2><p>Du {d:%d/%m} au {fn:%d/%m} : <b>{sum(1 for x in l if x.get("total"))} factures, {tot:.2f} €</b> (prévision, rien n\'est encore créé)</p><table><tr><th>Chambre</th><th>Nuits</th><th>Total</th><th>Modèle</th></tr>{tr}</table></div>')
             except Exception as e:
                 blocs.append(f'<div class=carte><p class=ko>Prévision {titre} : {html.escape(str(e))[:200]}</p></div>')
         for cat, titre in (("115", "115 (Hérisson Bellor)"), ("CD", "Conseil Départemental")):
