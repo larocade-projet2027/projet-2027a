@@ -211,6 +211,8 @@ def regime_jour(noms, jour, fiches, regles):
     if best: return REGIMES[best[2]], f"prise en charge 115 du {best[1][8:10]}/{best[1][5:7]} : {NOMS_REGIME[best[2]]}"
     return None, ""
 
+CHAMBRES_FIXEES = os.path.join(DATA, "chambres-fixees.json")  # {nom: chambre} donne par Ivo pour un client deja parti
+
 def sejours_115(debut, fin):
     """Nuits prises en charge par le 115 sur la periode, personne par personne, d'apres les FICHES du 115
     (du / au, « jusqu'a nouvel ordre »), les regles speciales, les annulations / sorties, et les clients
@@ -265,7 +267,10 @@ def sejours_115(debut, fin):
         dep = P.jour(c.get("depart") or "") or lend
         pers["*" + c.get("nom", "")] = {"nom": c.get("nom", ""), "prenom": "", "mots": set(c["mots"]), "nuits": nuits(debut, dep), "dernier": "",
                                         "personnes": 1, "adultes": 1, "chambre": c.get("chambre", ""), "sans_fiche": True}
+    fixees = lire(CHAMBRES_FIXEES, {})
     for x in pers.values():
+        f = next((v for k, v in fixees.items() if P.mots(k) & x["mots"]), None)
+        if f: x["chambre"] = f
         if not x.get("chambre"):
             c = next((c for c in presents if set(c["mots"]) & x["mots"]), None)
             if c: x["chambre"] = c.get("chambre", "")
@@ -859,6 +864,9 @@ class App(BaseHTTPRequestHandler):
                                                     "pdj": bool(f.get("regle_pdj")), "note": f.get("regle_note", "").strip()[:200], "ajoute": time.strftime("%d/%m/%Y %H:%M")})
                     ecrire(REGLES_REPAS, rg); msg = "<p class=ok>✅ Règle spéciale enregistrée : elle passe avant les fiches du 115.</p>"
                 except Exception: msg = "<p class=ko>❌ Règle incorrecte (dates ou nombre de repas).</p>"
+            elif f.get("chfix_nom") and f.get("chfix_ch"):
+                cf = lire(CHAMBRES_FIXEES, {}); cf[f["chfix_nom"].strip()[:60]] = f["chfix_ch"].strip()[:6]; ecrire(CHAMBRES_FIXEES, cf)
+                msg = "<p class=ok>✅ Chambre enregistrée.</p>"
             elif f.get("regle_suppr"):
                 rg = regles_repas(); i = int(f["regle_suppr"]) - 1
                 if 0 <= i < len(rg): rg.pop(i); ecrire(REGLES_REPAS, rg)
@@ -921,7 +929,8 @@ class App(BaseHTTPRequestHandler):
                   + '<form method=post style="margin-top:10px"><input name=regle_nom placeholder="Nom" required> du <input type=date name=regle_du required> au <input type=date name=regle_au required> '
                     '<select name=regle_repas><option value=2>2 repas/jour (midi + soir)</option><option value=1>1 repas/jour</option><option value=0>aucun repas</option></select> '
                     '<label><input type=checkbox name=regle_pdj value=1 checked> petit déjeuner</label> <input name=regle_note placeholder="Pourquoi (ex. mail du 115 du 28/11)" size=30> <button>Ajouter</button></form>'
-                    '<p><small>Pour les cas où le 115 se trompe ou change les repas par simple e-mail : la facture suit cette règle.</small></p></div>')
+                    '<p><small>Pour les cas où le 115 se trompe ou change les repas par simple e-mail : la facture suit cette règle.</small></p>'
+                    '<form method=post>Chambre d\'un client déjà parti : <input name=chfix_nom placeholder="Nom" required> <input name=chfix_ch placeholder="Chambre" size=4 required> <button>Enregistrer</button></form></div>')
         mails = P.lire(P.chemin("emails.json"), [])[-25:][::-1]
         corps += ('<h2>📩 Derniers e-mails 115 et Département</h2><div class=carte style="overflow-x:auto"><table><tr><th>Reçu</th><th>Org.</th><th>Objet</th><th>Lu par le serveur</th></tr>' +
                   "".join(f'<tr><td>{html.escape(x["quand"][8:10] + "/" + x["quand"][5:7] + " " + x["quand"][11:16])}</td><td>{x["organisme"]}</td><td>{html.escape(x.get("objet", "")[:90])}</td><td>{resume(x)}</td></tr>' for x in mails) +
