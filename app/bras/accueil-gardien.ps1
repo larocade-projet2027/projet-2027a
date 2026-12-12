@@ -213,6 +213,57 @@ while ($true) {
       }
     } catch { Log ('ERREUR robot des codes : ' + $_.Exception.Message) }
   }
+  # ---------- Mise à jour automatique par le Cœur (Ivo, 12/12/2026) ----------
+  # Toutes les 10 minutes : liste des programmes sur https://200-234-73-222.sslip.io/bras/liste.json ;
+  # ce qui a changé est téléchargé, vérifié (empreinte + syntaxe des .ps1), l'ancienne version gardée (.avant-maj),
+  # et si la page Accueil ne repart pas dans les 3 minutes après une mise à jour de accueil.ps1 : retour à l'ancienne version.
+  try {
+    if ($script:majVerif -and ((Get-Date) - $script:majVerif.quand).TotalMinutes -ge 3) {
+      $okPage = $null -ne (Get-Url 'http://localhost:8767/' 10)
+      if (-not $okPage) {
+        $dst = $script:majVerif.dest
+        if (Test-Path ($dst + '.avant-maj')) { Copy-Item -Path ($dst + '.avant-maj') -Destination $dst -Force }
+        Add-Content -Path (Join-Path $dataDir 'maj-refus.txt') -Value $script:majVerif.sha -Encoding UTF8
+        Log ('Mise à jour du Cœur annulée (la page ne repartait pas) : ' + $script:majVerif.nom)
+        Stop-Accueil; Start-Sleep -Seconds 2; Start-Accueil
+      } else { Log ('Mise à jour du Cœur vérifiée : ' + $script:majVerif.nom) }
+      $script:majVerif = $null
+    }
+    if (-not $script:majProchaine) { $script:majProchaine = (Get-Date).AddMinutes(1) }
+    if ((Get-Date) -ge $script:majProchaine) {
+      $script:majProchaine = (Get-Date).AddMinutes(10)
+      [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+      $base = 'https://200-234-73-222.sslip.io/bras/'
+      $wc = New-Object Net.WebClient; $wc.Encoding = [Text.Encoding]::UTF8
+      $liste = $wc.DownloadString($base + 'liste.json') | ConvertFrom-Json
+      $refus = @(); $rf2 = Join-Path $dataDir 'maj-refus.txt'
+      if (Test-Path $rf2) { $refus = @(Get-Content $rf2 -Encoding UTF8 | ForEach-Object { ([string]$_).Trim() }) }
+      $pc = ([string]$env:COMPUTERNAME).ToUpper()
+      foreach ($f in @($liste.fichiers)) {
+        $pour = @($f.ordinateurs | ForEach-Object { ([string]$_).ToUpper() })
+        if (($pour -notcontains '*') -and ($pour -notcontains $pc)) { continue }
+        $dst = Join-Path $root ([string]$f.chemin)
+        if ($f.si_present -and -not (Test-Path $dst)) { continue }
+        $sha = ([string]$f.sha256).ToUpper()
+        if ($refus -contains $sha) { continue }
+        if ((Test-Path $dst) -and ((Get-FileHash -Path $dst -Algorithm SHA256).Hash -eq $sha)) { continue }
+        $octets = $wc.DownloadData($base + 'f/' + [Uri]::EscapeDataString([string]$f.nom))
+        $h = [BitConverter]::ToString(([Security.Cryptography.SHA256]::Create()).ComputeHash($octets)).Replace('-', '')
+        if ($h -ne $sha) { Log ('Mise à jour du Cœur refusée (fichier abîmé) : ' + $f.nom); continue }
+        $tmp = $dst + '.nouveau'
+        [IO.File]::WriteAllBytes($tmp, $octets)
+        if ($dst -like '*.ps1') {
+          $errs = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile($tmp, [ref]$null, [ref]$errs)
+          if ($errs -and $errs.Count -gt 0) { Remove-Item $tmp -Force; Add-Content -Path $rf2 -Value $sha -Encoding UTF8; Log ('Mise à jour du Cœur refusée (erreur dans le programme) : ' + $f.nom); continue }
+        }
+        if (Test-Path $dst) { Copy-Item -Path $dst -Destination ($dst + '.avant-maj') -Force }
+        Move-Item -Path $tmp -Destination $dst -Force
+        Log ('Mise à jour reçue du Cœur : ' + $f.chemin)
+        if ($f.nom -eq 'accueil.ps1') { $script:majVerif = @{ quand = (Get-Date); dest = $dst; sha = $sha; nom = [string]$f.nom } }
+      }
+      [IO.File]::WriteAllText((Join-Path $dataDir 'maj-derniere.txt'), (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8)
+    }
+  } catch { Log ('Mise à jour du Cœur impossible pour l''instant : ' + $_.Exception.Message) }
   Start-Sleep -Seconds 30
   # Nouvelle version du gardien installée : il se remplace tout seul
   try {

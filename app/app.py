@@ -244,6 +244,7 @@ class App(BaseHTTPRequestHandler):
             return self.envoyer(200, json.dumps({"ok": True, "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
+        if ch.startswith("/bras/"): return self.route_bras(ch)
         if ch.startswith("/api/pont/"): return self.route_pont(m, ch)
         if ch.startswith("/api/amz/"): return self.route_amz(m, ch)
         r = lire(REGLAGES, {})
@@ -523,6 +524,27 @@ class App(BaseHTTPRequestHandler):
                 e["actions"] = [a for a in e.get("actions", []) if a["cle"] != k]; e.setdefault("robot_fait", []).extend(fait); P.ecrire(P.chemin("etat.json"), e)
             return J({"ok": True})
         return J({"ok": False}, 404)
+
+    # ---------- Mise a jour automatique des bras (Ivo, 12/12/2026) ----------
+    # Le Coeur distribue lui-meme les programmes des ordinateurs (dossier app/bras, meme code que le depot public GitHub,
+    # aucune donnee client ni cle). Le gardien de chaque ordinateur lit /bras/liste.json toutes les 10 minutes,
+    # telecharge ce qui a change, verifie l'empreinte (et la syntaxe des .ps1), garde l'ancienne version et revient en arriere si la page ne repart pas.
+    def route_bras(self, ch):
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bras")
+        liste = lire(os.path.join(d, "liste.json"), {"fichiers": []})
+        if ch == "/bras/liste.json":
+            out = []
+            for f in liste.get("fichiers", []):
+                try:
+                    with open(os.path.join(d, f["nom"]), "rb") as h: b = h.read()
+                    out.append(dict(f, sha256=hashlib.sha256(b).hexdigest().upper(), taille=len(b)))
+                except Exception: pass
+            return self.envoyer(200, json.dumps({"ok": True, "fichiers": out}, ensure_ascii=False), "application/json; charset=utf-8")
+        nom = ch[len("/bras/f/"):] if ch.startswith("/bras/f/") else ""
+        if nom and nom in {f["nom"] for f in liste.get("fichiers", [])}:
+            with open(os.path.join(d, nom), "rb") as h: b = h.read()
+            return self.envoyer(200, b, "application/octet-stream")
+        return self.envoyer(404, "introuvable", "text/plain; charset=utf-8")
 
     def route_carte(self, m, ch):
         # Page de gestion de la carte (la meme qu'a Pamiers : micro + ecrit), protegee par le code.
