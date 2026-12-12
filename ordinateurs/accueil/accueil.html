@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Accueil La Rocade</title>
+<style>
+:root{--ink:#14181F;--muted:#4A5160;--line:#CFCBBF;--bg:#EEF0F3}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,sans-serif;font-size:18px;line-height:1.4}
+.wrap,.bar,main,.alert,.etat{width:92vw;max-width:none;margin-left:auto;margin-right:auto}
+header{background:#0F1B2D;color:#fff;padding:16px 0;position:sticky;top:0;z-index:5;box-shadow:0 2px 6px #0003}
+.top{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+.kicker{font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:#B9C6DA}
+#hname{color:#fff;font-weight:800;font-size:18px}
+.other{margin-left:14px;padding:4px 10px;border-radius:6px;background:#fff;color:#0F1B2D;text-decoration:none;font-weight:700;letter-spacing:0;text-transform:none;font-size:14px}
+.other:hover{background:#F2B705}
+.date{font-size:30px;font-weight:700;text-transform:capitalize}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chip{display:flex;align-items:baseline;gap:8px;padding:9px 16px;border-radius:8px;text-decoration:none;font-weight:700;color:#fff}
+.chip b{font-size:26px}
+.c1{background:#17803F}.c2{background:#1D5FB8}.c3{background:#C2410C}.c4{background:#6D3BB0}
+.chip:hover{filter:brightness(1.12)}
+.bar{padding:14px 0 0;display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:16px;color:var(--muted)}
+.bar button{min-height:44px;padding:0 18px;border:2px solid #0F1B2D;border-radius:8px;background:#fff;font:inherit;font-weight:700;cursor:pointer;color:#0F1B2D}
+.bar button:hover{background:#0F1B2D;color:#fff}
+.alert{margin-top:12px;padding:14px 18px;border-radius:8px;background:#FFF1C2;color:#4D3800;border:2px solid #E3B92E;font-weight:600}
+main{padding:20px 0 80px;display:flex;flex-direction:column;gap:40px}
+section{display:flex;flex-direction:column;gap:10px;scroll-margin-top:110px}
+.sh{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:12px 20px;border-radius:10px;color:#fff}
+.sh h2{margin:0;font-size:26px}.sh span{font-size:16px;color:#fff;opacity:.92}
+.s1 .sh{background:#17803F}.s2 .sh{background:#1D5FB8}.s3 .sh{background:#C2410C}.s4 .sh{background:#6D3BB0}
+.s1 .row{border-top:5px solid #17803F}.s2 .row{border-top:5px solid #1D5FB8}.s3 .row{border-top:5px solid #C2410C}.s4 .row{border-top:5px solid #6D3BB0}
+.scroll{overflow-x:auto}
+.list{min-width:1100px;display:flex;flex-direction:column;gap:10px}
+.grid{display:grid;grid-template-columns:minmax(220px,1.3fr) minmax(170px,.85fr) minmax(0,3.2fr) minmax(135px,.6fr) minmax(210px,1fr);gap:20px}
+.head{padding:4px 20px 0;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.row{padding:16px 20px;background:#fff;border:1px solid var(--line);border-radius:10px;align-items:start;box-shadow:0 1px 2px #0000000f}
+.col{display:flex;flex-direction:column;gap:3px;min-width:0}
+.nom{font-size:21px;font-weight:700;overflow-wrap:anywhere;color:#0F1B2D}
+.small{font-size:15px;color:var(--muted)}
+.sejour{font-weight:700;font-size:19px}
+.pill{align-self:flex-start;padding:4px 10px;border-radius:6px;background:#E4E8EF;color:#0F1B2D;font-weight:700;font-size:15px;white-space:nowrap}
+.pay{display:grid;grid-template-columns:auto auto;gap:2px 12px;font-size:16px;align-items:baseline}
+.pay .v{text-align:right;font-weight:700;white-space:nowrap}
+.ok{align-self:flex-start;margin-top:6px;padding:5px 12px;border-radius:6px;background:#17803F;color:#fff;font-weight:700;font-size:16px}
+.ko{align-self:flex-start;margin-top:6px;padding:5px 12px;border-radius:6px;background:#B42318;color:#fff;font-weight:700;font-size:16px}
+.reste{color:#B42318}
+textarea{width:100%;padding:10px 14px;font:inherit;font-size:19px;line-height:1.35;border:2px solid #9AA6B8;border-radius:8px;resize:vertical;color:var(--ink);background:#FFFCEF;min-height:62px}
+textarea:focus{outline:3px solid #8DB3F0;border-color:#1D5FB8;background:#fff}
+.save{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}
+.save button{min-height:44px;padding:0 20px;border:none;border-radius:8px;background:#0F1B2D;color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+.save button:hover{background:#1D5FB8}
+.save button:disabled{background:#8C93A0;cursor:default}
+.empty{padding:18px 20px;background:#fff;border:2px dashed var(--line);border-radius:10px;color:var(--muted)}
+details{font-size:15px;color:var(--muted)}
+.fact{margin-top:6px;font-size:15px;font-weight:700;padding:4px 10px;border-radius:6px;align-self:flex-start}
+.fact.ok2{background:#DCF0E3;color:#14532D}.fact.wait{background:#FFF1C2;color:#4D3800}
+.setlink{margin-left:auto;font-size:15px;font-weight:600;color:#0F1B2D}
+.etat{margin-top:12px;border-radius:10px;padding:10px 16px;font-weight:700;font-size:17px;color:#fff}
+.etat summary{cursor:pointer;list-style:none;color:#fff}
+.etat summary::-webkit-details-marker{display:none}
+.etat.ok{background:#17803F}.etat.attention{background:#B45309}.etat.panne{background:#B42318}
+.etat ul{margin:10px 0 4px;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px 18px;font-weight:600;font-size:15px}
+.etat li{background:#ffffff22;border-radius:6px;padding:6px 10px}
+.bigbtn{min-height:56px;padding:0 26px;border:none;border-radius:10px;background:#F2B705;color:#14181F;font:inherit;font-size:20px;font-weight:800;cursor:pointer;box-shadow:0 2px 0 #B38700}
+.bigbtn:hover{background:#FFC928}
+a.ko{text-decoration:none}a.ko:hover{background:#8F1A11}
+.paylink{font-size:14px;color:#B42318;font-weight:600}
+.pill.man{background:#FFF1C2;color:#4D3800}
+.printrec{margin-left:auto;min-height:44px;padding:0 18px;border:2px solid #fff;border-radius:8px;background:#fff;color:#1D5FB8;font:inherit;font-size:17px;font-weight:800;cursor:pointer}
+.printrec:disabled{opacity:.7;cursor:default}
+.s2 .row.nomenage{background:#FFE03D;border-color:#C9A200;border-top-color:#1D5FB8}
+.s2 .row.nomenage textarea{background:#FFFBE0}
+.nomen{display:none;align-self:flex-start;margin-top:6px;padding:5px 12px;border-radius:6px;background:#14181F;color:#FFE03D;font-weight:800;font-size:16px}
+.s2 .row.nomenage .nomen{display:inline-block}
+/* Conseil Départemental : bleu ciel (le 115 reste en jaune) */
+.s2 .row.nomenage.cd{background:#D4ECFF;border-color:#8EC5F5;border-top-color:#1D5FB8}
+.s2 .row.nomenage.cd textarea{background:#F2F9FF}
+.s2 .row.nomenage.cd .nomen{color:#D4ECFF}
+.datebtn{display:none;align-self:flex-start;margin-top:8px;min-height:44px;padding:0 16px;border:2px solid #1D5FB8;border-radius:8px;background:#fff;color:#1D5FB8;font-size:17px;font-weight:800;text-decoration:none;align-items:center}
+.datebtn:hover{background:#1D5FB8;color:#fff}
+.datehint{display:none;margin-top:4px;font-size:13px;color:#3F4654;max-width:260px}
+.s2 .row.nomenage .datebtn{display:inline-flex}
+.s2 .row.nomenage .datehint{display:block}
+.linkbtn{align-self:flex-start;margin-top:6px;min-height:36px;padding:0 12px;border:2px solid #17803F;border-radius:6px;background:#fff;color:#17803F;font:inherit;font-size:15px;font-weight:700;cursor:pointer}
+.cancel{align-self:flex-start;margin-top:8px;background:none;border:none;color:#B42318;text-decoration:underline;font:inherit;font-size:14px;cursor:pointer;padding:0}
+dialog{border:none;border-radius:14px;padding:0;width:min(760px,94vw);box-shadow:0 20px 60px #0006}
+dialog::backdrop{background:#0F1B2Dcc}
+.dh{background:#F2B705;padding:16px 24px;font-size:24px;font-weight:800}
+.form{padding:20px 24px;display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
+.form label{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:16px}
+.form input,.form select{min-height:48px;padding:0 12px;font:inherit;font-size:19px;border:2px solid #9AA6B8;border-radius:8px;background:#fff;color:var(--ink)}
+.form .full{grid-column:1/-1}
+.form textarea{min-height:70px}
+.nights{grid-column:1/-1;font-size:17px;font-weight:700;color:#1D5FB8}
+.dact{display:flex;justify-content:flex-end;gap:12px;padding:0 24px 22px}
+.dact button{min-height:52px;padding:0 24px;border-radius:8px;font:inherit;font-size:18px;font-weight:700;cursor:pointer}
+.dact .no{background:#fff;border:2px solid #9AA6B8;color:#14181F}
+.dact .yes{background:#17803F;border:none;color:#fff}
+.ferr{grid-column:1/-1;color:#B42318;font-weight:700}
+@media (max-width:700px){.form{grid-template-columns:1fr}}
+@media (max-width:700px){.wrap,.bar,main,.alert,.etat{width:auto;margin-left:16px;margin-right:16px}.date{font-size:22px}}
+</style>
+</head>
+<body>
+<header><div class="wrap top">
+  <div><div class="kicker"><span id="hname">Accueil</span> · Accueil <span id="others"></span></div><div class="date" id="date">…</div></div>
+  <nav class="chips" aria-label="Aller à">
+    <a class="chip c1" href="#arrivees"><b id="n1">0</b> arrivées</a>
+    <a class="chip c2" href="#recouches"><b id="n2">0</b> recouches</a>
+    <a class="chip c3" href="#departs"><b id="n3">0</b> départs</a>
+    <a class="chip c4" href="#nouvelles"><b id="n4">0</b> nouvelles réservations</a>
+  </nav>
+</div></header>
+<div class="bar"><a class="bigbtn" id="newres" href="https://hotel-la-rocade.amenitiz.io/fr/admin/calendar#nouvelle-reservation" target="amenitiz" style="display:inline-flex;align-items:center;text-decoration:none">＋ Réservation manuelle</a><span id="maj">Chargement…</span><button type="button" id="refresh">Mettre à jour depuis Amenitiz</button><a class="setlink" href="/concurrents" style="margin-right:14px">📊 Prix concurrents</a><a class="setlink" href="/reglages">⚙ Réglages (factures)</a></div>
+<details class="etat" id="etat" hidden><summary id="etatsum">Contrôle…</summary><ul id="etatlist"></ul></details>
+<div class="alert" id="alert" hidden></div>
+<dialog id="dlg" aria-labelledby="dlgt">
+  <form id="mf" method="dialog">
+    <div class="dh" id="dlgt">Nouvelle réservation manuelle</div>
+    <div class="form">
+      <label>Prénom<input name="prenom" autocomplete="off"></label>
+      <label>Nom<input name="nom" autocomplete="off" required></label>
+      <label>Téléphone<input name="tel" type="tel" autocomplete="off"></label>
+      <label>E-mail (facultatif)<input name="email" type="email" autocomplete="off"></label>
+      <label>Date d'arrivée<input name="arrivee" type="date" required></label>
+      <label>Date de départ<input name="depart" type="date" required></label>
+      <div class="nights" id="nights"></div>
+      <label>Type de chambre<select name="chambre" id="types"></select></label>
+      <label>Nombre de personnes<input name="personnes" placeholder="ex. 2 adultes" autocomplete="off"></label>
+      <label>Prix total (€)<input name="total" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+      <label>Déjà payé (€)<input name="regle" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+      <label class="full">Entreprise (facultatif)<input name="entreprise" autocomplete="off"></label>
+      <label class="full">Commentaire (n° de chambre, petit-déjeuner…)<textarea name="note" rows="2"></textarea></label>
+      <div class="ferr" id="ferr"></div>
+    </div>
+    <div class="dact"><button type="button" class="no" id="mfno">Fermer</button><button type="submit" class="yes" id="mfok">Enregistrer la réservation</button></div>
+  </form>
+</dialog>
+<main>
+  <section id="arrivees" class="s1"><div class="sh"><h2>1. Arrivées du jour</h2><span id="t1"></span></div><div class="scroll"><div class="list" id="l1"></div></div></section>
+  <section id="recouches" class="s2"><div class="sh"><h2>2. Recouches</h2><span>Clients déjà là depuis hier ou avant · chambre à faire</span><button type="button" id="printrec" class="printrec">🖨 Imprimer recouches + départs</button></div><div class="scroll"><div class="list" id="l2"></div></div></section>
+  <section id="departs" class="s3"><div class="sh"><h2>3. Départs du jour</h2><span id="t3"></span></div><div class="scroll"><div class="list" id="l3"></div></div></section>
+  <section id="nouvelles" class="s4"><div class="sh"><h2>4. Nouvelles réservations du jour</h2><span>Toutes les réservations faites aujourd'hui, quelle que soit la date du séjour</span></div><div class="scroll"><div class="list" id="l4"></div></div></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const H = location.pathname === '/metairie' ? 'metairie' : (location.pathname === '/rocade' ? 'rocade' : '');
+const Q = H ? '?h=' + H : '';
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let editing = false;
+let lastOk = Date.now(), failCount = 0;
+let types = [];
+
+function head() {
+  return '<div class="grid head"><div>Client</div><div>Séjour</div><div>Commentaire</div><div>Réservé par</div><div>Paiement</div></div>';
+}
+// Recouche « facture Sandra 115 » ou « facture Sandra Conseil Départemental » : la chambre n'est pas à faire
+// Recouches rangées par numéro de chambre (pris dans le commentaire, sans l'« ancien » numéro)
+function numChambre(r) {
+  const c = String(r.commentaire || '').replace(/an[cs]ien+\s*(n\s*°?\s*)?\d{3}/gi, '');
+  const m = c.match(/(?<!\d)\d{3}(?!\d)/);
+  return m ? parseInt(m[0], 10) : 9999;
+}
+function parChambre(l) { return (l || []).slice().sort((a, b) => numChambre(a) - numChambre(b)); }
+// Recouches : d'abord les chambres À FAIRE (en blanc), rangées par numéro de chambre ;
+// ensuite les chambres à ne pas faire (115 en jaune, Conseil Départemental en bleu), rangées par numéro de chambre
+function recouchesTriees(l) { return (l || []).slice().sort((a, b) => (sansMenage(txtSocial(a)) - sansMenage(txtSocial(b))) || (numChambre(a) - numChambre(b))); }
+function normTxt(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+// Client 115 : « 115 » seul (pas dans un autre nombre ni un prix), dans le NOM ou le COMMENTAIRE
+function est115(t) { return /(?<![\d.,])115(?![\d]|[.,]\d)/.test(normTxt(t)); }
+// Client Conseil Départemental (fautes tolérées : « consej departmantal », « CD »)
+function estCDtxt(t) { const n = normTxt(t); return /cons[ei]\w*\s*d|depart?e?m[ae]nt|\bcd\b/.test(n); }
+// Pas de ménage (jaune / bleu) : 115 ou Conseil Départemental n'importe où (nom ou commentaire), ou l'ancienne règle « facture Sandra … »
+function sansMenage(t) {
+  const n = normTxt(t);
+  return est115(t) || estCDtxt(t) || (/factur/.test(n) && /sandra/.test(n) && /115|cons[ei]|depar|\bcd\b/.test(n));
+}
+// Conseil Départemental (et pas 115) → bleu ciel au lieu de jaune
+function estCD(t) { return sansMenage(t) && estCDtxt(t) && !est115(t); }
+// Texte qui décide de la couleur : nom du client + commentaire + commentaire Amenitiz
+function txtSocial(r) { return [r.nom, r.entreprise, r.commentaire, r.comAmz].filter(Boolean).join(' '); }
+function row(r, showBooked) {
+  const who = (r.entreprise ? '<div>' + esc(r.entreprise) + '</div>' : '') + (r.personnes ? '<div>' + esc(r.personnes) + '</div>' : '');
+  const contact = [r.tel, r.email].filter(Boolean).map(esc).join(' · ');
+  const demande = r.demande ? '<div class="small">Demande : ' + esc(r.demande) + '</div>' : '';
+  const booked = showBooked ? '<div class="small" style="color:#4A2378;font-weight:600">Réservé le ' + esc(r.reserveLe) + '</div>' : '';
+  const amz = (r.commentaireEnregistre && r.comAmz) ? '<details><summary>Commentaire Amenitiz</summary>' + esc(r.comAmz) + '</details>' : '';
+  const pay = '<div class="pay"><span>Prix total</span><span class="v">' + esc(r.total) + '</span>' +
+      (r.regle ? '<span>Déjà payé</span><span class="v">' + esc(r.regle) + '</span>' : '') +
+      '<span' + (r.paye ? '' : ' class="reste"') + '>Reste à payer</span><span class="v' + (r.paye ? '' : ' reste') + '">' + esc(r.du) + '</span></div>' +
+      (r.paye ? '<span class="ok">✓ Payé</span>'
+        : (r.manuelle ? '<button type="button" class="linkbtn" data-paye="' + esc(r.id) + '">Marquer comme payé</button>'
+          : '<a class="ko" href="' + esc(r.lienAmz) + '" target="amenitiz" title="Ouvre la réservation dans Amenitiz pour envoyer un lien de paiement">Reste à payer →</a><span class="paylink">Cliquez : envoyer un lien de paiement</span>')) +
+      (r.manuelle ? '<button type="button" class="cancel" data-annul="' + esc(r.id) + '">Annuler cette réservation</button>' : '');
+  return '<div class="grid row' + (sansMenage(txtSocial(r)) ? ' nomenage' : '') + (estCD(txtSocial(r)) ? ' cd' : '') + '">' +
+    '<div class="col"><div class="nom">' + esc(r.nom || '—') + '</div>' + who +
+      '<div style="color:#3F4654">' + esc(r.chambres) + '</div>' +
+      (contact ? '<div class="small">' + contact + '</div>' : '') +
+      '<div class="small">Réf. Amenitiz ' + esc(r.id) + '</div></div>' +
+    '<div class="col"><div class="sejour">' + esc(r.arrivee) + ' → ' + esc(r.depart) + '</div><div style="color:#3F4654">' + esc(r.nuits) + '</div>' + booked + demande + '<span class="nomen">Pas de ménage</span>' +
+      ((sansMenage(txtSocial(r)) && r.lienAmz) ? '<a class="datebtn" href="' + esc(r.lienAmz) + '#changer-dates" target="amenitiz" title="Ouvre directement le changement de dates de cette réservation dans Amenitiz">📅 Changer les dates</a><span class="datehint">Amenitiz s\u2019ouvre directement sur les dates de ce client : changez la date de départ et enregistrez.</span>' : '') + '</div>' +
+    '<div class="col"><textarea aria-label="Commentaire ' + esc(r.nom) + '" data-id="' + esc(r.id) + '" rows="2">' + esc(r.commentaire) + '</textarea>' +
+      '<div class="save"><span class="small" data-info="' + esc(r.id) + '">' + (r.commentaireDate ? 'Enregistré le ' + esc(r.commentaireDate) : '') + '</span>' +
+      '<button type="button" data-save="' + esc(r.id) + '">Enregistrer</button></div>' +
+      (r.factureEnvoyee ? '<div class="fact ok2">📧 Envoyé pour facturation le ' + esc(r.factureEnvoyee) + '</div>' : (r.factureEnAttente ? '<div class="fact wait">⏳ À facturer : e-mail en attente d\u2019envoi</div>' : '')) +
+      amz + '</div>' +
+    '<div class="col"><span class="pill' + (r.manuelle ? ' man' : '') + '">' + esc(r.manuelle ? 'Manuelle' : (r.source || '—')) + '</span></div>' +
+    '<div class="col">' + pay + '</div>' +
+  '</div>';
+}
+function fill(id, list, emptyText, showBooked) {
+  $(id).innerHTML = list.length ? head() + list.map(r => row(r, showBooked)).join('') : '<div class="empty">' + emptyText + '</div>';
+}
+let shownDay = '';
+const ICON = {ok: '✓', repare: '↻', attention: '!', panne: '✗'};
+async function loadEtat() {
+  try {
+    const e = await (await fetch('/api/etat', {cache: 'no-store'})).json();
+    if (!e.elements || !e.elements.length) return;
+    const box = $('etat'); box.hidden = false;
+    box.className = 'etat ' + (e.global || 'ok');
+    const bad = e.elements.filter(x => x.etat === 'panne' || x.etat === 'attention');
+    $('etatsum').textContent = (e.global === 'ok' ? '✓ Tout fonctionne' : (e.global === 'panne' ? '✗ Problème : ' : '! À surveiller : ') + bad.map(x => x.nom).join(', ')) + ' — contrôle automatique à ' + String(e.controle).slice(11) + ' (cliquez pour le détail)';
+    $('etatlist').innerHTML = e.elements.map(x => '<li>' + (ICON[x.etat] || '•') + ' ' + esc(x.nom) + ' : ' + esc(x.detail) + '</li>').join('');
+    if (e.global === 'panne') box.open = true;
+  } catch (_) {}
+}
+async function load() {
+  if (document.getElementById('dlg') && document.getElementById('dlg').open) { lastOk = Date.now(); return; }
+  // garder ce qui est en train d'être écrit (et le curseur) pendant le rafraîchissement
+  if (enEcriture()) { loadEnAttente = true; lastOk = Date.now(); return; }
+  try {
+    const d = await (await fetch('/api/accueil' + Q, {cache: 'no-store'})).json();
+    // si on a commencé à écrire pendant le chargement : on ne touche à rien, on réessaiera après
+    if (enEcriture()) { loadEnAttente = true; lastOk = Date.now(); return; }
+    loadEnAttente = false;
+    const keep = {};
+    document.querySelectorAll('textarea[data-id]').forEach(t => { if (dirty.has(t.getAttribute('data-id'))) keep[t.getAttribute('data-id')] = t.value; });
+    const sy = window.scrollY;
+    types = d.types || [];
+    $('date').textContent = d.aujourdhui;
+    $('hname').textContent = d.hotelNom + ' (' + d.hotelVille + ')';
+    document.title = 'Accueil ' + d.hotelNom;
+    $('others').innerHTML = (d.autres || []).map(o => '<a class="other" href="/' + esc(o.cle) + '">Voir ' + esc(o.nom) + ' →</a>').join('');
+    $('newres').href = d.amenitiz + '/fr/admin/calendar#nouvelle-reservation';
+    $('n1').textContent = d.arrivees.length; $('n2').textContent = d.recouches.length;
+    $('n3').textContent = d.departs.length; $('n4').textContent = d.nouvelles.length;
+    $('t1').textContent = d.arrivees.length + ' client(s) attendu(s) aujourd’hui';
+    $('t3').textContent = d.departs.length + ' client(s) partent aujourd’hui';
+    fill('l1', d.arrivees, 'Aucune arrivée aujourd’hui.');
+    fill('l2', recouchesTriees(d.recouches), 'Aucune recouche aujourd’hui.');
+    fill('l3', d.departs, 'Aucun départ aujourd’hui.');
+    fill('l4', d.nouvelles, 'Aucune nouvelle réservation aujourd’hui pour l’instant.', true);
+    Object.keys(keep).forEach(id => document.querySelectorAll('textarea[data-id="' + CSS.escape(id) + '"]').forEach(t => t.value = keep[id]));
+    restaurerBrouillons();
+    window.scrollTo(0, sy);
+    shownDay = d.aujourdhui;
+    $('maj').textContent = d.miseAJour ? 'Réservations mises à jour depuis Amenitiz le ' + d.miseAJour : 'Pas encore de réservations reçues d’Amenitiz.';
+    const al = $('alert');
+    const h = new Date().getHours();
+    if (!d.vide && d.exportMinutes > 90 && h >= 8 && h < 22) { al.hidden = false; al.textContent = 'Attention : Amenitiz n\u2019a pas envoyé les réservations depuis ' + Math.round(d.exportMinutes / 60) + ' h. Ouvrez Amenitiz dans Chrome et vérifiez que vous êtes connecté, puis cliquez sur « Mettre à jour depuis Amenitiz ».'; }
+    else if (d.vide) { al.hidden = false; al.textContent = 'La page attend le fichier des réservations d’Amenitiz. Si rien n’arrive dans 2 minutes, ouvrez Amenitiz dans Chrome et connectez-vous, puis cliquez sur « Mettre à jour depuis Amenitiz ».'; }
+    else al.hidden = true;
+    lastOk = Date.now(); failCount = 0;
+  } catch (e) {
+    failCount++;
+    const al = $('alert'); al.hidden = false; al.textContent = 'La page redémarre toute seule, patientez une minute…';
+    $('maj').textContent = 'Le logiciel de la page ne répond pas. Redémarrez l’ordinateur ou double-cliquez sur « Installer Accueil La Rocade ».';
+  }
+}
+// Pas de rafraîchissement tant qu'un commentaire est en cours d'écriture ou pas encore enregistré
+const dirty = new Set();
+// Brouillons : chaque lettre tapée est gardée dans l'ordinateur ; rien n'est perdu même si la page se recharge
+const BKEY = 'rocade-brouillons' + Q;
+function lireB() { try { return JSON.parse(localStorage.getItem(BKEY) || '{}'); } catch (_) { return {}; } }
+function ecrireB(o) { try { localStorage.setItem(BKEY, JSON.stringify(o)); } catch (_) {} }
+function garderBrouillon(id, txt) { if (!id) return; const o = lireB(); o[id] = {t: txt, d: Date.now()}; ecrireB(o); }
+function oublierBrouillon(id) { const o = lireB(); delete o[id]; ecrireB(o); }
+function restaurerBrouillons() {
+  const o = lireB(); let chg = false;
+  Object.keys(o).forEach(id => {
+    if (Date.now() - o[id].d > 5 * 864e5) { delete o[id]; chg = true; return; }
+    const tas = document.querySelectorAll('textarea[data-id="' + CSS.escape(id) + '"]');
+    if (!tas.length) return;
+    if (tas[0].value === o[id].t) { if (!dirty.has(id)) { delete o[id]; chg = true; } return; }
+    tas.forEach(t => t.value = o[id].t); dirty.add(id);
+    document.querySelectorAll('[data-info="' + CSS.escape(id) + '"]').forEach(s => { s.textContent = '⚠ Pas encore enregistré — cliquez sur Enregistrer'; s.style.color = '#B3261E'; });
+  });
+  if (chg) ecrireB(o);
+}
+let loadEnAttente = false;
+function enEcriture() {
+  const ae = document.activeElement;
+  return !!(ae && ae.tagName === 'TEXTAREA' && ae.getAttribute('data-id'));
+}
+document.addEventListener('input', e => { if (e.target.tagName === 'TEXTAREA' && e.target.getAttribute('data-id')) { const id = e.target.getAttribute('data-id'); garderBrouillon(id, e.target.value); document.querySelectorAll('textarea[data-id="' + CSS.escape(id) + '"]').forEach(t => { if (t !== e.target) t.value = e.target.value; }); }
+  if (e.target.tagName === 'TEXTAREA' && e.target.getAttribute('data-id')) { dirty.add(e.target.getAttribute('data-id')); editing = true; const rw = e.target.closest('.row'); if (rw) { const nm = (rw.querySelector('.nom') || {}).textContent || ''; rw.classList.toggle('nomenage', sansMenage(nm + ' ' + e.target.value)); rw.classList.toggle('cd', estCD(nm + ' ' + e.target.value)); } } });
+document.addEventListener('focusin', e => { if (e.target.tagName === 'TEXTAREA') editing = true; });
+document.addEventListener('focusout', e => { if (e.target.tagName === 'TEXTAREA') setTimeout(() => { editing = dirty.size > 0 || enEcriture(); if (loadEnAttente && !enEcriture()) setTimeout(() => { if (!enEcriture()) load(); }, 1500); }, 200); });
+// Ctrl + Entrée = Enregistrer le commentaire
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.tagName === 'TEXTAREA') { const id = e.target.getAttribute('data-id'); const b = id && e.target.closest('.col') && e.target.closest('.col').querySelector('button[data-save]'); if (b) { e.preventDefault(); b.click(); } } });
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button[data-save]');
+  if (!b) return;
+  const id = b.getAttribute('data-save');
+  const ta = (b.closest('.col') && b.closest('.col').querySelector('textarea[data-id]')) || document.querySelector('textarea[data-id="' + CSS.escape(id) + '"]');
+  b.disabled = true; b.textContent = 'Enregistrement…';
+  try {
+    const r = await (await fetch('/api/commentaire' + Q, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id, texte: ta.value})})).json();
+    if (!r.ok) throw 0;
+    document.querySelectorAll('[data-info="' + CSS.escape(id) + '"]').forEach(s => s.textContent = 'Enregistré le ' + r.date);
+    document.querySelectorAll('textarea[data-id="' + CSS.escape(id) + '"]').forEach(t => t.value = ta.value);
+    b.textContent = r.facture ? '✓ Enregistré + e-mail facture' : '✓ Enregistré';
+    if (r.facture) setTimeout(load, 1500);
+    dirty.delete(id); oublierBrouillon(id);
+    document.querySelectorAll('[data-info="' + CSS.escape(id) + '"]').forEach(s => s.style.color = '');
+    editing = dirty.size > 0 || enEcriture();
+    if (loadEnAttente && !enEcriture()) setTimeout(load, 2000);
+  } catch (_) { b.textContent = 'Erreur, réessayer'; }
+  setTimeout(() => { b.disabled = false; b.textContent = 'Enregistrer'; }, 1500);
+});
+$('printrec').addEventListener('click', async () => {
+  const b = $('printrec'); b.disabled = true; b.textContent = 'Impression…';
+  try { const r = await (await fetch('/api/imprimer-recouches', {method: 'POST'})).json(); b.textContent = r.ok ? '✓ Imprimé (' + r.nb + ' chambres)' : 'Erreur : ' + (r.erreur || ''); }
+  catch (_) { b.textContent = 'Erreur, réessayer'; }
+  setTimeout(() => { b.disabled = false; b.textContent = '🖨 Imprimer recouches + départs'; }, 4000);
+});
+if ($('relchrome')) $('relchrome').addEventListener('click', async () => {
+  $('relchrome').disabled = true; $('relchrome').textContent = 'Chrome va se fermer et se rouvrir…';
+  try { await fetch('/api/relancer-chrome', {method: 'POST'}); } catch (_) {}
+});
+$('refresh').addEventListener('click', async () => {
+  $('refresh').disabled = true; $('maj').textContent = 'Demande envoyée à Amenitiz…';
+  try { await fetch('/api/actualiser' + Q, {method: 'POST'}); } catch (_) {}
+  setTimeout(() => { $('refresh').disabled = false; load(); }, 15000);
+});
+// ----- Réservation manuelle -----
+const dlg = $('dlg'), mf = $('mf');
+const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function showNights() {
+  const a = mf.arrivee.value, b = mf.depart.value;
+  if (a && b) { const n = Math.round((new Date(b) - new Date(a)) / 864e5); $('nights').textContent = n > 0 ? n + (n > 1 ? ' nuits' : ' nuit') : 'Le départ doit être après l\u2019arrivée'; }
+  else $('nights').textContent = '';
+}
+// Ouvre Amenitiz (même onglet à chaque fois) ; au retour sur notre page, on redemande les réservations
+let amzOpened = 0;
+$('newres').addEventListener('click', () => { amzOpened = Date.now(); });
+window.addEventListener('focus', async () => {
+  if (amzOpened && Date.now() - amzOpened < 30 * 60000) {
+    amzOpened = 0;
+    $('maj').textContent = 'Mise à jour des réservations depuis Amenitiz…';
+    try { await fetch('/api/actualiser' + Q, {method: 'POST'}); } catch (_) {}
+    setTimeout(load, 15000);
+  }
+});
+mf.arrivee.addEventListener('change', () => {
+  if (!mf.depart.value || mf.depart.value <= mf.arrivee.value) { const d = new Date(mf.arrivee.value); d.setDate(d.getDate() + 1); mf.depart.value = iso(d); }
+  showNights();
+});
+mf.depart.addEventListener('change', showNights);
+$('mfno').addEventListener('click', () => { dlg.close(); editing = dirty.size > 0; });
+mf.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(mf).entries());
+  if (!data.nom.trim() && !data.prenom.trim()) { $('ferr').textContent = 'Indiquez au moins le nom du client.'; return; }
+  if (!(data.depart > data.arrivee)) { $('ferr').textContent = 'Le départ doit être après l\u2019arrivée.'; return; }
+  $('mfok').disabled = true; $('mfok').textContent = 'Enregistrement…';
+  try {
+    const r = await (await fetch('/api/manuelle' + Q, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)})).json();
+    if (!r.ok) throw new Error(r.erreur || 'erreur');
+    dlg.close(); editing = dirty.size > 0; await load();
+    alert('Réservation ' + r.id + ' enregistrée.\n\nAttention : elle n\u2019est PAS dans Amenitiz. Fermez cette chambre dans Amenitiz pour ces dates, sinon Booking peut la revendre.');
+  } catch (err) { $('ferr').textContent = 'Impossible d\u2019enregistrer : ' + err.message; }
+  $('mfok').disabled = false; $('mfok').textContent = 'Enregistrer la réservation';
+});
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('a.ko')) amzOpened = Date.now();
+  const p = e.target.closest('[data-paye]'), a = e.target.closest('[data-annul]');
+  if (!p && !a) return;
+  const id = (p || a).getAttribute(p ? 'data-paye' : 'data-annul');
+  if (a && !confirm('Annuler la réservation ' + id + ' ?')) return;
+  try { await fetch((p ? '/api/manuelle/paye' : '/api/manuelle/annuler') + Q, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id})}); } catch (_) {}
+  load();
+});
+load();
+setInterval(load, 30000);
+loadEtat(); setInterval(loadEtat, 30000);
+async function saveDirty() {
+  for (const id of Array.from(dirty)) {
+    const t = document.querySelector('textarea[data-id="' + CSS.escape(id) + '"]');
+    if (!t) continue;
+    try { await fetch('/api/commentaire' + Q, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id, texte: t.value})}); dirty.delete(id); } catch (_) {}
+  }
+}
+// Chaque nuit à minuit (+ 1 minute) : nouvelle journée, la page se recharge toute seule
+let today0 = new Date().toDateString();
+setInterval(async () => {
+  if (new Date().toDateString() !== today0 && !enEcriture()) { location.reload(); }
+}, 20000);
+// Contrôle automatique de l'affichage (toutes les 20 s) :
+// - si la page n'a pas réussi à se mettre à jour depuis plus de 90 s, ou a échoué 3 fois de suite -> elle se recharge toute seule
+// - après minuit (00 h 00 - 00 h 30), elle redemande les réservations toutes les 20 s, le temps qu'Amenitiz envoie la nouvelle journée
+setInterval(async () => {
+  const now = new Date();
+  if (!editing && !enEcriture() && dirty.size === 0 && (Date.now() - lastOk > 90000 || failCount >= 3)) { location.reload(); return; }
+  if (now.getHours() === 0 && now.getMinutes() < 30) load();
+}, 20000);
+// Quand on revient sur l'onglet après une absence, on rafraîchit tout de suite
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (new Date().toDateString() !== today0 && !enEcriture()) location.reload(); else load(); } });
+</script>
+</body>
+</html>
