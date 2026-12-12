@@ -470,6 +470,7 @@ class App(BaseHTTPRequestHandler):
         if ch == "/taches": return self.page_taches(m)
         if ch == "/coeur": return self.page_coeur()
         if ch == "/pec": return self.page_pec(m)
+        if ch == "/prospection": return self.page_prospection(m)
         if ch == "/collecteur": return self.page_collecteur()
         if ch == "/sms": return self.page_sms(m)
         if ch == "/relances": return self.page_relances(m)
@@ -936,6 +937,40 @@ class App(BaseHTTPRequestHandler):
                   "".join(f'<tr><td>{html.escape(x["quand"][8:10] + "/" + x["quand"][5:7] + " " + x["quand"][11:16])}</td><td>{x["organisme"]}</td><td>{html.escape(x.get("objet", "")[:90])}</td><td>{resume(x)}</td></tr>' for x in mails) +
                   '</table></div>')
         self.envoyer(200, page("🏨 115 et Département", corps))
+
+    def page_prospection(self, m):
+        import prospection as PR
+        msg = ""; liste = PR.contacts()
+        if m == "POST":
+            f = self.formulaire()
+            if f.get("p_email") and "@" in f["p_email"]:
+                liste.append({"nom": f.get("p_nom", "").strip()[:80], "email": f["p_email"].strip()[:120], "phrase": f.get("p_phrase", "").strip()[:400],
+                              "ajoute": time.strftime("%d/%m/%Y %H:%M")})
+                PR.ecrire(PR.FICH, liste); msg = "<p class=ok>✅ Contact ajouté : il recevra l'e-mail au prochain passage (9 h 35 ou 14 h 35, jours ouvrés).</p>"
+            elif f.get("p_pause"):
+                i = int(f["p_pause"]) - 1
+                if 0 <= i < len(liste): liste[i]["pause"] = not liste[i].get("pause"); PR.ecrire(PR.FICH, liste)
+                msg = "<p class=ok>✅ Changé.</p>"
+            elif f.get("p_suppr"):
+                i = int(f["p_suppr"]) - 1
+                if 0 <= i < len(liste) and not liste[i].get("envoi1"): liste.pop(i); PR.ecrire(PR.FICH, liste)
+                msg = "<p class=ok>✅ Retiré.</p>"
+        def et(c):
+            if c.get("repondu"): return "📩 A répondu"
+            if c.get("erreur"): return "❌ " + c["erreur"]
+            if c.get("pause"): return "⏸ En pause"
+            s = [x for x, k in (("1er e-mail", "envoi1"), ("relance 1", "relance1"), ("relance 2", "relance2")) if c.get(k)]
+            return ("✅ " + ", ".join(s) + " envoyé(s)") if s else "⏳ En attente du 1er envoi"
+        lig = "".join(f'<tr><td>{html.escape(c["nom"])}</td><td>{html.escape(c["email"])}</td><td>{et(c)}</td>'
+                      f'<td><form method=post style="display:inline"><button name=p_pause value="{i + 1}">{"Reprendre" if c.get("pause") else "Pause"}</button></form>'
+                      + (f' <form method=post style="display:inline"><button name=p_suppr value="{i + 1}">Retirer</button></form>' if not c.get("envoi1") else "") + '</td></tr>'
+                      for i, c in enumerate(liste))
+        corps = (f'<div class=carte>{msg}<p>Offre Soirée étape 2027 (104,90 € / 144,90 €) envoyée aux entreprises. Relance 1 le <b>11/01/2027</b>, relance 2 le <b>02/02/2027</b>. '
+                 'Une entreprise qui répond ne reçoit plus rien et vous êtes prévenu par e-mail.</p></div>'
+                 f'<div class=carte style="overflow-x:auto"><table><tr><th>Entreprise</th><th>E-mail</th><th>Où en est-on</th><th></th></tr>{lig}</table></div>'
+                 '<div class=carte><b>Ajouter une entreprise</b><form method=post><input name=p_nom placeholder="Entreprise" required> <input name=p_email placeholder="E-mail" required> '
+                 '<input name=p_phrase placeholder="Phrase personnalisée (facultatif)" size=50> <button class="gros vert">Ajouter</button></form></div>')
+        self.envoyer(200, page("📨 Prospection entreprises", corps))
 
     def page_coeur(self):
         """Le Coeur : l'etat de chaque morceau du systeme sur une seule page (vert / orange / rouge)."""
