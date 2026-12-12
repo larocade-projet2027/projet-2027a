@@ -735,6 +735,17 @@ function Check-PdfQueue {
 $script:vfLoaded = $false
 $vfPath = Join-Path $root 'vosfactures.ps1'
 try { if (Test-Path $vfPath) { . $vfPath } } catch { Log ('ERREUR chargement vosfactures.ps1 : ' + $_.Exception.Message) }
+# Prix Soiree etape selon la date d'arrivee (regle d'Ivo 13/12/2026) : 103,90 EUR jusqu'au 31/12/2026, 104,90 EUR a partir du 01/01/2027
+# (2 personnes = +40 EUR, donc 143,90 puis 144,90). Le prix suit la date d'arrivee du client.
+try {
+  if (Get-Command Vf-BuildSE -ErrorAction SilentlyContinue) {
+    $script:VfBuildSEOrig = ${function:Vf-BuildSE}
+    function Vf-BuildSE($r, [string]$com, $rooms, [string]$roomTxt, [int]$nuits, [double]$paidAmz) {
+      $script:vfSePrix = $(if ($r.ci -ge [datetime]'2027-01-01') { 104.90 } else { 103.90 })
+      & $script:VfBuildSEOrig $r $com $rooms $roomTxt $nuits $paidAmz
+    }
+  }
+} catch { Log ('ERREUR prix Soiree etape 2027 : ' + $_.Exception.Message) }
 
 function Send($ctx, [int]$code, [string]$type, [string]$text) {
   try {
