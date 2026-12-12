@@ -1,7 +1,7 @@
 # Projet 2027 - application du serveur (Python standard, sans dependances).
 # Code d'entree a 6 chiffres, reglages (cles gardees sur le serveur, jamais sur GitHub),
 # factures 115 et Conseil Departemental via VosFactures.
-import hashlib, hmac, html, json, os, secrets, smtplib, ssl, time, urllib.error, urllib.parse, urllib.request
+import hashlib, hmac, html, json, os, re, secrets, smtplib, ssl, time, urllib.error, urllib.parse, urllib.request
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -147,8 +147,29 @@ def prevision(cat):
             lignes.append({"nom": p.get("name"), "detail": p.get("description"), "quantite": q, "prix_ttc": px,
                            "tva": p.get("tax"), "total": round(q * px, 2)})
         out.append({"modele": d.get("number"), "chambre": ch.get("name"), "personne": ch.get("description"), "nuits": nuits,
-                    "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ancien_total": float(d.get("price_gross") or 0)})
+                    "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ancien_total": float(d.get("price_gross") or 0),
+                    "_d": d, "_q0": q0})
+    # Nuits a facturer qui ne sont pas (ou plus) dans Amenitiz : ajoutees a la main sur la page 115 / Departement (regle d'Ivo 12/12/2026 :
+    # « il faut guerir » - aucune nuit prise en charge ne doit echapper a la facture). Modele = la facture du lot avec le plus de lignes.
+    for x in extras():
+        if x.get("org") != cat or not x.get("du") or not x.get("au"): continue
+        du, au = date.fromisoformat(x["du"]), date.fromisoformat(x["au"])
+        if not (debut <= du <= fin): continue
+        mod = max((o for o in out if o.get("_d")), key=lambda o: len(o["_d"].get("positions") or []), default=None)
+        if not mod: out.append({"modele": "?", "erreur": f"nuit ajoutée ({x['nom']}) : pas de facture modèle"}); continue
+        n = (au - du).days; lignes = []
+        for p in mod["_d"].get("positions") or []:
+            if not x.get("pension") and re.search(r"repas|d[ée]jeuner|d[îi]ner", p.get("name") or "", re.I) and not re.search(r"petit", p.get("name") or "", re.I): continue
+            q = round(float(p.get("quantity") or 0) / mod["_q0"] * n, 2); px = prix_periode(float(p.get("price_gross") or 0), du)
+            lignes.append({"nom": p.get("name"), "detail": (f"Chambre {x['chambre']} - {x['nom']}" if (p.get("name") or "").lower().startswith("chambre") else p.get("description")),
+                           "quantite": q, "prix_ttc": px, "tva": p.get("tax"), "total": round(q * px, 2)})
+        out.append({"modele": mod["modele"] + " (nuit ajoutée)", "chambre": f"Chambre {x['chambre']}", "personne": x["nom"], "nuits": n,
+                    "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ajout": True})
+    for o in out: o.pop("_d", None); o.pop("_q0", None)
     return debut, fin, out
+
+EXTRAS = os.path.join(DATA, "facturation-extras.json")
+def extras(): return lire(EXTRAS, [])
 
 ECHEANCES = os.path.join(DATA, "echeances.json")
 
@@ -640,6 +661,18 @@ class App(BaseHTTPRequestHandler):
                 faits = P.lire(P.chemin("faits.json"), []); faits.append(f["fait"]); P.ecrire(P.chemin("faits.json"), faits[-3000:])
                 e = P.lire(P.chemin("etat.json"), {}); e["actions"] = [a for a in e.get("actions", []) if a["cle"] != f["fait"]]; P.ecrire(P.chemin("etat.json"), e)
                 msg = "<p class=ok>✅ Noté comme fait.</p>"
+            elif f.get("extra_nom"):
+                try:
+                    du, au = date.fromisoformat(f["extra_du"]), date.fromisoformat(f["extra_au"])
+                    assert au > du and f.get("extra_org") in ("115", "CD", "PREF")
+                    ex = extras(); ex.append({"org": f["extra_org"], "nom": f["extra_nom"].strip()[:80], "chambre": f.get("extra_ch", "").strip()[:10],
+                                              "du": du.isoformat(), "au": au.isoformat(), "pension": bool(f.get("extra_pension")), "ajoute": time.strftime("%d/%m/%Y %H:%M")})
+                    ecrire(EXTRAS, ex); msg = "<p class=ok>✅ Nuit(s) ajoutée(s) à la prochaine facture.</p>"
+                except Exception: msg = "<p class=ko>❌ Dates ou organisme incorrects.</p>"
+            elif f.get("extra_suppr"):
+                ex = extras(); i = int(f["extra_suppr"]) - 1
+                if 0 <= i < len(ex): ex.pop(i); ecrire(EXTRAS, ex)
+                msg = "<p class=ok>✅ Retiré.</p>"
             elif f.get("controler"):
                 try: P.controler(reglages()); msg = "<p class=ok>✅ Contrôle refait à l'instant.</p>"
                 except Exception as x: msg = f"<p class=ko>❌ {html.escape(str(x))[:200]}</p>"
@@ -673,6 +706,14 @@ class App(BaseHTTPRequestHandler):
                   ("<ul>" + "".join(f'<li><b>{html.escape(j["nom"])} {html.escape(j["prenom"])}</b> ({j["organisme"]}) — chambre {j["chambre"] or "?"} — du {j["arrivee"][8:]}/{j["arrivee"][5:7]} au {j["depart"][8:]}/{j["depart"][5:7]} ({j["nuits"]} nuit(s))'
                                   + (f' <span class=ko>— robot : {html.escape((robot.get(j["cle"]) or {}).get("info", ""))}</span>' if robot.get(j["cle"]) and not robot[j["cle"]]["ok"] else "") + '</li>' for j in acr) + "</ul>" if acr else "✅ Rien à créer.") + '</div>'
                   + ('<h2>🤖 Créé par le robot</h2><div class=carte><ul>' + "".join(f'<li>{"✅" if x.get("ok") else "❌"} {html.escape(x.get("nom", ""))} — ch. {x.get("chambre") or "?"} — {html.escape(x.get("info", ""))} ({html.escape(x.get("quand", ""))})</li>' for x in cr) + '</ul></div>' if cr else ""))
+        ex = extras(); org_n = {"115": "115", "CD": "Département", "PREF": "Préfecture"}
+        corps += ('<h2>🧾 Nuits à facturer en plus (pas dans Amenitiz)</h2><div class=carte>'
+                  + ("<ul>" + "".join(f'<li><b>{html.escape(x["nom"])}</b> ({org_n.get(x["org"], x["org"])}) — ch. {html.escape(x["chambre"])} — du {x["du"][8:]}/{x["du"][5:7]} au {x["au"][8:]}/{x["au"][5:7]}'
+                                      f'{" — pension complète" if x.get("pension") else ""} <form method=post style="display:inline"><button name=extra_suppr value="{i + 1}">Retirer</button></form></li>' for i, x in enumerate(ex)) + "</ul>" if ex else "<small>Aucune.</small>")
+                  + '<form method=post style="margin-top:10px"><select name=extra_org><option value=CD>Département</option><option value=115>115</option><option value=PREF>Préfecture</option></select> '
+                    '<input name=extra_nom placeholder="Nom" required> <input name=extra_ch placeholder="Chambre" size=4> du <input type=date name=extra_du required> au <input type=date name=extra_au required> '
+                    '<label><input type=checkbox name=extra_pension value=1 checked> pension complète</label> <button>Ajouter</button></form>'
+                    '<p><small>Ces nuits sont ajoutées automatiquement à la facture du mois (Département) ou de la quinzaine (115).</small></p></div>')
         mails = P.lire(P.chemin("emails.json"), [])[-25:][::-1]
         corps += ('<h2>📩 Derniers e-mails 115 et Département</h2><div class=carte style="overflow-x:auto"><table><tr><th>Reçu</th><th>Org.</th><th>Objet</th><th>Lu par le serveur</th></tr>' +
                   "".join(f'<tr><td>{html.escape(x["quand"][8:10] + "/" + x["quand"][5:7] + " " + x["quand"][11:16])}</td><td>{x["organisme"]}</td><td>{html.escape(x.get("objet", "")[:90])}</td><td>{resume(x)}</td></tr>' for x in mails) +
