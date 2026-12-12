@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "La Rocade - Amenitiz",
-  "version": "3.9.2",
+  "version": "3.10.0",
   "description": "Ouvre « Nouvelle réservation » d'Amenitiz, envoie les réservations des 2 hôtels à la page toutes les 30 secondes, fait les factures automatiques dans VosFactures, et change les dates de départ demandées par le serveur Projet 2027 (robot Amenitiz), et exécute les ordres du Cœur : réservations 115 / Département et planning remis sur les vraies chambres.",
   "permissions": [
     "alarms",
@@ -12,7 +12,8 @@
     "https://hotel-la-rocade.amenitiz.io/*",
     "https://hotel-la-metairie.amenitiz.io/*",
     "http://localhost:8767/*",
-    "https://cordes.vosfactures.fr/*"
+    "https://cordes.vosfactures.fr/*",
+    "https://mail.google.com/*"
   ],
   "background": {
     "service_worker": "bg.js"

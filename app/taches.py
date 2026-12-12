@@ -1,7 +1,7 @@
 # Projet 2027 - taches automatiques du serveur (remplacent les taches planifiees de Claude).
 # Mode "essai" : le serveur calcule et previent Ivo, sans rien creer ni envoyer aux clients.
 # Mode "reel"  : le serveur fait le travail lui-meme. On passe en reel tache par tache, apres verification.
-import email, email.header, imaplib, re, json, os, smtplib, ssl, threading, time, traceback
+import email, email.header, email.utils, imaplib, re, json, os, smtplib, ssl, threading, time, traceback
 from datetime import date, datetime, timedelta
 from email.mime.text import MIMEText
 
@@ -323,6 +323,29 @@ def interessant(de, objet, boite, date_):
     elif cat == "autres" and re.search(SANS_INTERET_DE, de_n): return None
     return {"boite": boite, "de": (de or "")[:80], "objet": (objet or "")[:150], "date": (date_ or "")[:22], "urgent": urgent, "cat": "urgent" if urgent else cat}
 
+# ---------- Boites Gmail lues par l'extension Chrome de l'hotel (12/12/2026, sans code) ----------
+GMAIL_CHROME = os.path.join(DATA, "gmail-chrome.json")
+def recevoir_gmail_chrome(boites_recues):
+    """L'extension envoie, pour chaque compte Gmail ouvert dans Chrome, les e-mails non lus (titre, expediteur, debut du texte)."""
+    att = lire(GMAIL_CHROME, []); ids = {a["id"] for a in att}; n = 0
+    etat = {}
+    for b in boites_recues[:12]:
+        adr = str(b.get("boite") or "").lower()[:80]
+        if "@" not in adr: continue
+        etat[adr] = len(b.get("items") or [])
+        for it in (b.get("items") or [])[:40]:
+            mid = str(it.get("id") or "")[:200] or (adr + str(it.get("objet")) + str(it.get("date")))
+            if mid in ids: continue
+            try: d = email.utils.format_datetime(datetime.fromisoformat(str(it.get("date", "")).replace("Z", "+00:00")))
+            except Exception: d = ""
+            nom, de = str(it.get("de_nom") or "")[:60], str(it.get("de") or "")[:80]
+            att.append({"id": mid, "boite": adr, "de": (f"{nom} <{de}>" if nom else de), "objet": str(it.get("objet") or "")[:200], "date": d,
+                        "extrait": str(it.get("resume") or "")[:300]})
+            ids.add(mid); n += 1
+    ecrire(GMAIL_CHROME, att[-3000:])
+    ecrire(os.path.join(DATA, "gmail-chrome-etat.json"), {"quand": datetime.now().strftime("%d/%m %H:%M"), "boites": etat})
+    return n
+
 def tache_courrier(r, mode):
     import collecteur as C
     vus = set(lire(os.path.join(DATA, "courrier-vus.json"), [])); premier = not vus
@@ -342,6 +365,12 @@ def tache_courrier(r, mode):
                     t = interessant(dec(h.get("From")), obj, adresse, h.get("Date", ""))
                     if t: trouves.append(t)
         except Exception as x: erreurs.append(f"{adresse} : {str(x)[:80]}")
+    avec_code = {a for a, _ in boites(r)}
+    for g in lire(GMAIL_CHROME, []):
+        if g["id"] in vus or g["boite"] in avec_code: continue  # deja lue avec son code
+        vus.add(g["id"]); tous.append({k: g[k] for k in ("id", "boite", "de", "objet", "date")})
+        t = interessant(g["de"], g["objet"], g["boite"], g["date"])
+        if t: trouves.append(t)
     for g in lire(GMX_ATTENTE, []):
         if g["id"] in vus: continue
         vus.add(g["id"])

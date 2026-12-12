@@ -471,3 +471,32 @@ async function robotRecherche(SERVEUR, CLE) {
   } catch (e) { console.log('[Projet 2027] recherche : erreur', e); }
   finally { if (tab) { try { await chrome.tabs.remove(tab.id); } catch (e) {} } robotRechercheOccupe = false; }
 }
+
+// ===== Lecture des boîtes Gmail ouvertes dans ce Chrome (Ivo, 12/12/2026) =====
+// Sans aucun code : le flux Gmail des messages NON LUS de chaque compte connecté (titre, expéditeur, début du texte),
+// lu avec la connexion de Chrome, toutes les 15 minutes, puis donné au Cœur qui trie et prévient Ivo. Lecture seule.
+function decXml(x) { return String(x || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').trim(); }
+async function lireGmail() {
+  const cle = await lireCle(); if (!cle) return;
+  const boites = [];
+  for (let u = 0; u < 10; u++) {
+    let t = '';
+    try { const r = await fetch('https://mail.google.com/mail/u/' + u + '/feed/atom', { credentials: 'include', cache: 'no-store' }); if (!r.ok) break; t = await r.text(); } catch (e) { break; }
+    const tete = t.split('<entry>')[0];
+    const adr = ((tete.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/) || [])[0] || '').toLowerCase();
+    if (!adr || boites.some(b => b.boite === adr)) break;  // au-delà du dernier compte, Gmail renvoie le compte 0
+    const items = [...t.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(m => {
+      const e = m[1]; const g = re => decXml((e.match(re) || [])[1]);
+      return { id: g(/<id>([\s\S]*?)<\/id>/), objet: g(/<title>([\s\S]*?)<\/title>/), resume: g(/<summary>([\s\S]*?)<\/summary>/),
+               de_nom: g(/<author>[\s\S]*?<name>([\s\S]*?)<\/name>/), de: g(/<author>[\s\S]*?<email>([\s\S]*?)<\/email>/), date: g(/<issued>([\s\S]*?)<\/issued>/) };
+    });
+    boites.push({ boite: adr, items });
+  }
+  if (!boites.length) { console.log('[La Rocade] Gmail : aucune boîte lisible'); return; }
+  try {
+    await fetch(P27 + '/api/amz/gmail', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ cle, boites }) });
+    console.log('[La Rocade] Gmail : ' + boites.map(b => b.boite + ' ' + b.items.length).join(', '));
+  } catch (e) { console.log('[La Rocade] Gmail : Cœur injoignable'); }
+}
+chrome.alarms.create('gmail-coeur', { periodInMinutes: 15 });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'gmail-coeur') lireGmail(); });
