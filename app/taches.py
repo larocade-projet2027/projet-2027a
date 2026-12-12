@@ -366,11 +366,14 @@ def tache_courrier(r, mode):
                     if t: trouves.append(t)
         except Exception as x: erreurs.append(f"{adresse} : {str(x)[:80]}")
     avec_code = {a for a, _ in boites(r)}
+    init_f = os.path.join(DATA, "gmail-chrome-init.json"); init = set(lire(init_f, []))
     for g in lire(GMAIL_CHROME, []):
         if g["id"] in vus or g["boite"] in avec_code: continue  # deja lue avec son code
         vus.add(g["id"]); tous.append({k: g[k] for k in ("id", "boite", "de", "objet", "date")})
+        if g["boite"] not in init: continue  # 1re lecture d'une boite : les anciens non-lus ne font pas de rapport
         t = interessant(g["de"], g["objet"], g["boite"], g["date"])
         if t: trouves.append(t)
+    ecrire(init_f, sorted(init | {g["boite"] for g in lire(GMAIL_CHROME, [])}))
     for g in lire(GMX_ATTENTE, []):
         if g["id"] in vus: continue
         vus.add(g["id"])
