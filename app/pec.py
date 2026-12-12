@@ -266,12 +266,35 @@ def creations(mails, presents, auj):
                         "email": e["objet"][:100]})
     return out, pb
 
+def mails_gmx():
+    """E-mails du Departement / 115 / Prefecture arrives sur les boites GMX de l'hotel (hotelrocade@gmx.fr et ses boites ramassees).
+    Regle d'Ivo (12/12/2026) : le Conseil Departemental ecrit aussi sur hotelrocade@gmx.fr. Le pont de Pamiers ne donne pour
+    l'instant que l'expediteur, le titre et la date (pas le texte) : on travaille avec ca."""
+    import email.utils
+    out = []
+    for x in lire(os.path.join(os.path.dirname(DATA), "gmx-attente.json"), []):
+        t = norm((x.get("de") or "") + " " + (x.get("objet") or ""))
+        org = None
+        for o, doms in EXPEDITEURS.items():
+            if any(d in t for d in doms): org = o
+        if not org:
+            if re.search(r"conseil departemental|departement de l.ariege|\bcd\s?09\b|aide sociale a l.enfance|\base\b|mise a l.abri|centre local", t): org = "CD"
+            elif re.search(r"\b115\b|siao|herisson", t): org = "115"
+            elif re.search(r"prefecture|pref.?09", t): org = "PREF"
+        if not org: continue
+        try: q = email.utils.parsedate_to_datetime(x.get("date", "")).astimezone().strftime("%Y-%m-%d %H:%M")
+        except Exception: continue
+        obj = x.get("objet") or ""
+        out.append({"id": "gmx-" + str(x.get("id", ""))[:120], "organisme": org, "quand": q, "objet": obj, "de": x.get("de", ""), "texte": obj,
+                    "fiches": [], "dates": [], "pdf_texte": [], "arret": org == "115" and bool(re.search(r"\bsortie\b|fin de prise en charge|\bannul", norm(obj))), "gmx": True})
+    return out
+
 # ---------------- Controle ----------------
 def controler(r, lire_mails=True):
     premier = not lire(chemin("emails.json"), [])
     nouveaux = scanner(r) if lire_mails else []
     if premier: nouveaux = []  # premier passage : on ne renvoie pas 4 mois d'e-mails a Ivo
-    mails = lire(chemin("emails.json"), [])
+    mails = lire(chemin("emails.json"), []) + mails_gmx()
     presents, recu = clients()
     auj = date.today()
     actions, problemes, fiches = [], [], []
