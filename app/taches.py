@@ -309,12 +309,22 @@ def hote_imap(adresse):
 
 # E-mail « interessant » pour le rapport d'Ivo (12/12/2026) : tout sauf la publicite, les notifications automatiques
 # sans importance et les rapports du serveur lui-meme. Classe par categorie (urgent, 115/Departement, administratif, factures...).
+QONTO_FAIT = r"vous avez effectu[ée] un paiement|a [ée]t[ée] effectu[ée]|virement ex[ée]cut[ée]|virements du jour|pr[ée]-?autorisation|relev[ée].*disponible|paiement par carte|carte a [ée]t[ée] (d[ée]bit|utilis)"
+QONTO_PUB_DE = r"hello@qonto|info\.qonto|creation@(info\.)?qonto|newsletter"
+PUB_DE = r"brevosend|sendinblue|mailchimp|@news\.|@nl\.|@mail\.|@e\.|@em\.|@email\.|members\.|newsletter|hello@|team@|marketing|facebookmail|friendsuggestion|info@be\.|info@news|@info\.(?!darty)|strategie-hotel|quechoisir|netflix|perplexity|partypoker|desigual|panajou|gefradis|chez-vous\.info|legalvision"
+PUB_OBJ_PLUS = r"webinaire|masterclass|no[eë]l|cadeaux?|nouveaut[ée]s|hebdo|appel aux dons|t'attend|offert|essayez|raisons de passer|d[ée]couvr|conditions d'utilisation|bon plan|jeu concours|ne manquez|derni[eè]re chance|carte ultra|carte voyage|cr[ée]ez votre soci[ée]t[ée]|soci[ée]t[ée] cr[ée][ée]e|statuts en moins"
 SANS_INTERET_DE = r"no-?reply|noreply|notification|newsletter|mailer-daemon|ne-pas-repondre|donotreply|marketing|news@|info@.*(promo|offre)"
 def interessant(de, objet, boite, date_):
     import collecteur as C
     de_n, obj_n = (de or "").lower(), (objet or "").lower()
-    if re.search(PUB, obj_n): return None
     if "comptabilite.larocade" in de_n and "projet 2027" in obj_n: return None  # nos propres rapports
+    urgent0 = bool(re.search(r"mise en demeure|relance|impay|huissier|dernier rappel|retard de paiement|refus", obj_n))
+    # Regle d'Ivo (12/12/2026) : pas les paiements Qonto deja faits ni la publicite Qonto ; garder ce qui VA arriver
+    # (prelevements a venir, echeances) et l'argent qui arrive.
+    if "qonto" in de_n:
+        if re.search(QONTO_PUB_DE, de_n): return None
+        if re.search(QONTO_FAIT, obj_n): return None
+    if not urgent0 and (re.search(PUB, obj_n) or re.search(PUB_OBJ_PLUS, obj_n) or re.search(PUB_DE, de_n)): return None
     cat = C.classer(de or "", objet or "")
     urgent = bool(re.search(r"mise en demeure|relance|impay|huissier|dernier rappel|retard|refus", obj_n))
     if cat == "pub" and not urgent: return None
