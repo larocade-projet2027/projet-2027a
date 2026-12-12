@@ -701,6 +701,7 @@ class App(BaseHTTPRequestHandler):
         def resume(x):
             fi = "; ".join(f'{p["nom"]} {p["prenom"]}' + (f' du {f.get("du")} au {f.get("au")}' if f.get("du") else "")
                            + (f' — <b>repas : {html.escape(f["restauration"])}</b>' if f.get("restauration") else "")
+                           + (f' — <b>cases cochées : {html.escape(f["champs"])}</b>' if f.get("champs") else "")
                            + (f' — <i>{html.escape(f["observations"])}</i>' if f.get("observations") else "")
                            for f in x.get("fiches", []) for p in (f.get("personnes") or [{}])[:1] if p)
             return (("⛔ ARRÊT — " if x.get("arret") else "") + (fi or ("dates : " + ", ".join(x.get("dates", [])[:4]) if x.get("dates") else "")) +

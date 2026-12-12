@@ -48,7 +48,17 @@ def dec(v):
 def texte_pdf(b):
     try:
         from pypdf import PdfReader
-        return "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(b)).pages[:4])
+        rd = PdfReader(io.BytesIO(b))
+        t = "\n".join((p.extract_text() or "") for p in rd.pages[:4])
+        # Cases cochees de la fiche (repas pris en charge...) : champs de formulaire du PDF
+        try:
+            ch = []
+            for k, v in (rd.get_fields() or {}).items():
+                val = v.get("/V") if isinstance(v, dict) else None
+                if val not in (None, "", "/Off", "Off"): ch.append(f"{k}={val}")
+            if ch: t += "\n[CHAMPS] " + " ; ".join(ch)
+        except Exception: pass
+        return t
     except Exception as x:
         return f"[PDF illisible : {x}]"
 
@@ -87,6 +97,8 @@ def lire_pdf_115(t):
     f["personnes"] = personnes
     # Repas pris en charge (bloc « Restauration » de la fiche) : petit dejeuner / dejeuner / diner (regle d'Ivo 12/12/2026 :
     # la facture suit la prise en charge du 115, pas l'ancienne facture)
+    cm = re.search(r"\[CHAMPS\](.*)$", t, re.S); f["champs"] = re.sub(r"\s+", " ", cm.group(1)).strip()[:400] if cm else ""
+    t = t.split("[CHAMPS]")[0]
     rs = re.search(r"Restauration(.*?)(?:Observations|Au-del|$)", t, re.S)
     f["restauration"] = re.sub(r"\s+", " ", rs.group(1)).strip()[:400] if rs else ""
     o = re.search(r"Observations\s*:\s*(.*?)(?:Au-del|$)", t, re.S)
@@ -296,11 +308,11 @@ def mails_gmx():
 # ---------------- Controle ----------------
 def controler(r, lire_mails=True):
     # Une seule fois (12/12/2026) : relire les e-mails du 115 des 10 derniers jours pour garder le texte des fiches (repas pris en charge)
-    if lire_mails and not os.path.exists(chemin("relu-115-repas")):
+    if lire_mails and not os.path.exists(chemin("relu-115-repas2")):
         lim = (date.today() - timedelta(days=9)).isoformat()
         em = lire(chemin("emails.json"), [])
         ecrire(chemin("emails.json"), [e for e in em if not (e.get("organisme") == "115" and e.get("quand", "") >= lim)])
-        open(chemin("relu-115-repas"), "w").write(date.today().isoformat())
+        open(chemin("relu-115-repas2"), "w").write(date.today().isoformat())
     premier = not lire(chemin("emails.json"), [])
     nouveaux = scanner(r) if lire_mails else []
     if premier: nouveaux = []  # premier passage : on ne renvoie pas 4 mois d'e-mails a Ivo
