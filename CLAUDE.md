@@ -5,3 +5,7 @@
 - Ordres ponctuels : `app/ordres/*.json`, liste de `{"id": "unique", "type": "ligne", "ref": "<réf. Amenitiz>", "chambre": "140"}` ou `{"id": "unique", "type": "commentaire", "ref": "<réf.>", "texte": "..."}`. Ne jamais y mettre de nom de client ni de code secret (dépôt public).
 - Résultat : `https://200-234-73-222.sslip.io/sante` → `chambres.ordres_claude` (pas de données clients).
 - Le code installé sur les ordinateurs est aussi rangé ici (`ordinateurs/`) ; les ordinateurs recopient leur extension Chrome tout seuls.
+
+## Règle d'Ivo (12/12/2026) : « facture Sandra » toujours dans le commentaire
+- Toute réservation 115 ou Conseil Départemental que Claude crée ou modifie doit garder « FACTURE SANDRA 115 » (ou « Facture Sandra Conseil Départemental ») dans le commentaire. Vérifier avant d'envoyer un ordre « commentaire » : le nouveau texte REMPLACE l'ancien.
+- Filet de sécurité dans `app/chambres.py` (`avec_sandra`) : le Cœur le rajoute tout seul à chaque envoi de Pamiers.

@@ -9,7 +9,7 @@
 #  - jamais de bungalow (161-167) ; une chambre occupee dans le planning OU ecrite dans un commentaire (115, Departement...) est prise ;
 #  - un numero deja ecrit dans un commentaire n'est jamais change ; le planning Amenitiz est remis sur ce numero
 #    (le surbooking affiche par Amenitiz n'a pas d'importance : c'est le Coeur qui gere les chambres).
-import json, os, re, time
+import json, os, re, time, unicodedata
 from datetime import date, datetime, timedelta
 
 DATA = "/data/chambres"
@@ -117,6 +117,26 @@ def decider(resas, reservees, auj=None):
             ordres.append({"cle": f"ligne-{r['id']}-{nums[0]}", "ref": str(r["id"]), "chambre": str(nums[0]), "qui": nom, "avant": ",".join(map(str, plan)) or "aucune"})
     return ecrits, ordres, pb
 
+
+# ----- « Facture Sandra » obligatoire (Ivo, 12/12/2026) -----
+# Tout client 115 ou Conseil Departemental (dans le nom OU le commentaire) doit avoir « FACTURE SANDRA 115 »
+# (ou « Facture Sandra Conseil Départemental ») dans son commentaire : sinon pas de facture et la chambre est faite pour rien.
+# Le Coeur le verifie a chaque envoi de Pamiers (toutes les minutes) et le rajoute tout seul ; un ordre de Claude
+# qui change le commentaire ne peut jamais l'enlever.
+def _n(t): return unicodedata.normalize("NFD", t or "").encode("ascii", "ignore").decode().lower()
+def organisme_social(*textes):
+    t = _n(" ".join(x or "" for x in textes))
+    if re.search(r"prefecture", t): return None
+    if re.search(r"(?<![\d.,])115(?!\d|[.,]\d)", t): return "115"
+    if re.search(r"cons[ei]\w*\s*d|depart?e?m[ae]nt[ae]l", t): return "CD"
+    return None
+def a_facture_sandra(texte): t = _n(texte); return "factur" in t and "sandra" in t
+LIB_SANDRA = {"115": "FACTURE SANDRA 115", "CD": "Facture Sandra Conseil Départemental"}
+def avec_sandra(texte, org):
+    texte = (texte or "").strip()
+    if not org or a_facture_sandra(texte): return texte
+    return (texte + " // " + LIB_SANDRA[org]).strip(" /")
+
 def recevoir(f):
     """Appele par Pamiers (POST /api/pont/resas) ; renvoie les commentaires a ecrire."""
     resas = [r for r in f.get("resas", []) if isinstance(r, dict)][:3000]
@@ -137,11 +157,27 @@ def recevoir(f):
     ecrire(chemin("etat.json"), {"recu": time.time(), "quand": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(resas), "ordres": ordres, "problemes": pb, "ecrits": ecrits})
     faits = lire(chemin("ordres-faits.json"), {})
     ecr = [{"id": e["id"], "texte": e["texte"]} for e in ecrits]
+    par_id = {str(r.get("id")): r for r in resas}
     for o in ordres_claude():
         if o.get("type") == "commentaire" and o["id"] not in faits:
-            ecr.append({"id": str(o.get("ref")), "texte": str(o.get("texte", ""))[:2000], "force": True})
+            r = par_id.get(str(o.get("ref"))) or {}
+            txt = str(o.get("texte", ""))[:2000]
+            txt = avec_sandra(txt, organisme_social(r.get("nom"), r.get("entreprise"), r.get("commentaire"), txt))
+            ecr.append({"id": str(o.get("ref")), "texte": txt, "force": True})
             faits[o["id"]] = {"ok": True, "info": "envoyé à Pamiers", "quand": time.strftime("%d/%m/%Y %H:%M")}
     ecrire(chemin("ordres-faits.json"), faits)
+    # Controle automatique : « facture Sandra » manquant sur un client 115 / Conseil Departemental present ou a venir
+    deja = {str(e["id"]) for e in ecr}
+    for r in resas:
+        if str(r.get("id")) in deja or re.search(r"cancel|annul", (r.get("statut") or "").lower()): continue
+        co = jour(r.get("co", ""))
+        if not co or co <= date.today(): continue
+        com = r.get("commentaire") or ""
+        org = organisme_social(r.get("nom"), r.get("entreprise"), com)
+        if org and not a_facture_sandra(com):
+            ecr.append({"id": str(r["id"]), "texte": avec_sandra(com, org)[:2000], "force": True})
+            journal.append({"quand": datetime.now().strftime("%d/%m %H:%M"), "texte": f"Facture Sandra {org} rajouté : réf. {r['id']}"})
+            ecrire(chemin("journal.json"), journal[-300:])
     return {"ok": True, "ecrire": ecr}
 
 def jobs():
