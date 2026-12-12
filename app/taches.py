@@ -34,7 +34,7 @@ TACHES = [
     ("envoicd", "Factures Département : envoi", lambda d: d == dernier_jour(d), ["09:15"], "essai"),
     ("veille", "Surveillance des réponses attendues (Sandra / Chorus Pro…)", lambda d: True, [f"{h:02d}:23" for h in range(8, 22)], "reel"),
     ("soiree", "Factures Soirée étape et sociétés (arrivées du jour)", lambda d: True, ["20:52", "21:12"], "reel"),
-    ("courrier", "Secrétaire : e-mails administratifs (impôts, Urssaf, banques…)", lambda d: True, ["07:30", "18:30"], "reel"),
+    ("courrier", "Secrétaire : toutes les boîtes mail, tri et rapport des e-mails intéressants (toutes les heures 8 h-20 h + 2 fois la nuit)", lambda d: True, [f"{h:02d}:30" for h in range(8, 21)] + ["01:30", "04:30"], "reel"),
     ("collecte", "Collecteur 2027 : relève des boîtes (toutes les 15 minutes)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (11, 26, 41, 56)], "reel"),
     ("agoda", "Agoda ↔ Amenitiz : branchement et nouvelles réservations Agoda", lambda d: True, ["09:34", "19:34"], "reel"),
     ("relances", "Relances des factures impayées (Qonto + e-mails aux clients)", lambda d: d.weekday() < 5, ["10:17"], "essai"),
@@ -307,6 +307,22 @@ def hote_imap(adresse):
     if "gmx" in d: return "imap.gmx.net"
     return "mail.infomaniak.com"  # adresse unique a notre nom de domaine (Infomaniak)
 
+# E-mail « interessant » pour le rapport d'Ivo (12/12/2026) : tout sauf la publicite, les notifications automatiques
+# sans importance et les rapports du serveur lui-meme. Classe par categorie (urgent, 115/Departement, administratif, factures...).
+SANS_INTERET_DE = r"no-?reply|noreply|notification|newsletter|mailer-daemon|ne-pas-repondre|donotreply|marketing|news@|info@.*(promo|offre)"
+def interessant(de, objet, boite, date_):
+    import collecteur as C
+    de_n, obj_n = (de or "").lower(), (objet or "").lower()
+    if re.search(PUB, obj_n): return None
+    if "comptabilite.larocade" in de_n and "projet 2027" in obj_n: return None  # nos propres rapports
+    cat = C.classer(de or "", objet or "")
+    urgent = bool(re.search(r"mise en demeure|relance|impay|huissier|dernier rappel|retard|refus", obj_n))
+    if cat == "pub" and not urgent: return None
+    if any(x in de_n for x in ADMIN_DE) or re.search(ADMIN_OBJET, obj_n): cat = "urgent" if urgent else ("admin" if cat in ("autres", "resa", "pub") else cat)
+    elif cat == "resa" and not re.search(r"annul|litige|plainte|r[ée]clamation|paiement refus|carte refus", obj_n): return None
+    elif cat == "autres" and re.search(SANS_INTERET_DE, de_n): return None
+    return {"boite": boite, "de": (de or "")[:80], "objet": (objet or "")[:150], "date": (date_ or "")[:22], "urgent": urgent, "cat": "urgent" if urgent else cat}
+
 def tache_courrier(r, mode):
     import collecteur as C
     vus = set(lire(os.path.join(DATA, "courrier-vus.json"), [])); premier = not vus
@@ -323,25 +339,25 @@ def tache_courrier(r, mode):
                     if mid in vus: continue
                     vus.add(mid); de = dec(h.get("From")).lower(); obj = dec(h.get("Subject"))
                     tous.append({"id": mid, "boite": adresse, "de": dec(h.get("From"))[:120], "objet": obj[:200], "date": (h.get("Date") or "")[:31]})
-                    if re.search(PUB, obj.lower()): continue
-                    if any(x in de for x in ADMIN_DE) or re.search(ADMIN_OBJET, obj.lower()):
-                        trouves.append({"boite": adresse, "de": dec(h.get("From"))[:80], "objet": obj[:150], "date": h.get("Date", "")[:22],
-                                        "urgent": bool(re.search(r"mise en demeure|relance|impay|huissier|dernier rappel|retard|refus", obj.lower()))})
+                    t = interessant(dec(h.get("From")), obj, adresse, h.get("Date", ""))
+                    if t: trouves.append(t)
         except Exception as x: erreurs.append(f"{adresse} : {str(x)[:80]}")
     for g in lire(GMX_ATTENTE, []):
         if g["id"] in vus: continue
-        vus.add(g["id"]); de = g["de"].lower(); obj = g["objet"]
-        if re.search(PUB, obj.lower()): continue
-        if any(x in de for x in ADMIN_DE) or re.search(ADMIN_OBJET, obj.lower()):
-            trouves.append({"boite": g["boite"], "de": g["de"][:80], "objet": obj[:150], "date": g["date"],
-                            "urgent": bool(re.search(r"mise en demeure|relance|impay|huissier|dernier rappel|retard|refus", obj.lower()))})
+        vus.add(g["id"])
+        t = interessant(g["de"], g["objet"], g["boite"], g["date"])
+        if t: trouves.append(t)
     ecrire(os.path.join(DATA, "courrier-vus.json"), list(vus)[-20000:])
     C.ajouter_gmail(tous)
     hist = lire(os.path.join(DATA, "courrier.json"), []); hist = (hist + trouves)[-500:]; ecrire(os.path.join(DATA, "courrier.json"), hist)
     if trouves and not premier:
-        txt = "\n".join(("🔴 " if t["urgent"] else "- ") + f"{t['objet']} — de {t['de']} (boîte {t['boite']})" for t in trouves)
-        envoyer_mail(r, POUR_IVO, f"Projet 2027 : {len(trouves)} e-mail(s) administratif(s)" + (" — dont URGENT" if any(t["urgent"] for t in trouves) else ""),
-                     f"Bonjour Ivo,\n\nE-mails administratifs reçus :\n\n{txt}\n\nAjoutez une échéance si besoin : https://200-234-73-222.sslip.io/secretaire\n\nLe serveur Projet 2027")
+        ordre = ["urgent", "social", "admin", "factures", "resa", "autres"]; blocs = []
+        for cat in ordre:
+            lst = [t for t in trouves if t["cat"] == cat]
+            if lst: blocs.append(C.NOMS.get(cat, cat) + "\n" + "\n".join(("🔴 " if t["urgent"] else "- ") + f"{t['objet']} — de {t['de']} (boîte {t['boite']})" for t in lst))
+        envoyer_mail(r, POUR_IVO, f"Projet 2027 : {len(trouves)} nouvel(s) e-mail(s) à voir" + (" — dont URGENT" if any(t["urgent"] for t in trouves) else ""),
+                     "Bonjour Ivo,\n\nNouveaux e-mails intéressants, triés :\n\n" + "\n\n".join(blocs) +
+                     "\n\nTout le courrier trié : https://200-234-73-222.sslip.io/collecteur\nAjoutez une échéance si besoin : https://200-234-73-222.sslip.io/secretaire\n\nLe serveur Projet 2027")
     if erreurs: signaler("courrier", erreurs, r, "une boîte mail ne s'ouvre plus", "Le code Gmail spécial de cette boîte a peut-être été supprimé : il faut en refaire un.")
     else: signaler("courrier", [], r, "une boîte mail ne s'ouvre plus")
     return f"{len(trouves)} e-mail(s) administratif(s) sur {len(boites(r))} boîte(s)" + (f" ; erreurs : {len(erreurs)}" if erreurs else "")
