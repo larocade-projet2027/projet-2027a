@@ -11,7 +11,8 @@ FICH = os.path.join(DATA, "prospection.json")
 RELANCE1 = date(2027, 1, 11)   # lundi apres le 10/01
 RELANCE2 = date(2027, 2, 2)
 SIGNATURE = ("Ivo Kucera, manager de transition – Hôtel-Restaurant La Rocade, Pamiers\n"
-             "18 impasse Lavoisier, 09100 Pamiers – 06 60 89 84 17")
+             "18 impasse Lavoisier, 09100 Pamiers – 06 60 89 84 17\n\n"
+             "Si vous ne souhaitez plus recevoir nos messages, répondez simplement « STOP » : nous ne vous écrirons plus.")
 
 OBJET = "Vos équipes à Pamiers en 2027 : dîner + nuit + petit déjeuner à 104,90 €"
 
