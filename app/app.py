@@ -166,9 +166,12 @@ def prevision(cat):
         out.append({"modele": mod["modele"] + " (nuit ajoutée)", "chambre": f"Chambre {x['chambre']}", "personne": x["nom"], "nuits": n,
                     "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ajout": True})
     if cat == "115":
+        try: out = clients_selon_pec(out, debut, fin)
+        except Exception as x: out.append({"modele": "?", "erreur": f"clients selon les prises en charge : {x}"})
         try: repas_selon_pec(out, debut, fin)
         except Exception as x: out.append({"modele": "?", "erreur": f"repas selon les prises en charge : {x}"})
-    for o in out: o.pop("_d", None); o.pop("_q0", None)
+    for o in out:
+        for k in ("_d", "_q0", "_jours", "_mots"): o.pop(k, None)
     return debut, fin, out
 
 # ---------- Repas du 115 : d'apres les PRISES EN CHARGE (cases cochees) et les regles speciales (regle d'Ivo 12/12/2026) ----------
@@ -198,15 +201,120 @@ def fiches_115():
 def regime_jour(noms, jour, fiches, regles):
     for r in regles:
         mots = _norm(r.get("nom")).split()
-        if mots and all(m in noms for m in mots) and r.get("du", "") <= jour.isoformat() <= r.get("au", ""):
+        if mots and mots[0] in noms and r.get("du", "") <= jour.isoformat() <= r.get("au", ""):
             return (int(r.get("repas", 0)), 1 if r.get("pdj") else 0), "règle spéciale : " + (r.get("note") or r.get("nom", ""))
     best = None
     for nom, liste in fiches.items():
-        if nom not in noms: continue
+        if not all(m in noms for m in nom.split()): continue
         for du, recu, reg, fic in liste:
             if du <= jour and (best is None or (recu, du) > (best[1], best[0])): best = (du, recu, reg, fic)
     if best: return REGIMES[best[2]], f"prise en charge 115 du {best[1][8:10]}/{best[1][5:7]} : {NOMS_REGIME[best[2]]}"
     return None, ""
+
+def sejours_115(debut, fin):
+    """Nuits prises en charge par le 115 sur la periode, personne par personne, d'apres les FICHES du 115
+    (du / au, « jusqu'a nouvel ordre »), les regles speciales, les annulations / sorties, et les clients
+    presents sans fiche (clients fixes) d'apres notre page Accueil. Regle d'Ivo 12/12/2026."""
+    import pec as P
+    mails = P.lire(P.chemin("emails.json"), [])
+    lend = fin + timedelta(days=1)
+    pers = {}
+    def nuits(du, au):
+        s, j = set(), max(du, debut)
+        while j < min(au, lend): s.add(j); j += timedelta(days=1)
+        return s
+    for e in mails:
+        if e.get("organisme") != "115": continue
+        for f in e.get("fiches", []):
+            if not f.get("personnes"): continue
+            du, au = P.jour(f.get("du", "")), P.jour(f.get("au", ""))
+            if du and not au and f.get("nouvel_ordre"): au = lend
+            if not du or not au or au <= du: continue  # date fausse du 115 (ex. « du 29/12 au 03/12 ») : les regles speciales s'en chargent
+            p0 = f["personnes"][0]; cle = _norm(p0["nom"]).strip()
+            def age(x):
+                a = (x.get("age") or "").replace(",", ".").split(".")[0]
+                return int(a) if a.isdigit() else 99
+            x = pers.setdefault(cle, {"nom": p0["nom"], "prenom": p0.get("prenom", ""), "mots": P.mots(p0["nom"]), "nuits": set(), "dernier": ""})
+            x["nuits"] |= nuits(du, au); x["dernier"] = max(x["dernier"], e["quand"])
+            x["personnes"] = len(f["personnes"]); x["adultes"] = max(1, sum(1 for y in f["personnes"] if age(y) >= 18))
+    for r in regles_repas():  # regles speciales : les nuits de la regle sont prises en charge
+        m = P.mots(r.get("nom"))
+        for x in pers.values():
+            if m and x["mots"] & m: x["nuits"] |= nuits(date.fromisoformat(r["du"]), date.fromisoformat(r["au"]) + timedelta(days=1))
+    # annulations et sorties plus recentes que la derniere fiche : plus de nuits a partir de cette date
+    coupe = {}
+    for e in mails:
+        if e.get("organisme") != "115": continue
+        t = P.norm(e["objet"] + " " + e["texte"][:1500])
+        if not (e.get("arret") or re.search(r"\best annulee?s?\b|\bannulation\b|reservation annulee", t)): continue
+        m = re.search(r"en date du (\d\d/\d\d/\d{2,4})", t)
+        d = None
+        if m:
+            s = m.group(1); s = s[:6] + "20" + s[6:] if len(s) == 8 else s
+            d = P.jour(s)
+        d = d or date.fromisoformat(e["quand"][:10])
+        for n in P.noms_du_texte(e): coupe.setdefault(n, []).append((e["quand"], d))
+    for x in pers.values():
+        for n in x["mots"]:
+            for quand, d in coupe.get(n, []):
+                if quand > x["dernier"]: x["nuits"] = {j for j in x["nuits"] if j < d}
+    # clients 115 presents sur notre page Accueil sans aucune fiche (clients fixes)
+    presents, _ = P.clients()
+    for c in presents:
+        if c.get("organisme") != "115" or any(set(c["mots"]) & x["mots"] for x in pers.values()): continue
+        dep = P.jour(c.get("depart") or "") or lend
+        pers["*" + c.get("nom", "")] = {"nom": c.get("nom", ""), "prenom": "", "mots": set(c["mots"]), "nuits": nuits(debut, dep), "dernier": "",
+                                        "personnes": 1, "adultes": 1, "chambre": c.get("chambre", ""), "sans_fiche": True}
+    for x in pers.values():
+        if not x.get("chambre"):
+            c = next((c for c in presents if set(c["mots"]) & x["mots"]), None)
+            if c: x["chambre"] = c.get("chambre", "")
+            else:
+                cr = next((c for c in P.lire(P.chemin("crees.json"), [])[::-1] if P.mots(c.get("nom", "")) & x["mots"] and c.get("chambre")), None)
+                x["chambre"] = str(cr["chambre"]) if cr else ""
+    return pers
+
+def clients_selon_pec(out, debut, fin):
+    """Garde, enleve ou ajoute les factures 115 selon les prises en charge (et plus selon l'ancienne facture seule)."""
+    pers = sejours_115(debut, fin)
+    pris, garde, prix = set(), [], {}
+    for o in out:
+        d = o.get("_d")
+        if not d: garde.append(o); continue
+        for l in o["lignes"]:
+            n = (l.get("nom") or "").lower()
+            k = "chambre" if n.startswith("chambre") else "pdj" if "petit" in n else "taxe" if "taxe" in n else "repas" if re.search(r"repas|d[ée]jeuner|d[îi]ner", n) else None
+            if k and k not in prix: prix[k] = (l["nom"], l["prix_ttc"], l.get("tva"))
+        import pec as P
+        motsf = P.mots(json.dumps([d.get("description"), d.get("title"), [x.get("description") for x in d.get("positions") or []]], ensure_ascii=False))
+        x = next((x for k, x in pers.items() if x["mots"] & motsf and k not in pris), None)
+        if not x:
+            o["retire"] = "plus aucune prise en charge du 115 sur la période et pas présent sur notre page Accueil"
+            garde.append({"modele": o["modele"], "chambre": o.get("chambre"), "personne": o.get("personne"), "nuits": 0, "lignes": [], "total": 0,
+                          "repas_selon": "❌ retiré : " + o["retire"]}); continue
+        cle = next(k for k, v in pers.items() if v is x); pris.add(cle)
+        n = len(x["nuits"])
+        if n == 0:
+            garde.append({"modele": o["modele"], "chambre": o.get("chambre"), "personne": o.get("personne"), "nuits": 0, "lignes": [], "total": 0,
+                          "repas_selon": "❌ retiré : aucune nuit prise en charge sur la période (annulé ou parti)"}); continue
+        if n != o["nuits"]:
+            for l in o["lignes"]:
+                l["quantite"] = round(l["quantite"] / o["nuits"] * n, 2); l["total"] = round(l["quantite"] * l["prix_ttc"], 2)
+            o["nuits"] = n; o["total"] = round(sum(l["total"] for l in o["lignes"]), 2)
+        o["_jours"] = x["nuits"]; garde.append(o)
+    # personnes prises en charge sans facture modele (nouvelles) : facture faite de zero
+    for k, x in pers.items():
+        if k in pris or not x["nuits"] or x.get("sans_fiche"): continue
+        n = len(x["nuits"]); ch = x.get("chambre") or "?"
+        c = prix.get("chambre", ("Chambre", 48.30, 10)); pd = prix.get("pdj", ("Petit déjeuner", 7.20, 10)); tx = prix.get("taxe", ("Taxe de séjour", 0.78, "disabled"))
+        lignes = [{"nom": f"Chambre N° {ch}", "detail": f"{x['nom']} {x['prenom']}", "quantite": n, "prix_ttc": prix_periode(c[1], debut), "tva": c[2]},
+                  {"nom": pd[0], "detail": "", "quantite": n * x["personnes"], "prix_ttc": prix_periode(pd[1], debut), "tva": pd[2]},
+                  {"nom": tx[0], "detail": "", "quantite": n * x["adultes"], "prix_ttc": tx[1], "tva": tx[2]}]
+        for l in lignes: l["total"] = round(l["quantite"] * l["prix_ttc"], 2)
+        garde.append({"modele": "nouvelle prise en charge", "chambre": f"Chambre N° {ch}" + ("" if x.get("chambre") else " (chambre à vérifier)"), "personne": f"{x['nom']} {x['prenom']}",
+                      "nuits": n, "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ajout": True,
+                      "_d": {"description": f"{x['nom']} {x['prenom']}"}, "_q0": n, "_jours": x["nuits"]})
+    return garde
 
 def repas_selon_pec(out, debut, fin):
     fiches, regles = fiches_115(), regles_repas()
@@ -218,12 +326,11 @@ def repas_selon_pec(out, debut, fin):
         noms_mots = set(noms.split())
         cles = [n for n in fiches if n and all(m in noms_mots for m in n.split())]
         connus = " ".join(cles) + " " + " ".join(m for m in noms_mots if len(m) > 2)
-        jours, raisons, j = [], [], debut
-        while j <= fin:
+        jours, raisons = [], []
+        for j in sorted(o.get("_jours") or [debut + timedelta(days=i) for i in range((fin - debut).days + 1)]):
             reg, pourquoi = regime_jour(set(connus.split()), j, {k: fiches[k] for k in cles}, regles)
             jours.append(reg)
             if pourquoi and pourquoi not in raisons: raisons.append(pourquoi)
-            j += timedelta(days=1)
         if not any(jours): continue  # aucune prise en charge lue pour cette personne : on garde la facture modele
         lignes = o["lignes"]; q0 = o.get("_q0") or 1
         lp = next((l for l in lignes if re.search(r"petit", l["nom"] or "", re.I)), None)
