@@ -48,6 +48,10 @@ if [ -f "$DOSSIER/app/restaurant.py" ]; then
   fi
 fi
 
+# 5c. Copies passerelle des programmes des ordinateurs identiques a app/bras (12/12/2026)
+for F in attribution.ps1 attribution-locale.ps1 accueil-rapport.ps1; do
+  if [ -f "$DOSSIER/ordinateurs/$F" ] && ! cmp -s "$DOSSIER/ordinateurs/$F" "$DOSSIER/app/bras/$F"; then PROBLEMES+=("Programme $F : copie passerelle differente de app/bras"); fi
+done
 # 5b2. Commandes du menu pas imprimees a Pamiers depuis plus de 5 minutes ?
 if [ -s /var/lib/projet2027/restaurant/alerte.txt ]; then
   PROBLEMES+=("Commandes du menu pas encore imprimees a Pamiers (ordinateur de Pamiers eteint ?)")

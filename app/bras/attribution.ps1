@@ -25,16 +25,22 @@ function MAJ-Depuis-Coeur {
   # Claude n'a donc plus besoin d'etre relie a cet ordinateur pour changer ses programmes.
   if ($script:majCoeurLe -and ((Get-Date) - $script:majCoeurLe).TotalMinutes -lt 10) { return }
   $script:majCoeurLe = Get-Date
+  # 12/12/2026 : les programmes viennent du Coeur (/bras/f/...) ; l'extension Chrome reste dans le depot GitHub.
+  $coeur = 'https://200-234-73-222.sslip.io/bras/f/'
   $base = 'https://raw.githubusercontent.com/larocade-projet2027/projet-2027a/main/ordinateurs/'
-  $liste = @(@('attribution.ps1', 'attribution.ps1'), @('attribution-locale.ps1', 'attribution-locale.ps1'),
+  $liste = @(@(($coeur + 'attribution.ps1'), 'attribution.ps1'), @(($coeur + 'attribution-locale.ps1'), 'attribution-locale.ps1'),
+             @(($coeur + 'accueil-gardien.ps1'), 'accueil-gardien.ps1'),
              @('extension-amenitiz/bg.js', 'extension-amenitiz\bg.js'), @('extension-amenitiz/content.js', 'extension-amenitiz\content.js'),
              @('extension-amenitiz/manifest.json', 'extension-amenitiz\manifest.json'))
   foreach ($x in $liste) {
     try {
       $wc = New-Object Net.WebClient
-      $b = $wc.DownloadData($base + $x[0] + '?t=' + [DateTime]::Now.Ticks)
+      $url = if ($x[0] -like 'https://*') { $x[0] } else { $base + $x[0] + '?t=' + [DateTime]::Now.Ticks }
+      [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+      $b = $wc.DownloadData($url)
       if ($b.Length -lt 100) { continue }
       $dst = Join-Path $root $x[1]
+      if ($x[1] -eq 'accueil-gardien.ps1' -and -not (Test-Path $dst)) { continue }
       $avant = if (Test-Path $dst) { [IO.File]::ReadAllBytes($dst) } else { @() }
       if ([Convert]::ToBase64String($avant) -ne [Convert]::ToBase64String($b)) {
         if (Test-Path $dst) { Copy-Item $dst ($dst + '.precedent') -Force }

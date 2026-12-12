@@ -14,7 +14,7 @@ $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
 $Journal = Join-Path $Ici 'data\controle-accueil.log'
 $EtatFich = Join-Path $Ici 'data\controle-accueil-etat.json'
-$Source = 'https://raw.githubusercontent.com/larocade-projet2027/projet-2027a/main/ordinateurs/accueil-rapport.ps1'
+$Source = 'https://200-234-73-222.sslip.io/bras/f/accueil-rapport.ps1'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 function Log($t) {

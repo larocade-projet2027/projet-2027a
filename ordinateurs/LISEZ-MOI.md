@@ -8,3 +8,6 @@ et revient en arrière si la page Accueil ne repart pas (empreinte refusée not�
 Pour changer un programme d'un ordinateur : modifier le fichier dans `app/bras/` et pousser sur main. Rien d'autre à faire.
 Qui reçoit quoi : `app/bras/liste.json` (noms Windows, ou `*`).
 Restent ici : l'extension Chrome (elle se recopie déjà toute seule) et `robot-amenitiz-pec.js`.
+
+Copies « passerelle » (à garder identiques à `app/bras/`, contrôlé par le serveur) : `attribution.ps1`, `attribution-locale.ps1`, `accueil-rapport.ps1`.
+Les ordinateurs qui ont encore l'ancien système (10/12) les lisent ici, et récupèrent ainsi le nouveau gardien sans que personne ne touche l'ordinateur.
