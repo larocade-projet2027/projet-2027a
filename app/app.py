@@ -454,7 +454,8 @@ class App(BaseHTTPRequestHandler):
                 e = P.lire(P.chemin("etat.json"), {}); e["actions"] = [a for a in e.get("actions", []) if a["cle"] != f.get("fait")]; P.ecrire(P.chemin("etat.json"), e)
             e = P.lire(P.chemin("etat.json"), {}); robot = P.lire(P.chemin("robot.json"), {})
             acts = [dict(a, robot=robot.get(a["cle"])) for a in e.get("actions", [])]
-            return J({"controle": e.get("controle"), "actions": acts, "echecs_robot": [a for a in acts if a["robot"] and not a["robot"]["ok"]], "problemes": e.get("problemes", [])})
+            return J({"controle": e.get("controle"), "actions": acts, "echecs_robot": [a for a in acts if a["robot"] and not a["robot"]["ok"]], "problemes": e.get("problemes", []),
+                      "nuits_a_facturer_en_plus": extras()})
         if ch == "/api/pont/resas" and m == "POST":
             # 10/12/2026 : Pamiers envoie ses reservations, le Coeur decide les chambres (attribution + lignes du planning)
             import chambres as C
