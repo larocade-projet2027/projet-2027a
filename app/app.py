@@ -746,7 +746,7 @@ class App(BaseHTTPRequestHandler):
         lignes.append(("vert" if c.get("ok") else "rouge" if c.get("ok") is False else "orange", "🔐 Coffre des codes (VosFactures, Gmail)",
                        f"Testés toutes les heures — dernier test : {html.escape(c.get('dernier', 'pas encore'))} — {html.escape(str(c.get('resultat', ''))[:120])}"))
         pt = R.pont(); a = age(pt.get("contact"))
-        lignes.append(("vert" if a is not None and a < 900 else "rouge", "🖥️ Ordinateur de Pamiers (pont)", f"Dernier contact : {txt_age(a)}"))
+        lignes.append(("vert" if a is not None and a < 900 else "rouge", "🖥️ Ordinateur de Pamiers (pont)", f"Dernier contact : {txt_age(a)} — version du pont : {html.escape(str(pt.get('version_pont') or '?'))}"))
         bc = P.lire(P.chemin("robots-contact.json"), {})
         for nom in sorted(set(["Pamiers", "Metairie-etage"]) | set(bc)):
             a = age(bc.get(nom))
