@@ -165,8 +165,82 @@ def prevision(cat):
                            "quantite": q, "prix_ttc": px, "tva": p.get("tax"), "total": round(q * px, 2)})
         out.append({"modele": mod["modele"] + " (nuit ajoutée)", "chambre": f"Chambre {x['chambre']}", "personne": x["nom"], "nuits": n,
                     "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ajout": True})
+    if cat == "115":
+        try: repas_selon_pec(out, debut, fin)
+        except Exception as x: out.append({"modele": "?", "erreur": f"repas selon les prises en charge : {x}"})
     for o in out: o.pop("_d", None); o.pop("_q0", None)
     return debut, fin, out
+
+# ---------- Repas du 115 : d'apres les PRISES EN CHARGE (cases cochees) et les regles speciales (regle d'Ivo 12/12/2026) ----------
+REGLES_REPAS = os.path.join(DATA, "regles-repas.json")
+def regles_repas(): return lire(REGLES_REPAS, [])
+REGIMES = {"sans_pdj": (0, 0), "avec_pdj": (0, 1), "pension_complete": (2, 1)}
+NOMS_REGIME = {"sans_pdj": "sans petit déjeuner", "avec_pdj": "avec petit déjeuner", "pension_complete": "pension complète"}
+
+def _norm(s):
+    import unicodedata
+    return re.sub(r"[^A-Z ]", " ", unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().upper())
+
+def fiches_115():
+    """{NOM: [(date debut, recu, regime, fichier)]} lus dans les fiches de prise en charge du 115."""
+    import pec as P
+    out = {}
+    for e in P.lire(P.chemin("emails.json"), []):
+        if e.get("organisme") != "115": continue
+        for f in e.get("fiches", []):
+            if not f.get("repas_coche") or not f.get("personnes"): continue
+            try: j_, m_, a_ = f.get("du", "").split("/"); du = date(int(a_), int(m_), int(j_))
+            except Exception: du = date.fromisoformat(e["quand"][:10])
+            nom = _norm(f["personnes"][0]["nom"]).strip()
+            if nom: out.setdefault(nom, []).append((du, e["quand"], f["repas_coche"], f.get("fichier", "")))
+    return out
+
+def regime_jour(noms, jour, fiches, regles):
+    for r in regles:
+        mots = _norm(r.get("nom")).split()
+        if mots and all(m in noms for m in mots) and r.get("du", "") <= jour.isoformat() <= r.get("au", ""):
+            return (int(r.get("repas", 0)), 1 if r.get("pdj") else 0), "règle spéciale : " + (r.get("note") or r.get("nom", ""))
+    best = None
+    for nom, liste in fiches.items():
+        if nom not in noms: continue
+        for du, recu, reg, fic in liste:
+            if du <= jour and (best is None or (recu, du) > (best[1], best[0])): best = (du, recu, reg, fic)
+    if best: return REGIMES[best[2]], f"prise en charge 115 du {best[1][8:10]}/{best[1][5:7]} : {NOMS_REGIME[best[2]]}"
+    return None, ""
+
+def repas_selon_pec(out, debut, fin):
+    fiches, regles = fiches_115(), regles_repas()
+    for o in out:
+        d = o.get("_d")
+        if not d: continue
+        noms = " " + _norm(json.dumps([d.get("description"), d.get("title"), d.get("buyer_name"), [p.get("name") for p in d.get("positions") or []],
+                                       [p.get("description") for p in d.get("positions") or []]], ensure_ascii=False)) + " "
+        noms_mots = set(noms.split())
+        cles = [n for n in fiches if n and all(m in noms_mots for m in n.split())]
+        connus = " ".join(cles) + " " + " ".join(m for m in noms_mots if len(m) > 2)
+        jours, raisons, j = [], [], debut
+        while j <= fin:
+            reg, pourquoi = regime_jour(set(connus.split()), j, {k: fiches[k] for k in cles}, regles)
+            jours.append(reg)
+            if pourquoi and pourquoi not in raisons: raisons.append(pourquoi)
+            j += timedelta(days=1)
+        if not any(jours): continue  # aucune prise en charge lue pour cette personne : on garde la facture modele
+        lignes = o["lignes"]; q0 = o.get("_q0") or 1
+        lp = next((l for l in lignes if re.search(r"petit", l["nom"] or "", re.I)), None)
+        lr = next((l for l in lignes if re.search(r"repas|d[ée]jeuner|d[îi]ner", l["nom"] or "", re.I) and not re.search(r"petit", l["nom"] or "", re.I)), None)
+        pers = round(lp["quantite"] / o["nuits"]) if lp and o["nuits"] else 1
+        pers = max(pers, 1)
+        nb_pdj = sum((r[1] if r else (1 if lp else 0)) for r in jours) * pers
+        nb_repas = sum((r[0] if r else ((lr["quantite"] / o["nuits"]) / pers if lr else 0)) for r in jours) * pers
+        nb_repas = round(nb_repas)
+        if lp: lp["quantite"] = nb_pdj
+        elif nb_pdj: lp = {"nom": "Petit déjeuner", "detail": "", "quantite": nb_pdj, "prix_ttc": prix_periode(7.20, debut), "tva": 10}; lignes.append(lp)
+        if lr: lr["quantite"] = nb_repas
+        elif nb_repas: lr = {"nom": "Repas Adulte", "detail": "", "quantite": nb_repas, "prix_ttc": prix_periode(10.90, debut), "tva": 10}; lignes.append(lr)
+        for l in lignes: l["total"] = round(l["quantite"] * l["prix_ttc"], 2)
+        o["lignes"] = [l for l in lignes if l["quantite"]]
+        o["total"] = round(sum(l["total"] for l in o["lignes"]), 2)
+        o["repas_selon"] = " / ".join(raisons)
 
 EXTRAS = os.path.join(DATA, "facturation-extras.json")
 def extras(): return lire(EXTRAS, [])
@@ -670,6 +744,18 @@ class App(BaseHTTPRequestHandler):
                                               "du": du.isoformat(), "au": au.isoformat(), "pension": bool(f.get("extra_pension")), "ajoute": time.strftime("%d/%m/%Y %H:%M")})
                     ecrire(EXTRAS, ex); msg = "<p class=ok>✅ Nuit(s) ajoutée(s) à la prochaine facture.</p>"
                 except Exception: msg = "<p class=ko>❌ Dates ou organisme incorrects.</p>"
+            elif f.get("regle_nom"):
+                try:
+                    du, au = date.fromisoformat(f["regle_du"]), date.fromisoformat(f["regle_au"])
+                    assert au >= du and f.get("regle_repas") in ("0", "1", "2")
+                    rg = regles_repas(); rg.append({"nom": f["regle_nom"].strip()[:80], "du": du.isoformat(), "au": au.isoformat(), "repas": int(f["regle_repas"]),
+                                                    "pdj": bool(f.get("regle_pdj")), "note": f.get("regle_note", "").strip()[:200], "ajoute": time.strftime("%d/%m/%Y %H:%M")})
+                    ecrire(REGLES_REPAS, rg); msg = "<p class=ok>✅ Règle spéciale enregistrée : elle passe avant les fiches du 115.</p>"
+                except Exception: msg = "<p class=ko>❌ Règle incorrecte (dates ou nombre de repas).</p>"
+            elif f.get("regle_suppr"):
+                rg = regles_repas(); i = int(f["regle_suppr"]) - 1
+                if 0 <= i < len(rg): rg.pop(i); ecrire(REGLES_REPAS, rg)
+                msg = "<p class=ok>✅ Règle retirée.</p>"
             elif f.get("extra_suppr"):
                 ex = extras(); i = int(f["extra_suppr"]) - 1
                 if 0 <= i < len(ex): ex.pop(i); ecrire(EXTRAS, ex)
@@ -701,6 +787,7 @@ class App(BaseHTTPRequestHandler):
         def resume(x):
             fi = "; ".join(f'{p["nom"]} {p["prenom"]}' + (f' du {f.get("du")} au {f.get("au")}' if f.get("du") else "")
                            + (f' — <b>repas : {html.escape(f["restauration"])}</b>' if f.get("restauration") else "")
+                           + (f' — <b>☑ {NOMS_REGIME.get(f["repas_coche"], "")}</b>' if f.get("repas_coche") else (' — <span class=ko>case repas non lue</span>' if "coche_diag" in f else ""))
                            + (f' — <b>cases cochées : {html.escape(f["champs"])}</b>' if f.get("champs") else "")
                            + (f' — <i>{html.escape(f["observations"])}</i>' if f.get("observations") else "")
                            for f in x.get("fiches", []) for p in (f.get("personnes") or [{}])[:1] if p)
@@ -719,6 +806,15 @@ class App(BaseHTTPRequestHandler):
                     '<input name=extra_nom placeholder="Nom" required> <input name=extra_ch placeholder="Chambre" size=4> du <input type=date name=extra_du required> au <input type=date name=extra_au required> '
                     '<label><input type=checkbox name=extra_pension value=1 checked> pension complète</label> <button>Ajouter</button></form>'
                     '<p><small>Ces nuits sont ajoutées automatiquement à la facture du mois (Département) ou de la quinzaine (115).</small></p></div>')
+        rg = regles_repas()
+        corps += ('<h2>🍽️ Règles spéciales des repas (passent avant les fiches du 115)</h2><div class=carte>'
+                  + ("<ul>" + "".join(f'<li><b>{html.escape(x["nom"])}</b> — du {x["du"][8:]}/{x["du"][5:7]} au {x["au"][8:]}/{x["au"][5:7]} : {x["repas"]} repas par jour'
+                                      f'{" + petit déjeuner" if x.get("pdj") else ", sans petit déjeuner"}' + (f' <small>({html.escape(x["note"])})</small>' if x.get("note") else "") +
+                                      f' <form method=post style="display:inline"><button name=regle_suppr value="{i + 1}">Retirer</button></form></li>' for i, x in enumerate(rg)) + "</ul>" if rg else "<small>Aucune.</small>")
+                  + '<form method=post style="margin-top:10px"><input name=regle_nom placeholder="Nom" required> du <input type=date name=regle_du required> au <input type=date name=regle_au required> '
+                    '<select name=regle_repas><option value=2>2 repas/jour (midi + soir)</option><option value=1>1 repas/jour</option><option value=0>aucun repas</option></select> '
+                    '<label><input type=checkbox name=regle_pdj value=1 checked> petit déjeuner</label> <input name=regle_note placeholder="Pourquoi (ex. mail du 115 du 28/11)" size=30> <button>Ajouter</button></form>'
+                    '<p><small>Pour les cas où le 115 se trompe ou change les repas par simple e-mail : la facture suit cette règle.</small></p></div>')
         mails = P.lire(P.chemin("emails.json"), [])[-25:][::-1]
         corps += ('<h2>📩 Derniers e-mails 115 et Département</h2><div class=carte style="overflow-x:auto"><table><tr><th>Reçu</th><th>Org.</th><th>Objet</th><th>Lu par le serveur</th></tr>' +
                   "".join(f'<tr><td>{html.escape(x["quand"][8:10] + "/" + x["quand"][5:7] + " " + x["quand"][11:16])}</td><td>{x["organisme"]}</td><td>{html.escape(x.get("objet", "")[:90])}</td><td>{resume(x)}</td></tr>' for x in mails) +
@@ -911,7 +1007,7 @@ class App(BaseHTTPRequestHandler):
             try:
                 d, fn, l = prevision(cat)
                 tot = sum(x.get("total", 0) for x in l)
-                tr = "".join(f'<tr><td>{html.escape(str(x.get("chambre") or x.get("erreur")))}</td><td>{x.get("nuits", "")}</td><td>{x.get("total", 0):.2f} €</td><td><small>{html.escape(str(x.get("modele")))}</small></td></tr>' for x in l)
+                tr = "".join(f'<tr><td>{html.escape(str(x.get("chambre") or x.get("erreur")))}</td><td>{x.get("nuits", "")}</td><td>{x.get("total", 0):.2f} €</td><td><small>{html.escape(str(x.get("modele")))}' + (f'<br>🍽️ {html.escape(x["repas_selon"])}' if x.get("repas_selon") else "") + '</small></td></tr>' for x in l)
                 blocs.append(f'<div class=carte><h2>Prochaine facturation {titre}</h2><p>Du {d:%d/%m} au {fn:%d/%m} : <b>{len(l)} factures, {tot:.2f} €</b> (prévision, rien n\'est encore créé)</p><table><tr><th>Chambre</th><th>Nuits</th><th>Total</th><th>Modèle</th></tr>{tr}</table></div>')
             except Exception as e:
                 blocs.append(f'<div class=carte><p class=ko>Prévision {titre} : {html.escape(str(e))[:200]}</p></div>')

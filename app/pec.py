@@ -48,6 +48,9 @@ def dec(v):
 def texte_pdf(b):
     try:
         from pypdf import PdfReader
+        import cases
+        try: cc = cases.lire_cases(b)
+        except Exception as x: cc = {"choix": "", "diag": f"erreur {x}"}
         rd = PdfReader(io.BytesIO(b))
         t = "\n".join((p.extract_text() or "") for p in rd.pages[:4])
         # Cases cochees de la fiche (repas pris en charge...) : champs de formulaire du PDF
@@ -58,6 +61,8 @@ def texte_pdf(b):
                 if val not in (None, "", "/Off", "Off"): ch.append(f"{k}={val}")
             if ch: t += "\n[CHAMPS] " + " ; ".join(ch)
         except Exception: pass
+        # Case cochee du bloc Restauration (croix dessinee) : lue par cases.py (regle d'Ivo 12/12/2026)
+        if "Restauration" in t: t += f"\n[COCHE] {cc['choix']} | {cc['diag'][:200]}"
         return t
     except Exception as x:
         return f"[PDF illisible : {x}]"
@@ -97,6 +102,9 @@ def lire_pdf_115(t):
     f["personnes"] = personnes
     # Repas pris en charge (bloc « Restauration » de la fiche) : petit dejeuner / dejeuner / diner (regle d'Ivo 12/12/2026 :
     # la facture suit la prise en charge du 115, pas l'ancienne facture)
+    ck = re.search(r"\[COCHE\] *([a-z_]*) *\| *(.*)$", t)
+    f["repas_coche"], f["coche_diag"] = (ck.group(1), ck.group(2).strip()) if ck else ("", "")
+    t = t.split("[COCHE]")[0]
     cm = re.search(r"\[CHAMPS\](.*)$", t, re.S); f["champs"] = re.sub(r"\s+", " ", cm.group(1)).strip()[:400] if cm else ""
     t = t.split("[CHAMPS]")[0]
     rs = re.search(r"Restauration(.*?)(?:Observations|Au-del|$)", t, re.S)
@@ -114,7 +122,10 @@ def scanner(r):
     import imaplib
     connus = lire(chemin("emails.json"), [])
     ids = {e["id"] for e in connus}
-    depuis = (date.today() - timedelta(days=JOURS_LECTURE if not connus else 10)).strftime("%d-%b-%Y")
+    jours = 10
+    try: jours = max(10, int(open(chemin("relire-jours")).read().strip()))
+    except Exception: pass
+    depuis = (date.today() - timedelta(days=JOURS_LECTURE if not connus else jours)).strftime("%d-%b-%Y")
     nouveaux = []
     with imaplib.IMAP4_SSL("imap.gmail.com", timeout=60) as M:
         M.login(r["gmail_adresse"], r["gmail_code"])
@@ -142,7 +153,11 @@ def scanner(r):
                     ids.add(mid); nouveaux.append(e)
     tout = sorted(connus + nouveaux, key=lambda e: e["quand"])[-1500:]
     ecrire(chemin("emails.json"), tout)
-    return nouveaux
+    try: os.remove(chemin("relire-jours"))
+    except Exception: pass
+    # e-mails anciens relus (relecture des fiches) : gardes, mais pas signales comme nouveaux
+    lim = (date.today() - timedelta(days=10)).isoformat()
+    return [e for e in nouveaux if e["quand"] >= lim]
 
 # ---------------- Clients presents (page d'accueil de Pamiers) ----------------
 GENERIQUES = {"ok", "est", "les", "des", "une", "pour", "avec", "attribuee", "auto", "donnee", "planning", "amenitiz", "non", "smoking", "ancien", "ansien",
@@ -308,6 +323,14 @@ def mails_gmx():
 # ---------------- Controle ----------------
 def controler(r, lire_mails=True):
     # Une seule fois (12/12/2026) : relire les e-mails du 115 des 10 derniers jours pour garder le texte des fiches (repas pris en charge)
+    # 13/12/2026 : on relit 45 jours de fiches du 115 pour lire les cases cochees (repas) avec cases.py
+    if lire_mails and not os.path.exists(chemin("relu-115-cases")):
+        lim = (date.today() - timedelta(days=45)).isoformat()
+        em = lire(chemin("emails.json"), [])
+        ecrire(chemin("emails.json"), [e for e in em if not (e.get("organisme") == "115" and e.get("quand", "") >= lim)])
+        open(chemin("relu-115-cases"), "w").write(date.today().isoformat())
+        open(chemin("relire-jours"), "w").write("46")
+        open(chemin("relu-115-repas2"), "w").write(date.today().isoformat())
     if lire_mails and not os.path.exists(chemin("relu-115-repas2")):
         lim = (date.today() - timedelta(days=9)).isoformat()
         em = lire(chemin("emails.json"), [])
