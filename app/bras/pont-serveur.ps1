@@ -5,7 +5,7 @@
 #  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
 # Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-11b'
+$VERSION = '2026-12-12c'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $LOCAL = 'http://localhost:8765'
 $root = 'C:\CommandeQR'
@@ -363,6 +363,33 @@ function Diag-LM() {
   Log 'Diagnostic Lock Manager fait -> data\diag-lm-resultat.txt'
 }
 
+# Nuits prises en charge (115 / Departement / Prefecture) qu'Amenitiz ne permet plus d'enregistrer (dates passees) :
+# le Coeur les garde (page 115 et Departement) et le pont les met sur NOTRE page Accueil, comme reservations manuelles,
+# pour que la facturation les trouve (regle d'Ivo 12/12/2026 : la facturation se fait sur notre page, pas sur Amenitiz).
+function Extras-Page() {
+  $rep = Serveur-Get '/api/pont/pec' | ConvertFrom-Json
+  $ex = @(); foreach ($y in @($rep.nuits_a_facturer_en_plus)) { if ($y) { $ex += $y } }
+  if ($ex.Count -eq 0) { return }
+  $f = Join-Path $data 'reservations-manuelles.json'
+  $arr = @(); if (Test-Path $f) { $lu = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($m in @($lu)) { if ($m) { $arr += $m } } }
+  $lib = @{ 'CD' = 'Conseil D' + [char]0xE9 + 'partemental // FACTURE SANDRA Conseil D' + [char]0xE9 + 'partemental'; '115' = '115 // FACTURE SANDRA 115'; 'PREF' = 'Pr' + [char]0xE9 + 'fecture' }
+  $ajout = 0
+  foreach ($x in $ex) {
+    $id = 'C' + ((Sha ($utf8.GetBytes([string]$x.org + '|' + [string]$x.nom + '|' + [string]$x.du + '|' + [string]$x.au))).Substring(0, 8))
+    if (@($arr | Where-Object { [string]$_.id -eq $id }).Count -gt 0) { continue }
+    $note = ([string]$x.chambre + ' OK // ' + $lib[[string]$x.org] + $(if ($x.pension) { ' // pension compl' + [char]0xE8 + 'te' } else { '' }) + ' // nuit ajout' + [char]0xE9 + 'e par le Coeur (pas dans Amenitiz)')
+    $arr += [pscustomobject]([ordered]@{ id = $id; nom = [string]$x.nom; prenom = ''; entreprise = ''; tel = ''; email = ''; personnes = '1'
+      chambre = [string]$x.chambre; arrivee = [string]$x.du; depart = [string]$x.au; total = 0; regle = 0; note = $note
+      creeLe = (Get-Date).ToString('yyyy-MM-dd HH:mm'); annulee = $false })
+    $ajout++
+  }
+  if ($ajout -gt 0) {
+    if (Test-Path $f) { Copy-Item $f ($f + '.sauvegarde') -Force }
+    [IO.File]::WriteAllText($f, (ConvertTo-Json -InputObject @($arr) -Depth 4), $utf8)
+    Log ([string]$ajout + ' nuit(s) ajoutee(s) par le Coeur sur la page Accueil (reservations manuelles)')
+  }
+}
+
 Log ('Pont demarre (version ' + $VERSION + ')')
 $tour = 0; $erreurs = 0
 $moi = $MyInvocation.MyCommand.Path; $maDate = (Get-Item $moi).LastWriteTime
@@ -383,6 +410,7 @@ while ($true) {
     if ($tour % 10 -eq 7) { try { Codes-Rapport } catch { Log ('ERREUR codes chambres : ' + $_.Exception.Message) } }
     if ($tour % 12 -eq 1) { try { Codes-Ordre } catch { Log ('ERREUR ordre robot des codes : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 5) { try { Diag-LM } catch { Log ('ERREUR diagnostic LM : ' + $_.Exception.Message) } }
+    if ($tour % 120 -eq 11) { try { Extras-Page } catch { Log ('ERREUR nuits en plus : ' + $_.Exception.Message) } }
     if ($erreurs -gt 0) { Log 'Serveur de nouveau joignable.' }
     $erreurs = 0
   } catch {
