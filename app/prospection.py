@@ -36,6 +36,53 @@ Au plaisir de vous accueillir en 2027,
 {SIGNATURE}
 """
 
+OBJETS = {"reception": "Un hôtel partenaire pour les invités de vos réceptions, à Pamiers",
+          "formation": "Hébergement de vos stagiaires à Pamiers en 2027"}
+
+def texte1_reception(phrase):
+    return f"""Bonjour,
+
+À l'approche des fêtes, toute l'équipe de l'Hôtel-Restaurant La Rocade vous souhaite de très belles fêtes de fin d'année et une excellente année 2027.
+
+{phrase}
+
+Nous vous proposons de devenir l'hôtel partenaire de vos réceptions : vos clients pourraient orienter leurs invités chez nous, avec un tarif de groupe négocié pour les mariages, anniversaires et séminaires que vous accueillez. Nous gérons aussi les arrivées tardives, très fréquentes après une soirée.
+
+Si l'idée vous intéresse, je vous propose d'en parler simplement par téléphone ou par e-mail, et je vous envoie nos conditions.
+
+Au plaisir d'échanger avec vous en 2027,
+
+{SIGNATURE}
+"""
+
+def texte1_formation(phrase):
+    return f"""Bonjour,
+
+À l'approche des fêtes, toute l'équipe de l'Hôtel-Restaurant La Rocade vous souhaite de très belles fêtes de fin d'année et une excellente année 2027.
+
+{phrase}
+
+Pour vos stagiaires et formateurs qui viennent de loin, nous proposons en 2027 notre formule Soirée étape : dîner + nuit + petit déjeuner à 104,90 € TTC (144,90 € pour 2 personnes en chambre à 2 lits séparés), taxe de séjour en plus. Pour une formation de plusieurs semaines, nous étudions volontiers un tarif à la semaine.
+
+La facture peut être établie au nom de votre organisme ou du stagiaire. Une réservation se fait par simple e-mail ou par téléphone.
+
+Au plaisir de vous accueillir en 2027,
+
+{SIGNATURE}
+"""
+
+def texte_relance1_reception():
+    return f"""Bonjour,
+
+Toute l'équipe de l'Hôtel-Restaurant La Rocade vous présente ses meilleurs vœux pour 2027.
+
+Je me permets de revenir vers vous au sujet d'un partenariat pour l'hébergement des invités de vos réceptions : tarif de groupe négocié et accueil des arrivées tardives. Un simple retour par e-mail ou un appel suffit pour en parler.
+
+Bien cordialement,
+
+{SIGNATURE}
+"""
+
 def texte_relance1():
     return f"""Bonjour,
 
@@ -124,13 +171,16 @@ def tache(r, mode, envoyer_mail, pour_ivo):
             if not c.get("envoi1"):
                 if not ouvre or nouveaux_envois >= 10: continue
                 nouveaux_envois += 1
-                c["mid"] = envoyer(r, c["email"], OBJET, texte1(c.get("phrase", "").strip() or "Vous avez peut-être des équipes en déplacement dans le secteur de Pamiers."))
+                mo = c.get("modele", "soiree"); ph = c.get("phrase", "").strip() or "Vous avez peut-être des équipes en déplacement dans le secteur de Pamiers."
+                txt = texte1_reception(ph) if mo == "reception" else texte1_formation(ph) if mo == "formation" else texte1(ph)
+                c["objet"] = OBJETS.get(mo, OBJET)
+                c["mid"] = envoyer(r, c["email"], c["objet"], txt)
                 c["envoi1"] = datetime.now().isoformat(timespec="minutes"); faits.append(f"1er e-mail → {c['nom']}")
             elif not c.get("relance1") and auj >= RELANCE1 and ouvre:
-                envoyer(r, c["email"], "Re : " + OBJET, texte_relance1(), c.get("mid"))
+                envoyer(r, c["email"], "Re : " + c.get("objet", OBJET), texte_relance1_reception() if c.get("modele") == "reception" else texte_relance1(), c.get("mid"))
                 c["relance1"] = datetime.now().isoformat(timespec="minutes"); faits.append(f"relance 1 → {c['nom']}")
             elif c.get("relance1") and not c.get("relance2") and auj >= RELANCE2 and ouvre:
-                envoyer(r, c["email"], "Re : " + OBJET, texte_relance2(), c.get("mid"))
+                envoyer(r, c["email"], "Re : " + c.get("objet", OBJET), texte_relance1_reception() if c.get("modele") == "reception" else texte_relance2(), c.get("mid"))
                 c["relance2"] = datetime.now().isoformat(timespec="minutes"); faits.append(f"relance 2 → {c['nom']}")
         except Exception as x:
             faits.append(f"{c['nom']} : échec d'envoi ({str(x)[:80]}), nouvel essai au prochain passage")

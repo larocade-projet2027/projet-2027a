@@ -945,6 +945,7 @@ class App(BaseHTTPRequestHandler):
             f = self.formulaire()
             if f.get("p_email") and "@" in f["p_email"]:
                 liste.append({"nom": f.get("p_nom", "").strip()[:80], "email": f["p_email"].strip()[:120], "phrase": f.get("p_phrase", "").strip()[:400],
+                              "modele": f.get("p_modele") if f.get("p_modele") in ("soiree", "formation", "reception") else "soiree",
                               "ajoute": time.strftime("%d/%m/%Y %H:%M")})
                 PR.ecrire(PR.FICH, liste); msg = "<p class=ok>✅ Contact ajouté : il recevra l'e-mail au prochain passage (9 h 35 ou 14 h 35, jours ouvrés).</p>"
             elif f.get("p_pause"):
@@ -969,7 +970,7 @@ class App(BaseHTTPRequestHandler):
                  'Une entreprise qui répond ne reçoit plus rien et vous êtes prévenu par e-mail.</p></div>'
                  f'<div class=carte style="overflow-x:auto"><table><tr><th>Entreprise</th><th>E-mail</th><th>Où en est-on</th><th></th></tr>{lig}</table></div>'
                  '<div class=carte><b>Ajouter une entreprise</b><form method=post><input name=p_nom placeholder="Entreprise" required> <input name=p_email placeholder="E-mail" required> '
-                 '<input name=p_phrase placeholder="Phrase personnalisée (facultatif)" size=50> <button class="gros vert">Ajouter</button></form></div>')
+                 '<input name=p_phrase placeholder="Phrase personnalisée (facultatif)" size=50> <select name=p_modele><option value=soiree>Entreprise (Soirée étape)</option><option value=formation>Centre de formation</option><option value=reception>Lieu de réception</option></select> <button class="gros vert">Ajouter</button></form></div>')
         self.envoyer(200, page("📨 Prospection entreprises", corps))
 
     def page_coeur(self):
