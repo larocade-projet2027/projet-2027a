@@ -10,3 +10,6 @@ Statut : proposée / acceptée / faite / refusée / plus tard
 - 12/12/2026 (soir) — Robot des codes : le Cœur distingue un ESSAI d'un vrai passage ; si seul un essai a tourné, il relance le vrai passage le jour même et prévient — proposée
 - 12/12/2026 (soir) — SMS automatique avec le code de la porte aux clients qui arrivent tard (après 21 h), à partir des arrivées du jour et des codes du robot — proposée (demande un compte SMS, une fois)
 - 12/12/2026 (soir) — Prix du week-end : chaque jeudi, le Cœur relève les prix des hôtels concurrents de Pamiers pour vendredi/samedi et propose un prix à valider d'un « oui » — proposée
+- 13/12/2026 — Réveil automatique d'un ordinateur endormi : si un « bras » ne donne plus de nouvelles depuis 30 min, le Cœur demande à l'autre ordinateur du même hôtel de le réveiller (réveil par le réseau) et prévient Ivo seulement si ça échoue — proposée
+- 13/12/2026 — Tableau de bord pour la vente du fonds : chaque mois, le Cœur calcule tout seul taux d'occupation, prix moyen et chiffre d'affaires par hôtel (12 mois glissants), prêt à montrer à un acheteur — proposée
+- 13/12/2026 — Avis Google après le départ : le lendemain du départ d'un client direct ou Booking (pas 115 / Département), le Cœur envoie un e-mail de remerciement avec le lien pour laisser un avis — proposée (Ivo valide le texte une fois)
