@@ -117,11 +117,13 @@ def tache(r, mode, envoyer_mail, pour_ivo):
         else:
             faits.append(f"{c['nom']} : adresse refusée")
     ouvre = auj.weekday() < 5
+    nouveaux_envois = 0   # par petits groupes : 10 premiers e-mails au plus par passage (bonne reputation de la boite)
     for c in liste:
         if c.get("repondu") or c.get("erreur") or c.get("pause"): continue
         try:
             if not c.get("envoi1"):
-                if not ouvre: continue
+                if not ouvre or nouveaux_envois >= 10: continue
+                nouveaux_envois += 1
                 c["mid"] = envoyer(r, c["email"], OBJET, texte1(c.get("phrase", "").strip() or "Vous avez peut-être des équipes en déplacement dans le secteur de Pamiers."))
                 c["envoi1"] = datetime.now().isoformat(timespec="minutes"); faits.append(f"1er e-mail → {c['nom']}")
             elif not c.get("relance1") and auj >= RELANCE1 and ouvre:
