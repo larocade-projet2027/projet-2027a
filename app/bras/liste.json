@@ -3,11 +3,12 @@
  "fichiers": [
   {"nom": "accueil-gardien.ps1", "chemin": "accueil-gardien.ps1", "ordinateurs": ["*"], "si_present": true},
   {"nom": "accueil.html", "chemin": "web\\accueil.html", "ordinateurs": ["*"], "si_present": true},
-  {"nom": "accueil.ps1", "chemin": "accueil.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true},
+  {"nom": "accueil.ps1", "chemin": "accueil.ps1", "ordinateurs": ["DESKTOP-K6P91AR", "DESKTOP-TKO2OLM", "HOTELMETAIRIE"], "si_present": true},
   {"nom": "pont-serveur.ps1", "chemin": "pont-serveur.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true},
   {"nom": "codes-robot.ps1", "chemin": "codes-robot.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true},
   {"nom": "attribution.ps1", "chemin": "attribution.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true},
   {"nom": "attribution-locale.ps1", "chemin": "attribution-locale.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true},
-  {"nom": "accueil-rapport.ps1", "chemin": "accueil-rapport.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true}
+  {"nom": "accueil-rapport.ps1", "chemin": "accueil-rapport.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true},
+  {"nom": "installer-bras.bat", "chemin": "Installations\\installer-bras.bat", "ordinateurs": [], "si_present": true}
  ]
 }
