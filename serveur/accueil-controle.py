@@ -23,14 +23,15 @@ def lire(chemin, defaut):
 
 ancien = lire(ETAT, {})
 maintenant = time.time(); h = datetime.now(PARIS).hour; journee = 6 <= h < 23  # le personnel regarde la page des 6 h du matin
+DIRECT = "/var/lib/projet2027/bras-rapports"  # 13/12/2026 : rapports envoyes directement au Coeur (sans dossier partage)
 rapports = {}
-for f in glob.glob(os.path.join(DOSSIER, "*.json")):
+for f in glob.glob(os.path.join(DOSSIER, "*.json")) + glob.glob(os.path.join(DIRECT, "*.json")):
     r = lire(f, None)
     if not isinstance(r, dict): continue
     pc = str(r.get("ordinateur") or os.path.basename(f)[:-5]).upper()
     try: age = maintenant - datetime.fromisoformat(r.get("quand", "")[:19]).replace(tzinfo=PARIS).timestamp()
     except Exception: age = 10 ** 9
-    rapports[pc] = (r, age)
+    if pc not in rapports or age < rapports[pc][1]: rapports[pc] = (r, age)  # garde le plus recent (partage ou direct)
 
 etat = {"quand": datetime.now(PARIS).strftime("%d/%m/%Y %H:%M"), "ordinateurs": [], "differences": {}}
 problemes = []

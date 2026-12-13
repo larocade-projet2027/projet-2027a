@@ -8,7 +8,7 @@
 # 4. Se met a jour tout seul depuis GitHub (toutes les 30 min), seulement si la nouvelle version est sans faute.
 # 0. Gardien : pas de veille, ecran allume, demarrage automatique, Chrome rouvert s'il est ferme, diagnostic pour le Coeur.
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-10i'
+$Version = '2026-12-13a'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -237,7 +237,12 @@ if ($partage) {
   $tmp = Join-Path $env:TEMP ('controle-accueil-' + $Moi + '.json')
   [IO.File]::WriteAllText($tmp, ($rapport | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding($false)))
   Move-Item $tmp $fich -Force
-} else { Log 'Dossier Partage hotels introuvable sur le Bureau : resume non envoye.' }
+} else { Log 'Dossier Partage hotels introuvable sur le Bureau : resume envoye seulement au Coeur.' }
+# 13/12/2026 : le resume part aussi directement au Coeur (ne depend plus du dossier partage)
+try {
+  $corps = [Text.Encoding]::UTF8.GetBytes(($rapport | ConvertTo-Json -Depth 6))
+  Invoke-WebRequest -Uri 'https://200-234-73-222.sslip.io/bras/rapport' -Method Post -Body $corps -ContentType 'application/json; charset=utf-8' -TimeoutSec 30 -UseBasicParsing | Out-Null
+} catch { Log ('Resume non recu par le Coeur : ' + $_.Exception.Message) }
 
 # ---- 5. Mise a jour automatique (une fois par heure) ----
 $derniere = $null; try { $derniere = [datetime]::Parse($etat['maj']) } catch {}

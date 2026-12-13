@@ -753,6 +753,22 @@ class App(BaseHTTPRequestHandler):
                     out.append(dict(f, sha256=hashlib.sha256(b).hexdigest().upper(), taille=len(b)))
                 except Exception: pass
             return self.envoyer(200, json.dumps({"ok": True, "fichiers": out}, ensure_ascii=False), "application/json; charset=utf-8")
+        if ch == "/bras/rapport":
+            # 13/12/2026 : chaque ordinateur envoie aussi son rapport directement au Coeur (sans dossier partage).
+            # Pas de donnees clients (numeros de reservation + empreintes seulement). Taille et nom controles.
+            if self.command != "POST": return self.envoyer(405, "POST", "text/plain; charset=utf-8")
+            try:
+                r = json.loads(self.corps_brut(400000).decode("utf-8-sig"))
+                if not isinstance(r, dict): raise ValueError("forme")
+                pc = str(r.get("ordinateur") or "").upper()
+                if not re.fullmatch(r"[A-Z0-9-]{3,20}", pc): raise ValueError("nom")
+                d2 = os.path.join(DATA, "bras-rapports"); os.makedirs(d2, exist_ok=True)
+                tmp = os.path.join(d2, pc + ".tmp")
+                with open(tmp, "w", encoding="utf-8") as h: json.dump(r, h, ensure_ascii=False)
+                os.replace(tmp, os.path.join(d2, pc + ".json"))
+                return self.envoyer(200, '{"ok":true}', "application/json")
+            except Exception:
+                return self.envoyer(400, '{"ok":false}', "application/json")
         nom = ch[len("/bras/f/"):] if ch.startswith("/bras/f/") else ""
         if nom and nom in {f["nom"] for f in liste.get("fichiers", [])}:
             with open(os.path.join(d, nom), "rb") as h: b = h.read()
