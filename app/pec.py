@@ -219,7 +219,18 @@ def premier_du_mois_suivant(d):
 # dans Amenitiz, faite par le robot de Chrome (connexion Amenitiz de l'ordinateur), avec la chambre choisie ici,
 # le nombre de nuits de l'e-mail et le commentaire « N° // 115 » (ou Conseil Departemental, ou Prefecture).
 # Le robot verifie d'abord dans Amenitiz que la personne n'y est pas deja (jamais de doublon).
-CHAMBRES_SOCIAL = [156, 155, 154, 157, 153, 150, 149, 148, 147, 146, 145, 144, 142, 141, 140, 101, 102, 103, 104]  # jamais de bungalow, jamais 139/143 (premium)
+CHAMBRES_SOCIAL = [156, 155, 154, 157, 153, 150, 149, 148, 147, 146, 145, 144, 142, 141, 140, 101, 102, 103, 104]  # (ancienne liste, plus utilisee)
+# 14/12/2026 (Ivo) : la chambre suit le nombre de personnes, comme les regles des chambres (chambres.py) :
+#  1-2 pers. -> Superieure ; 3 -> Triple (101-103) ; 4 -> Familiale (104, 153, 105, 106) ; 5 et plus -> 151.
+#  Si complet, on monte d'une taille (jamais plus petit). Jamais de bungalow, jamais de Premium (139/143).
+#  Une chambre est prise si elle est occupee sur UNE des nuits (toutes les reservations, meme a venir, envoyees par Pamiers).
+SOC_SUP = [156, 155, 154, 157, 150, 149, 148, 147, 146, 145, 144, 142, 141, 140]
+SOC_TRI = [103, 101, 102]; SOC_FAM = [104, 153, 105, 106]; SOC_F5 = [151]
+def chaine_social(personnes):
+    if personnes <= 2: return [SOC_SUP, SOC_TRI, SOC_FAM, SOC_F5]
+    if personnes == 3: return [SOC_TRI, SOC_FAM, SOC_F5]
+    if personnes == 4: return [SOC_FAM, SOC_F5]
+    return [SOC_F5]
 LIBELLE = {"115": "Facture Sandra 115", "CD": "Conseil Départemental // Facture Sandra Conseil Départemental", "PREF": "Préfecture"}
 MOIS = {"janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6, "juillet": 7, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12}
 
@@ -248,11 +259,27 @@ def lire_texte_libre(e):
     enfants = len(re.findall(r"\benfants?\b|\bbebe\b|\bnourrisson\b", n)) > 0
     return {"nom": nom, "du": debut, "au": fin, "enfant": enfants}
 
-def chambre_libre(presents, deja_pris):
-    occ = set(deja_pris)
-    for c in presents:
-        for x in re.findall(r"(?<!\d)(1\d\d)(?!\d)", re.sub(r"(?i)an[cs]ien+\s*\d{3}", "", c.get("commentaire", ""))): occ.add(int(x))
-    return next((n for n in CHAMBRES_SOCIAL if n not in occ), None)
+def occupation():
+    """Chambres occupees (n, arrivee, depart) de toutes les reservations de La Rocade (ecrit par chambres.py a chaque envoi de Pamiers)."""
+    occ = []
+    for n, a, b in lire("/data/chambres/occupation.json", []):
+        try: occ.append((int(n), date.fromisoformat(a), date.fromisoformat(b)))
+        except Exception: pass
+    return occ
+
+def chambre_libre(presents, deja_pris, du=None, au=None, personnes=1):
+    """deja_pris : [(n, du, au)] choisis dans ce meme passage."""
+    occ = occupation() + [x for x in deja_pris if isinstance(x, tuple)]
+    if not occupation():  # secours : clients presents seulement
+        for c in presents:
+            for x in re.findall(r"(?<!\d)(1\d\d)(?!\d)", re.sub(r"(?i)an[cs]ien+\s*\d{3}", "", c.get("commentaire", ""))):
+                occ.append((int(x), date.min, date.max))
+    du = du or date.today(); au = au or du + timedelta(days=1)
+    libre = lambda n: not any(x == n and du < b and a < au for x, a, b in occ)
+    for g in chaine_social(personnes):
+        for n in g:
+            if libre(n): return n
+    return None
 
 def creations(mails, presents, auj):
     """Liste des reservations a creer (cle unique : jamais deux fois la meme)."""
@@ -288,11 +315,12 @@ def creations(mails, presents, auj):
             if cle in faits or cle in robot and robot[cle].get("ok"): continue
             if any(o["cle"] == cle for o in out): continue
             arrivee = max(c["du"], auj)
-            ch = chambre_libre(presents, pris)
-            if ch: pris.append(ch)
+            nbp = max(1, c.get("adultes", 1)) + c.get("enfants", 0)
+            ch = chambre_libre(presents, pris, arrivee, c["au"], nbp)
+            if ch: pris.append((ch, arrivee, c["au"]))
             out.append({"type": "creer", "cle": cle, "organisme": e["organisme"], "nom": c["nom"].upper(), "prenom": c["prenom"],
                         "arrivee": arrivee.isoformat(), "depart": c["au"].isoformat(), "nuits": (c["au"] - arrivee).days,
-                        "adultes": max(1, c.get("adultes", 1)), "enfants": c.get("enfants", 0), "chambre": ch,
+                        "adultes": max(1, c.get("adultes", 1)), "enfants": c.get("enfants", 0), "chambre": ch, "personnes": nbp,
                         "commentaire": f"{ch or '?'} OK // {LIBELLE[e['organisme']]} // {c['nom'].upper()} {c['prenom']} // créé auto (e-mail du {e['quand'][8:10]}/{e['quand'][5:7]})",
                         "email": e["objet"][:100]})
     return out, pb

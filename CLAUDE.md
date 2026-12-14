@@ -9,3 +9,8 @@
 ## Règle d'Ivo (12/12/2026) : « facture Sandra » toujours dans le commentaire
 - Toute réservation 115 ou Conseil Départemental que Claude crée ou modifie doit garder « FACTURE SANDRA 115 » (ou « Facture Sandra Conseil Départemental ») dans le commentaire. Vérifier avant d'envoyer un ordre « commentaire » : le nouveau texte REMPLACE l'ancien.
 - Filet de sécurité dans `app/chambres.py` (`avec_sandra`) : le Cœur le rajoute tout seul à chaque envoi de Pamiers.
+
+## Règle d'Ivo (14/12/2026) : plus jamais de doublon, chambre selon le nombre de personnes (115 / Département)
+- Création automatique (`app/pec.py`) : 1-2 pers. → Supérieure, 3 → Triple (101-103), 4 → Familiale (104, 153, 105, 106), 5+ → 151 ; si complet on monte, jamais plus petit ; jamais bungalow ni Premium. Occupation de TOUTES les réservations (même à venir) lue dans `/data/chambres/occupation.json` (écrit par `chambres.py`).
+- `/api/amz/jobs2` : une seule création à la fois, donnée à un seul robot, pas redonnée avant 15 min (`encours.json`).
+- `chambres.doublons` : même nom sur des nuits qui se chevauchent → alerte « DOUBLON » à Ivo.

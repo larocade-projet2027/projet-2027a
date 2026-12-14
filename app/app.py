@@ -4,6 +4,8 @@
 import hashlib, hmac, html, json, os, re, secrets, smtplib, ssl, time, urllib.error, urllib.parse, urllib.request
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import threading as _th
+VERROU_PEC = _th.Lock()  # 14/12/2026 : une seule creation 115 / Departement a la fois
 
 DATA = "/data"
 PAGES = "/srv/telephone"
@@ -699,9 +701,16 @@ class App(BaseHTTPRequestHandler):
         if ch == "/api/amz/jobs2":
             # Nouveaux travaux (09/12/2026) : creer les reservations 115 / Departement / Prefecture lues dans les e-mails
             e = P.lire(P.chemin("etat.json"), {}); faits = set(P.lire(P.chemin("faits.json"), []))
-            jobs = [j for j in e.get("creer", []) if j["cle"] not in faits and not (robot.get(j["cle"]) or {}).get("ok")
-                    and (robot.get(j["cle"]) or {}).get("essais", 0) < 3]
-            return J({"jobs": jobs[:3]})
+            # 14/12/2026 : un doublon a ete cree (deux robots, ou un nouvel essai avant qu'Amenitiz montre la 1re creation).
+            # Desormais : UNE creation a la fois, donnee a UN seul robot, et pas redonnee avant 15 minutes.
+            with VERROU_PEC:
+                enc = P.lire(P.chemin("encours.json"), {}); now = time.time()
+                enc = {k: v for k, v in enc.items() if now - v < 86400}
+                jobs = [j for j in e.get("creer", []) if j["cle"] not in faits and not (robot.get(j["cle"]) or {}).get("ok")
+                        and (robot.get(j["cle"]) or {}).get("essais", 0) < 3 and now - enc.get(j["cle"], 0) > 900][:1]
+                for j in jobs: enc[j["cle"]] = now
+                P.ecrire(P.chemin("encours.json"), enc)
+            return J({"jobs": jobs})
         if ch == "/api/amz/jobs3":
             # 10/12/2026 : mettre chaque reservation sur la ligne de sa vraie chambre dans le planning Amenitiz
             import chambres as C

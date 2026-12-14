@@ -22,7 +22,7 @@ async function amzCreerPage(j) {
     // 1. deja la ? (meme nom, sejour qui touche ces nuits, pas annule)
     const t = await (await fetch('/fr/admin/inject-reservations?' + new URLSearchParams({ 'search[search_term]': j.nom.split(' ')[0] }),
       { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/javascript, */*' } })).text();
-    const ids = [...new Set([...t.matchAll(/booking_(\d+)/g)].map(m => m[1]))].slice(0, 15);
+    const ids = [...new Set([...t.matchAll(/booking_(\d+)/g)].map(m => m[1]))].slice(0, 30);
     for (const id of ids) {
       const b = (await json('/fr/api/v1/bookings/' + id)).data || {};
       if (b.status !== 'cancelled' && b.arrival_date < j.depart && b.departure_date > j.arrivee) return { ok: true, info: 'déjà dans Amenitiz (rien créé, réf. ' + b.reference + ')' };
@@ -31,9 +31,15 @@ async function amzCreerPage(j) {
     const dispo = await json('/fr/api/v1/manual_bookings/v2/wizard/availability?' + new URLSearchParams({ arrival_date: j.arrivee, departure_date: j.depart, rate_plan_id: '1217', new_manual_booking: 'true' }));
     const types = Object.values(dispo.rooms || {}).filter(x => x.available > 0 && (x.individual_rooms || []).length);
     const exact = types.find(x => x.individual_rooms.some(r => String(r.number) === String(j.chambre)));
-    const pref = exact || types.find(x => /Sup[ée]rieure/i.test(x.name) && !/PMR/i.test(x.name)) || types.find(x => !/Premium|PMR/i.test(x.name));
+    // 14/12/2026 (Ivo) : si la chambre choisie par le Coeur n'est plus libre, une chambre assez grande pour le nombre de personnes,
+    // la plus petite possible (jamais une familiale pour une personne seule), jamais Premium / PMR / bungalow.
+    const nbp = (j.personnes || ((j.adultes || 1) + (j.enfants || 0)));
+    const bungalow = r => Number(r.number) >= 161 && Number(r.number) <= 167;
+    const ok = types.filter(x => !/Premium|PMR/i.test(x.name) && (x.max_adults || 2) >= nbp && x.individual_rooms.some(r => !bungalow(r)))
+      .sort((a, b) => (a.max_adults || 2) - (b.max_adults || 2));
+    const pref = exact || ok[0];
     if (!pref) return { ok: false, info: 'Amenitiz : aucune chambre disponible pour ces dates' };
-    const ir = (pref.individual_rooms.find(r => String(r.number) === String(j.chambre)) || pref.individual_rooms[0]);
+    const ir = (pref.individual_rooms.find(r => String(r.number) === String(j.chambre)) || pref.individual_rooms.find(r => !bungalow(r)));
     // 3. creation (sans e-mail au client)
     const corps = { booking: { arrival_date: j.arrivee, departure_date: j.depart, rate_plan_id: 1217,
       client: { first_name: j.prenom || '-', last_name: j.nom + ' ' + (j.organisme === 'CD' ? 'Conseil Départemental' : j.organisme === 'PREF' ? 'Préfecture' : '115'), client_type: 'human' },
@@ -65,7 +71,9 @@ async function robotPec(SERVEUR, CLE) {
       finally { if (tab) { try { await chrome.tabs.remove(tab.id); } catch (e) {} } }
       // commentaire sur la page Accueil de Pamiers (lu par les factures, la feuille du menage et le Coeur)
       if (res.ok && res.ref) {
-        try { await fetch('http://localhost:8767/api/commentaire?hotel=rocade', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: res.ref, texte: j.commentaire }) }); } catch (e) {}
+        // le numero au debut du commentaire = la chambre vraiment donnee par Amenitiz (14/12/2026)
+        const com = res.chambre ? String(j.commentaire || '').replace(/^\s*(\d{3}|\?)/, res.chambre) : j.commentaire;
+        try { await fetch('http://localhost:8767/api/commentaire?hotel=rocade', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: res.ref, texte: com }) }); } catch (e) {}
       }
       console.log('[Projet 2027] robot 115/Département', j.nom, res);
       await fetch(SERVEUR + '/api/amz/resultat', { method: 'POST', headers: { 'Content-Type': 'text/plain' },

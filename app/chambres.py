@@ -85,6 +85,8 @@ def decider(resas, reservees, auj=None):
         fin = min(co, auj) if ci <= auj else co
         if fin <= auj and (n not in usure or usure[n] < fin): usure[n] = fin
     ecrire(chemin("usure.json"), {str(k): v.isoformat() for k, v in sorted(usure.items())})
+    # 14/12/2026 : occupation de toutes les chambres, lue par pec.py pour choisir la chambre des nouveaux 115 / Departement
+    ecrire(chemin("occupation.json"), [[n, a.isoformat(), b.isoformat()] for n, a, b in occ if b >= auj])
     libre = lambda n, ci, co: not any(x == n and ci < b and a < co for x, a, b in occ)
     ecrits, ordres, pb = [], [], []
     for r in sorted([r for r in resas if "_ci" in r], key=lambda r: r["_ci"]):
@@ -145,6 +147,7 @@ def recevoir(f):
         try: n, j = str(l).split(";")[:2]; res.append((int(n), date.fromisoformat(j.strip()[:10])))
         except Exception: pass
     ecrits, ordres, pb = decider(resas, res)
+    pb += doublons(resas)
     robot = lire(chemin("robot.json"), {})
     ordres = [o for o in ordres if not (robot.get(o["cle"]) or {}).get("ok") and (robot.get(o["cle"]) or {}).get("essais", 0) < 3]
     for o in ordres:
@@ -179,6 +182,27 @@ def recevoir(f):
             journal.append({"quand": datetime.now().strftime("%d/%m %H:%M"), "texte": f"Facture Sandra {org} rajouté : réf. {r['id']}"})
             ecrire(chemin("journal.json"), journal[-300:])
     return {"ok": True, "ecrire": ecr}
+
+# ----- Doublons (Ivo, 14/12/2026 : « il ne faut plus que ca arrive ») -----
+# Deux reservations pas annulees, au meme nom (sans « 115 », « Mme »...), dont les sejours se chevauchent :
+# on previent Ivo tout de suite (une seule fois), avec les deux references, pour annuler celle en trop.
+def _nom_cle(r):
+    t = _n((r.get("nom") or "") + " " + (r.get("entreprise") or ""))
+    t = re.sub(r"\b(115|mme|mr|m|madame|monsieur|mlle|conseil|departemental|departement|prefecture|facture|sandra|special)\b", " ", t)
+    return " ".join(sorted(w for w in re.findall(r"[a-z]{2,}", t)))
+def doublons(resas):
+    vus, pb = {}, []
+    for r in resas:
+        if re.search(r"cancel|annul", (r.get("statut") or "").lower()): continue
+        ci, co = jour(r.get("ci", "")), jour(r.get("co", ""))
+        k = _nom_cle(r)
+        if not (ci and co and k) or co <= date.today(): continue
+        for x in vus.get(k, []):
+            if x["ci"] < co and ci < x["co"]:
+                a, b = sorted([str(x["id"]), str(r.get("id"))])
+                pb.append({"cle": f"doublon-{a}-{b}", "texte": f"⚠️ DOUBLON dans Amenitiz : {(r.get('nom') or '?').strip()} est enregistré 2 fois sur les mêmes nuits (réf. {a} et {b}). Il faut annuler celle en trop."})
+        vus.setdefault(k, []).append({"id": r.get("id"), "ci": ci, "co": co})
+    return pb
 
 def jobs():
     e = lire(chemin("etat.json"), {}); robot = lire(chemin("robot.json"), {})
