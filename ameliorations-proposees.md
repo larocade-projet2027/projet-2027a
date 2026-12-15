@@ -16,3 +16,6 @@ Statut : proposée / acceptée / faite / refusée / plus tard
 - 14/12/2026 — Suivi des paiements 115 / Département : le Cœur rapproche les virements reçus avec les factures envoyées, prévient si une facture n'est pas payée après 45 jours et prépare la relance — proposée (demande un accès en lecture à la banque)
 - 14/12/2026 — Facture VosFactures bloquée : le Cœur dit en clair pourquoi elle bloque (client, prix, connexion) et la refait lui-même le lendemain, au lieu de juste compter « 1 bloquée » — proposée
 - 14/12/2026 — Feuille du ménage imprimée chaque matin sur la Brother de Pamiers : départs, arrivées, changements de chambre faits par le robot la veille — proposée
+- 15/12/2026 — Zéro nuit oubliée : chaque matin, le Cœur compare les nuits dormies la veille (page Accueil) avec les factures et prévisions (115, Département, Soirée étape, sociétés) et signale toute nuit sans facture — proposée
+- 15/12/2026 — Redémarrage de nuit des ordinateurs : quand Windows attend un redémarrage, le Cœur le fait vers 4 h du matin, vérifie que tout est reparti et prévient seulement si ça échoue — proposée (demande d'activer une fois l'ouverture automatique de Windows)
+- 15/12/2026 — Dîner proposé avant l'arrivée : la veille, e-mail aux clients directs et sociétés avec la carte du restaurant et un bouton pour réserver leur table — proposée (Ivo valide le texte une fois)

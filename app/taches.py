@@ -171,7 +171,8 @@ def tache_menu(r, mode):
 def signaler(cle, problemes, r, sujet, conseil=""):
     """Previent Ivo UNE fois quand un probleme apparait, et une fois quand il est regle."""
     inc = lire(INCIDENTS, {}); avant = inc.get(cle, [])
-    if problemes and problemes != avant:
+    fixe = lambda l: [re.sub(r"\d+ min\b", "", x) for x in l]  # « depuis 602 min » change a chaque passage : pas un nouveau probleme
+    if problemes and fixe(problemes) != fixe(avant):
         envoyer_mail(r, POUR_IVO, f"⚠️ Projet 2027 : {sujet}", "Bonjour Ivo,\n\n" + "\n".join("- " + p for p in problemes) + f"\n\n{conseil}\n\nLe serveur Projet 2027")
     elif not problemes and avant:
         envoyer_mail(r, POUR_IVO, f"✅ Projet 2027 : {sujet} — c'est réglé", "Bonjour Ivo,\n\nLe problème signalé est réglé. Tout remarche.\n\nLe serveur Projet 2027")

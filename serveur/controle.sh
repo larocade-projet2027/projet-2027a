@@ -99,7 +99,11 @@ fi
 # 6. Etat affiche sur la page telephone
 mkdir -p /var/lib/projet2027
 LISTE=""
-for P in "${PROBLEMES[@]}"; do LISTE="${LISTE:+$LISTE,}\"$P\""; done
+# 15/12/2026 : guillemets et \ proteges, sinon un message d'erreur qui en contient rend etat.json illisible (controle vide)
+for P in "${PROBLEMES[@]}"; do
+  P=$(printf '%s' "$P" | tr '\000-\037' ' '); P=${P//\\/\\\\}; P=${P//\"/\\\"}
+  LISTE="${LISTE:+$LISTE,}\"$P\""
+done
 VERSION=$(git -C "$DOSSIER" log -1 --format='%cd' --date=format:'%d/%m/%Y %H:%M' 2>/dev/null || echo "?")
 ALLUME=$(uptime -p 2>/dev/null | sed -e 's/up //' -e 's/weeks\?/sem./' -e 's/days\?/j/' -e 's/hours\?/h/' -e 's/minutes\?/min/')
 printf '{"date":"%s","problemes":[%s],"disque":%s,"allume":"%s","version":"%s"}\n' \
