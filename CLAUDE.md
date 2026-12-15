@@ -14,3 +14,7 @@
 - Création automatique (`app/pec.py`) : 1-2 pers. → Supérieure, 3 → Triple (101-103), 4 → Familiale (104, 153, 105, 106), 5+ → 151 ; si complet on monte, jamais plus petit ; jamais bungalow ni Premium. Occupation de TOUTES les réservations (même à venir) lue dans `/data/chambres/occupation.json` (écrit par `chambres.py`).
 - `/api/amz/jobs2` : une seule création à la fois, donnée à un seul robot, pas redonnée avant 15 min (`encours.json`).
 - `chambres.doublons` : même nom sur des nuits qui se chevauchent → alerte « DOUBLON » à Ivo.
+
+## Décision d'Ivo (15/12/2026) : le Cœur fait et envoie les factures 115
+- `app/facturation115.py`, tâche `envoi115` à 08 h 20 le 15 (séjour 01→16) et le dernier jour du mois (16→01) : prévision du Cœur → vraies factures VosFactures → un seul PDF → envoi GMX par le pont (`/api/pont/envois` ; destinataires recopiés à Pamiers du dernier envoi 115, jamais dans le dépôt).
+- Proformas déjà préparées : transformées seulement si elles correspondent à 100 % à la prévision ; sinon rien n'est créé, Ivo est prévenu et l'ancienne tâche Claude (08 h 41) reste le secours. Vraies factures déjà faites : le Cœur ne fait rien. Jamais deux fois le même envoi.

@@ -29,7 +29,7 @@ TACHES = [
     ("pec", "115 / Département / Préfecture : e-mails lus, réservations créées et dates changées dans Amenitiz (toutes les 15 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(7, 23) for m in (5, 20, 35, 50)], "reel"),
     ("secretaire", "Secrétaire du matin (échéances)", lambda d: True, ["07:45"], "reel"),
     ("prepa115", "Factures 115 : préparation", lambda d: d.day in (13, 28), ["10:40"], "essai"),
-    ("envoi115", "Factures 115 : envoi à Sabine et Elodie", lambda d: d.day == 15 or d == dernier_jour(d), ["08:45"], "essai"),
+    ("envoi115", "Factures 115 : faites et envoyées par le Cœur à Sabine et Élodie (un seul PDF)", lambda d: d.day == 15 or d == dernier_jour(d), ["08:20"], "reel"),
     ("prepacd", "Factures Département : préparation", lambda d: d.day == 27, ["11:25"], "essai"),
     ("envoicd", "Factures Département : envoi", lambda d: d == dernier_jour(d), ["09:15"], "essai"),
     ("veille", "Surveillance des réponses attendues (Sandra / Chorus Pro…)", lambda d: True, [f"{h:02d}:23" for h in range(8, 22)], "reel"),
@@ -118,6 +118,14 @@ def tache_prevision(cat):
                          f"Bonjour Ivo,\n\nCe que le serveur préparerait (rien n'est créé, c'est un essai à comparer avec la préparation habituelle) :\n\n{detail}\n\nTotal : {tot:.2f} €\n\nLe serveur Projet 2027")
         return f"{sum(1 for x in l if x.get('total'))} factures prévues, {tot:.2f} € ({mode})."
     return f
+
+def tache_envoi115(r, mode):
+    # Decision d'Ivo du 15/12/2026 : le Coeur fait et envoie lui-meme les factures 115 (voir facturation115.py).
+    import facturation115 as F
+    return F.tache(r, mode, envoyer_mail, POUR_IVO)
+
+# Taches passees en vrai par decision d'Ivo : le mode garde dans l'etat (ancien « essai ») ne compte plus.
+MODES_FORCES = {"envoi115": "reel"}
 
 def tache_envoi_essai(nom):
     def f(r, mode): return f"Envoi {nom} : mode essai, rien envoyé (l'ancienne tâche de Claude s'en charge encore)."
@@ -574,11 +582,11 @@ def tache_cles(r, mode):
     return "✅ Codes VosFactures et Gmail OK" + (" (" + " ; ".join(faits) + ")" if faits else "")
 
 FONCTIONS = {"cles": tache_cles, "menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
-             "envoi115": tache_envoi_essai("115"), "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes, "robotcodes": tache_robot_codes, "relances": lambda r, mode: __import__("relances").tache(r, mode),
+             "envoi115": tache_envoi115, "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes, "robotcodes": tache_robot_codes, "relances": lambda r, mode: __import__("relances").tache(r, mode),
              "prospection": lambda r, mode: __import__("prospection").tache(r, mode, envoyer_mail, POUR_IVO)}
 
 def lancer(cle, r):
-    e = etat(); t = e.setdefault(cle, {}); mode = t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)
+    e = etat(); t = e.setdefault(cle, {}); mode = MODES_FORCES.get(cle) or t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)
     try:
         if not r.get("gmail_code"): raise RuntimeError("code Gmail absent dans les Réglages")
         res = FONCTIONS[cle](r, mode); t.update(dernier=datetime.now().strftime("%d/%m %H:%M"), resultat=res, ok=True)

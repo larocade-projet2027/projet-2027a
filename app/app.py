@@ -166,13 +166,18 @@ def prevision(cat):
             lignes.append({"nom": p.get("name"), "detail": (f"Chambre {x['chambre']} - {x['nom']}" if (p.get("name") or "").lower().startswith("chambre") else p.get("description")),
                            "quantite": q, "prix_ttc": px, "tva": p.get("tax"), "total": round(q * px, 2)})
         out.append({"modele": mod["modele"] + " (nuit ajoutée)", "chambre": f"Chambre {x['chambre']}", "personne": x["nom"], "nuits": n,
-                    "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ajout": True})
+                    "lignes": lignes, "total": round(sum(l["total"] for l in lignes), 2), "ajout": True,
+                    "jours": [str(du + timedelta(days=i)) for i in range(n)]})
     if cat == "115":
         try: out = clients_selon_pec(out, debut, fin)
         except Exception as x: out.append({"modele": "?", "erreur": f"clients selon les prises en charge : {x}"})
         try: repas_selon_pec(out, debut, fin)
         except Exception as x: out.append({"modele": "?", "erreur": f"repas selon les prises en charge : {x}"})
     for o in out:
+        # pour la facturation automatique (facturation115.py) : nuits exactes et titre de la facture modele
+        if o.get("_jours"): o["jours"] = sorted(str(j) for j in o["_jours"])
+        elif o.get("total") and o.get("nuits") and not o.get("jours"): o["jours"] = [str(debut + timedelta(days=i)) for i in range(int(o["nuits"]))]
+        if o.get("_d") and o["_d"].get("title"): o["titre_modele"] = o["_d"]["title"]
         for k in ("_d", "_q0", "_jours", "_mots"): o.pop(k, None)
     return debut, fin, out
 
@@ -624,6 +629,17 @@ class App(BaseHTTPRequestHandler):
             R.pont_contact(); return J(R.a_imprimer())
         if ch == "/api/pont/fait" and m == "POST":
             f = json.loads(self.corps_brut() or b"{}"); R.marquer_imprime(int(f["numero"]), f.get("ok"), f.get("info", "")); return J({"ok": True})
+        if ch == "/api/pont/envois":
+            # Factures 115 faites par le Coeur : le pont depose le PDF et le fichier .envoi a Pamiers (facturation115.py)
+            import facturation115 as F; return J(F.envois_pour_pont())
+        if ch == "/api/pont/envoi-pdf":
+            import facturation115 as F
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); b = F.pdf_pour_pont(q.get("nom", [""])[0])
+            return self.envoyer(200, b, "application/pdf") if b else self.envoyer(404, "{}", "application/json")
+        if ch == "/api/pont/envois-etat" and m == "POST":
+            import facturation115 as F, taches as T
+            f = json.loads(self.corps_brut() or b"{}")
+            return J({"ok": F.etat_du_pont(f.get("nom"), f.get("etat"), reglages(), T.envoyer_mail, T.POUR_IVO)})
         if ch == "/api/pont/carte":
             if m == "POST":
                 try: R.enregistrer_carte(self.corps_brut(), "pamiers"); return J({"ok": True, "empreinte": R.empreinte(R.carte_octets())})

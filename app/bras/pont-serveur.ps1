@@ -5,7 +5,7 @@
 #  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
 # Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-12c'
+$VERSION = '2026-12-15a'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $LOCAL = 'http://localhost:8765'
 $root = 'C:\CommandeQR'
@@ -390,6 +390,52 @@ function Extras-Page() {
   }
 }
 
+# Factures 115 faites par le Coeur (15/12/2026) : le Coeur prepare un seul PDF + le texte de l'e-mail ;
+# ici on depose le PDF dans data\factures-115 et le fichier data\envois\<nom>.envoi (envoye par accueil.ps1, boite GMX),
+# puis on renvoie le resultat au Coeur. Jamais deux fois le meme envoi.
+function Envois-Serveur() {
+  $jobs = @((Serveur-Get '/api/pont/envois' | ConvertFrom-Json) | ForEach-Object { $_ })
+  if ($jobs.Count -eq 0) { return }
+  $ed = Join-Path $data 'envois'; $fd = Join-Path $data 'factures-115'
+  foreach ($d in @($ed, $fd)) { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d | Out-Null } }
+  foreach ($j in $jobs) {
+    if ($null -eq $j -or ([string]$j.nom) -notmatch '^[\w\-]+$') { continue }
+    $nom = [string]$j.nom
+    $fenv = Join-Path $ed ($nom + '.envoi'); $res = Join-Path $ed ($nom + '.resultat.txt')
+    $dejaEnvoye = @(Get-ChildItem -Path (Join-Path $ed 'envoyes') -Filter ('*_' + $nom + '.envoi') -File -ErrorAction SilentlyContinue).Count -gt 0
+    if ([string]$j.etat -eq 'a_deposer') {
+      if ($dejaEnvoye -or (Test-Path $fenv) -or (Test-Path $res)) {
+        $null = Serveur-Post '/api/pont/envois-etat' $utf8.GetBytes((@{ nom = $nom; etat = 'DEJA : un envoi du meme nom existe deja a Pamiers' } | ConvertTo-Json -Compress))
+        Log ('Envoi ' + $nom + ' : deja fait a Pamiers, pas de doublon'); continue
+      }
+      $w = Client; $pdf = $w.DownloadData($SERVEUR + '/api/pont/envoi-pdf?nom=' + $nom)
+      if ((Sha $pdf) -ne [string]$j.sha) { Log ('ERREUR envoi ' + $nom + ' : PDF abime au telechargement, nouvel essai plus tard'); continue }
+      $pn = [string]$j.pdf_nom
+      if ($pn -notmatch '^[\w\-. ]+\.pdf$') { Log ('ERREUR envoi ' + $nom + ' : nom de PDF refuse'); continue }
+      [IO.File]::WriteAllBytes((Join-Path $fd $pn), $pdf)
+      # destinataires recopies du dernier envoi 115 parti (ils ne sont pas dans le depot public)
+      $e = [string]$j.envoi_texte | ConvertFrom-Json
+      if (@($e.a).Count -eq 0) {
+        $prec = Get-ChildItem -Path (Join-Path $ed 'envoyes') -Filter '*_factures-115-*.envoi' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if (-not $prec) { Log ('ERREUR envoi ' + $nom + ' : aucun envoi 115 precedent pour recopier les destinataires'); continue }
+        $p = [IO.File]::ReadAllText($prec.FullName, $utf8) | ConvertFrom-Json
+        if (@($p.a).Count -eq 0) { Log ('ERREUR envoi ' + $nom + ' : destinataires introuvables'); continue }
+        $e.a = @($p.a); $e.cc = @($p.cc)
+      }
+      [IO.File]::WriteAllText($fenv, (ConvertTo-Json -InputObject $e -Depth 5), $utf8)
+      $null = Serveur-Post '/api/pont/envois-etat' $utf8.GetBytes((@{ nom = $nom; etat = 'depose' } | ConvertTo-Json -Compress))
+      Log ('Envoi ' + $nom + ' depose (' + $pn + ')')
+    } elseif ([string]$j.etat -eq 'depose') {
+      if (Test-Path $res) {
+        $t = ([IO.File]::ReadAllText($res, $utf8)).Trim()
+        if ($t.StartsWith('EN ATTENTE')) { continue }
+        $null = Serveur-Post '/api/pont/envois-etat' $utf8.GetBytes((@{ nom = $nom; etat = $t } | ConvertTo-Json -Compress))
+        Log ('Envoi ' + $nom + ' : ' + $t)
+      }
+    }
+  }
+}
+
 Log ('Pont demarre (version ' + $VERSION + ')')
 $tour = 0; $erreurs = 0
 $moi = $MyInvocation.MyCommand.Path; $maDate = (Get-Item $moi).LastWriteTime
@@ -411,6 +457,7 @@ while ($true) {
     if ($tour % 12 -eq 1) { try { Codes-Ordre } catch { Log ('ERREUR ordre robot des codes : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 5) { try { Diag-LM } catch { Log ('ERREUR diagnostic LM : ' + $_.Exception.Message) } }
     if ($tour % 120 -eq 11) { try { Extras-Page } catch { Log ('ERREUR nuits en plus : ' + $_.Exception.Message) } }
+    if ($tour % 12 -eq 8) { try { Envois-Serveur } catch { Log ('ERREUR envois du Coeur : ' + $_.Exception.Message) } }
     if ($erreurs -gt 0) { Log 'Serveur de nouveau joignable.' }
     $erreurs = 0
   } catch {
