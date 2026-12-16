@@ -52,7 +52,7 @@ for pc in sorted(set(NOMS) | set(rapports)):
         problemes.append(f"Factures automatiques {nom} : {dg['factures_bloquees']} facture(s) VosFactures bloquee(s) (3 essais ou plus)")
     if age < 20 * 60 and (dg.get("attribution_aucune") or 0) > 0:
         problemes.append(f"Attribution des chambres {nom} : aucune chambre libre trouvee pour {dg['attribution_aucune']} reservation(s) aujourd'hui")
-    for x in (dg.get("factures_retirees_24h") or [])[:3]:
+    for x in list(dict.fromkeys(dg.get("factures_retirees_24h") or []))[:3]:  # 16/12/2026 : la meme facture n'est signalee qu'une fois
         problemes.append(f"Factures automatiques {nom} : facture retiree de la file ({x}) - a verifier dans VosFactures")
     if journee and age > limite:
         problemes.append(f"Page Accueil {nom} : aucune nouvelle depuis {int(age // 60)} min (ordinateur eteint, endormi ou bloque au redemarrage ?)")
