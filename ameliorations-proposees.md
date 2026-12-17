@@ -22,3 +22,6 @@ Statut : proposée / acceptée / faite / refusée / plus tard
 - 16/12/2026 — Tous les programmes de l'ordinateur de Pamiers rangés dans le Cœur (le programme des factures automatiques n'est pas dans le dépôt) : réparation possible même sans accès à l'ordinateur, réinstallation rapide s'il tombe en panne — proposée
 - 16/12/2026 — Contrôle du soir sans ouvrir l'ordinateur : Pamiers envoie chaque jour au Cœur un résumé de son journal (erreurs, imprimante, échecs du robot), sans nom de client — proposée
 - 16/12/2026 — Taxe de séjour prête chaque mois : le Cœur compte les nuits et les personnes par hôtel et prépare les chiffres à déclarer — proposée (Ivo vérifie et valide la déclaration)
+- 17/12/2026 — Longs séjours payés en plusieurs fois : le Cœur compte les nuits déjà payées et prévient la veille du jour où le paiement s'arrête, avec le montant à demander — proposée
+- 17/12/2026 — Contrôle des prix 2027 : en janvier, le Cœur vérifie chaque facture 115, Département et Soirée étape (nuits de 2026 à l'ancien prix, nuits de 2027 au nouveau) et prévient avant l'envoi si un prix est faux — proposée
+- 17/12/2026 — Mode « hôtel calme » pour La Métairie : pas d'alerte si un ordinateur est éteint et qu'aucun client n'est prévu ; alerte seulement si une arrivée approche et que l'ordinateur est toujours éteint — proposée
