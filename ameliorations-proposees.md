@@ -25,3 +25,6 @@ Statut : proposée / acceptée / faite / refusée / plus tard
 - 17/12/2026 — Longs séjours payés en plusieurs fois : le Cœur compte les nuits déjà payées et prévient la veille du jour où le paiement s'arrête, avec le montant à demander — proposée
 - 17/12/2026 — Contrôle des prix 2027 : en janvier, le Cœur vérifie chaque facture 115, Département et Soirée étape (nuits de 2026 à l'ancien prix, nuits de 2027 au nouveau) et prévient avant l'envoi si un prix est faux — proposée
 - 17/12/2026 — Mode « hôtel calme » pour La Métairie : pas d'alerte si un ordinateur est éteint et qu'aucun client n'est prévu ; alerte seulement si une arrivée approche et que l'ordinateur est toujours éteint — proposée
+- 18/12/2026 — Clients fidèles Booking vers le direct : le Cœur repère les clients qui reviennent souvent par Booking/Agoda et prépare une offre « tarif direct » (moins cher pour eux, sans commission pour l'hôtel) — proposée (Ivo valide le texte une fois)
+- 18/12/2026 — Sauvegarde du Cœur chaque nuit hors du serveur (Google Drive), avec un essai de remise en route chaque semaine : rien n'est perdu si le serveur tombe en panne — proposée
+- 18/12/2026 — Bilan du restaurant chaque soir : à partir des commandes du menu QR, nombre de couverts, chiffre du jour et plats les plus vendus, envoyé à Ivo une fois par semaine — proposée
