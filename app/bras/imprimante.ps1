@@ -4,7 +4,7 @@
 # Premiere fois : il cree sa cle secrete (data\imprimante-cle.txt, jamais dans le depot) et s'inscrit aupres du Coeur.
 # Lance et surveille par le gardien (accueil-gardien.ps1) ; une seule copie a la fois. Journal : data\imprimante.log
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-19c'
+$VERSION = '2026-12-19d'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $data = Join-Path $root 'data'
@@ -80,6 +80,60 @@ function LecteurPdf {
   return $null
 }
 
+# Impression sans aucun logiciel PDF : Windows lit le PDF (Windows.Data.Pdf) et l'imprime comme des images (19/12/2026)
+$script:winrtPret = $false
+function WinRT() {
+  if ($script:winrtPret) { return }
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  Add-Type -AssemblyName System.Drawing
+  $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+  $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
+  $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+  $ms = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 }
+  $script:asTaskOp = @($ms | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+  $script:asTaskAct = @($ms | Where-Object { $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]
+  $script:winrtPret = $true
+}
+function AttendreOp($op, [Type]$t) { $task = $script:asTaskOp.MakeGenericMethod($t).Invoke($null, @($op)); $null = $task.Wait(-1); return $task.Result }
+function AttendreAct($op) { $task = $script:asTaskAct.Invoke($null, @($op)); $null = $task.Wait(-1) }
+function ImprimerWindows([string]$f, [string]$nomImp) {
+  WinRT
+  $fichier = AttendreOp ([Windows.Storage.StorageFile]::GetFileFromPathAsync($f)) ([Windows.Storage.StorageFile])
+  $doc = AttendreOp ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($fichier)) ([Windows.Data.Pdf.PdfDocument])
+  $script:pagesImg = New-Object System.Collections.ArrayList
+  for ($i = 0; $i -lt [int]$doc.PageCount; $i++) {
+    $page = $doc.GetPage([uint32]$i)
+    $opt = New-Object Windows.Data.Pdf.PdfPageRenderOptions
+    $opt.DestinationWidth = [uint32][Math]::Min(2480, [Math]::Max(800, [double]$page.Size.Width * 300 / 72))
+    $flux = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+    AttendreAct ($page.RenderToStreamAsync($flux, $opt))
+    $flux.Seek(0)
+    $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($flux)
+    $mem = New-Object System.IO.MemoryStream
+    $net.CopyTo($mem); $mem.Position = 0
+    $null = $script:pagesImg.Add([System.Drawing.Image]::FromStream($mem))
+    $page.Dispose()
+  }
+  if ($script:pagesImg.Count -eq 0) { throw 'PDF vide' }
+  $script:pageNo = 0
+  $pd = New-Object System.Drawing.Printing.PrintDocument
+  $pd.PrinterSettings.PrinterName = $nomImp
+  $pd.DocumentName = [IO.Path]::GetFileName($f)
+  $pd.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+  $pd.add_PrintPage({
+    param($s, $e)
+    $img = $script:pagesImg[$script:pageNo]
+    $zone = $e.PageBounds
+    $ech = [Math]::Min([double]$zone.Width / [double]$img.Width, [double]$zone.Height / [double]$img.Height)
+    $w = [int]([double]$img.Width * $ech); $h = [int]([double]$img.Height * $ech)
+    $x = [int](([double]$zone.Width - $w) / 2); $y = [int](([double]$zone.Height - $h) / 2)
+    $e.Graphics.DrawImage($img, (New-Object System.Drawing.Rectangle($x, $y, $w, $h)))
+    $script:pageNo++
+    $e.HasMorePages = ($script:pageNo -lt $script:pagesImg.Count)
+  })
+  try { $pd.Print() } finally { $pd.Dispose(); foreach ($im in $script:pagesImg) { $im.Dispose() } }
+}
+
 function Tour() {
   $liste = Imprimantes
   $imp = Choisir $liste
@@ -110,7 +164,7 @@ function Tour() {
       for ($c = 1; $c -le $copies; $c++) {
         if ($rd -and $rd -like '*Sumatra*') { Start-Process -FilePath $rd -ArgumentList @('-silent', '-print-to', ('"' + $nomImp + '"'), ('"' + $f + '"')) -WindowStyle Hidden }
         elseif ($rd) { Start-Process -FilePath $rd -ArgumentList @('/n', '/t', ('"' + $f + '"'), ('"' + $nomImp + '"')) -WindowStyle Minimized }
-        else { Start-Process -FilePath $f -Verb PrintTo -ArgumentList ('"' + $nomImp + '"') -WindowStyle Minimized }
+        else { ImprimerWindows $f $nomImp }
         Start-Sleep -Seconds 8
       }
       Set-Content -Path $fait -Value (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') -Encoding UTF8
