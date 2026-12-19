@@ -24,8 +24,9 @@ DEFAUTS = {
     "client_115": "224377004, 288803423",
     "client_cd": "108938952",
     "sms_login": "",
+    "httpsms_de": "",
 }
-SECRETS_CHAMPS = ("vf_cle", "gmail_code", "sms_mdp", "autres_boites", "qonto_login", "qonto_cle")
+SECRETS_CHAMPS = ("vf_cle", "gmail_code", "sms_mdp", "httpsms_cle", "autres_boites", "qonto_login", "qonto_cle")
 
 def lire(f, d):
     try:
@@ -425,9 +426,29 @@ def sms_diagnostic(r):
         return f"{len(n)} caractères, {deb}{', '.join(genre)}{net}"
     return f"Identifiant : {d(r.get('sms_login'))}<br>Mot de passe : {d(r.get('sms_mdp'), False)}"
 
+def envoyer_httpsms(r, num, texte):
+    """SMS envoye par l'application httpSMS du telephone de l'hotel (cle API httpsms.com, gratuit jusqu'a 200 SMS/mois)."""
+    de = numero_fr(r.get("httpsms_de") or "")
+    if len(de) < 11: raise RuntimeError("numéro du téléphone de l'hôtel manquant (Réglages, case 3 bis)")
+    corps = json.dumps({"content": texte, "from": de, "to": num, "encrypted": False}).encode()
+    req = urllib.request.Request("https://api.httpsms.com/v1/messages/send", data=corps, method="POST",
+                                 headers={"Content-Type": "application/json", "Accept": "application/json",
+                                          "x-api-key": sms_nettoyer(r["httpsms_cle"]), "User-Agent": "Mozilla/5.0 (Projet2027; La Rocade)"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as h: return json.load(h)
+    except urllib.error.HTTPError as e:
+        try: detail = e.read().decode("utf-8", "ignore")[:200]
+        except Exception: detail = ""
+        if e.code == 401: raise RuntimeError("clé httpSMS refusée " + detail)
+        raise RuntimeError(f"httpSMS a répondu {e.code} {detail}")
+
 def envoyer_sms(r, numero, texte):
-    """SMS envoye par l'application SMS Gateway du telephone d'Ivo (mode Cloud)."""
+    """SMS : par httpSMS si sa cle est enregistree, sinon par SMS Gateway (mode Cloud)."""
     import base64
+    if r.get("httpsms_cle"):
+        num = numero_fr(numero)
+        if len(num) < 11 or not texte: raise RuntimeError("numéro ou message vide")
+        return envoyer_httpsms(r, num, texte)
     if not (r.get("sms_login") and r.get("sms_mdp")): raise RuntimeError("application SMS Gateway pas encore reliée (Réglages, case 3)")
     num = numero_fr(numero)
     if len(num) < 11 or not texte: raise RuntimeError("numéro ou message vide")
@@ -622,6 +643,8 @@ class App(BaseHTTPRequestHandler):
 <a class="gros gris" href="https://myaccount.google.com/apppasswords" target=_blank>Ouvrir la page Google du code spécial</a>
 {champ("sms_login", "3. SMS Gateway : identifiant (Username)", "Dans l'application SMS Gateway du téléphone : rubrique « Cloud server », ligne Username")}
 {champ("sms_mdp", "3. SMS Gateway : mot de passe (Password)", "Même rubrique, ligne Password")}
+{champ("httpsms_cle", "3 bis. httpSMS : clé (API Key)", "Sur httpsms.com, page Settings, ligne API Key. Si elle est remplie, les SMS partent par httpSMS.")}
+{champ("httpsms_de", "3 bis. httpSMS : numéro de la carte SIM du téléphone de l'hôtel", "Exemple : 07 12 34 56 78")}
 {champ("autres_boites", "4. Autres boîtes Gmail à lire (secrétaire, Agoda…)", "Une boîte à la fois : l'adresse, un espace, puis le code (ou mot de passe). Exemple : maseho81170@gmail.com abcd efgh ijkl mnop — puis « Enregistrer ». Les boîtes déjà mises sont gardées. Pour RETIRER une boîte : l'adresse, un espace, puis un tiret « - ».")}
 {champ("qonto_login", "5. Qonto : identifiant API (login)", "Qonto → Paramètres → Intégrations et partenariats → Clé API : ligne « Identifiant ». Lecture seule.")}
 {champ("qonto_cle", "5. Qonto : clé secrète API", "Même page Qonto : ligne « Clé secrète ». Sert seulement à voir les paiements reçus.")}
@@ -1214,7 +1237,7 @@ class App(BaseHTTPRequestHandler):
             try:
                 envoyer_sms(r, num, txt); msg = f"<p class=ok>✅ SMS envoyé au {html.escape(num)}.</p>"
             except Exception as e: msg = f"<p class=ko>❌ SMS pas envoyé : {html.escape(str(e))[:200]}</p>"
-        etat = ("<p class=ok>✅ Application reliée</p><p><small>" + sms_diagnostic(r) + "</small></p>") if r.get("sms_login") and r.get("sms_mdp") else "<p class=ko>Application pas encore reliée : voir les Réglages (case 3).</p>"
+        etat = ("<p class=ok>✅ httpSMS relié (téléphone " + html.escape(r.get("httpsms_de") or "?") + ")</p>") if r.get("httpsms_cle") else ("<p class=ok>✅ Application reliée</p><p><small>" + sms_diagnostic(r) + "</small></p>") if r.get("sms_login") and r.get("sms_mdp") else "<p class=ko>Application pas encore reliée : voir les Réglages (case 3).</p>"
         corps = (f'<div class=carte>{msg}{etat}<form method=post><input type=hidden name=essai value=1><button class="gros vert">📱 Envoyer un SMS d\'essai à Ivo</button></form></div>'
                  '<div class=carte><h2>Envoyer un SMS</h2><form method=post><label>Numéro</label><input name=numero placeholder="06 12 34 56 78">'
                  '<label>Message</label><textarea name=texte rows=8 style="width:100%;font-size:18px;padding:12px;border:2px solid #ccc;border-radius:12px"></textarea>'
