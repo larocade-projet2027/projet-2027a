@@ -1258,9 +1258,9 @@ class App(BaseHTTPRequestHandler):
         etat = ("<p class=ok>✅ httpSMS relié (téléphone " + html.escape(r.get("httpsms_de") or "?") + ")</p>") if r.get("httpsms_cle") else ("<p class=ok>✅ Application reliée</p><p><small>" + sms_diagnostic(r) + "</small></p>") if r.get("sms_login") and r.get("sms_mdp") else "<p class=ko>Application pas encore reliée : voir les Réglages (case 3).</p>"
         if r.get("httpsms_cle"):
             try:
-                lignes = "".join(f"<li>{html.escape(str(x.get('created_at',''))[:16].replace('T',' '))} : <b>{html.escape(str(x.get('status','')))}</b> {html.escape(str(x.get('failure_reason') or ''))}</li>" for x in etat_httpsms(r))
+                lignes = "".join(f"<li>{html.escape(str(x.get('created_at',''))[:16].replace('T',' '))} : <b>{html.escape(str(x.get('status','')))}</b> {html.escape(str(x.get('failure_reason') or ''))}</li>" for x in etat_httpsms(r, contact=(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("contact") or ["+33660898417"])[0]))
                 tel = "".join(f"<li>{html.escape(str(t.get('phone_number','')))} — dernière activité {html.escape(str(t.get('updated_at',''))[:16].replace('T',' '))} — appli {html.escape(str(t.get('fcm_token') and 'reliée' or 'PAS reliée'))}</li>" for t in etat_telephone_httpsms(r))
-                etat += f"<p><small>Téléphones vus par httpSMS :</small></p><ul>{tel or '<li>aucun</li>'}</ul><p><small>Derniers SMS vers Ivo :</small></p><ul>{lignes or '<li>aucun</li>'}</ul>"
+                etat += f"<p><small>Téléphones vus par httpSMS :</small></p><ul>{tel or '<li>aucun</li>'}</ul><p><small>Derniers SMS vers ce numéro (Ivo par défaut, sinon ?contact=06…) :</small></p><ul>{lignes or '<li>aucun</li>'}</ul>"
             except Exception as e: etat += f"<p class=ko>État httpSMS illisible : {html.escape(str(e))[:150]}</p>"
         corps = (f'<div class=carte>{msg}{etat}<form method=post><input type=hidden name=essai value=1><button class="gros vert">📱 Envoyer un SMS d\'essai à Ivo</button></form></div>'
                  '<div class=carte><h2>Envoyer un SMS</h2><form method=post><label>Numéro</label><input name=numero placeholder="06 12 34 56 78">'
