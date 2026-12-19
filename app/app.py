@@ -391,7 +391,9 @@ def numero_fr(n):
 
 def sms_nettoyer(v):
     """Enleve ce qui a pu etre copie avec le code : espaces, retours a la ligne, etiquette « Username: »/« Password: »."""
-    v = str(v or "").replace("\u200b", "").strip()
+    import unicodedata
+    v = "".join(c for c in str(v or "") if unicodedata.category(c) not in ("Cf", "Cc", "Zs", "Zl", "Zp") or c == " ")
+    v = unicodedata.normalize("NFKC", v).strip()
     v = re.sub(r"^(username|password|user|login|identifiant|mot de passe)\s*[:=]?\s*", "", v, flags=re.I)
     return re.sub(r"\s+", "", v)
 
@@ -404,7 +406,13 @@ def sms_diagnostic(r):
         if re.search(r"[A-Z]", n): genre.append("majuscules")
         if re.search(r"[a-z]", n): genre.append("minuscules")
         if re.search(r"[0-9]", n): genre.append("chiffres")
-        if re.search(r"[^A-Za-z0-9]", n): genre.append("autres signes")
+        import unicodedata
+        for c in n:
+            if not re.match(r"[A-Za-z0-9]", c):
+                nomc = {"-": "un tiret", "_": "un trait bas", ".": "un point"}.get(c) or ("signe " + unicodedata.name(c, "inconnu").lower())
+                if nomc not in genre: genre.append(nomc)
+        brut_inv = [unicodedata.name(c, hex(ord(c))).lower() for c in brut if unicodedata.category(c) in ("Cf", "Cc", "Zs") and c != " "]
+        if brut_inv: genre.append("caractères invisibles retirés : " + ", ".join(sorted(set(brut_inv))))
         net = "" if brut == n else " (nettoyé : il y avait des espaces ou du texte en trop)"
         deb = f"commence par « {html.escape(n[:1])} », " if debut else ""
         return f"{len(n)} caractères, {deb}{', '.join(genre)}{net}"
