@@ -18,3 +18,8 @@
 ## Décision d'Ivo (15/12/2026) : le Cœur fait et envoie les factures 115
 - `app/facturation115.py`, tâche `envoi115` à 08 h 20 le 15 (séjour 01→16) et le dernier jour du mois (16→01) : prévision du Cœur → vraies factures VosFactures → un seul PDF → envoi GMX par le pont (`/api/pont/envois` ; destinataires recopiés à Pamiers du dernier envoi 115, jamais dans le dépôt).
 - Proformas déjà préparées : transformées seulement si elles correspondent à 100 % à la prévision ; sinon rien n'est créé, Ivo est prévenu et l'ancienne tâche Claude (08 h 41) reste le secours. Vraies factures déjà faites : le Cœur ne fait rien. Jamais deux fois le même envoi.
+
+## Demande d'Ivo (19/12/2026) : « Imprimante Rocade »
+- Quand Ivo dit « imprimante Rocade, imprime ça et ça » : Claude envoie UN e-mail (connecteur Gmail, boîte cordes81170@gmail.com) à comptabilite.larocade@gmail.com, objet « IMPRIMANTE ROCADE – <ce que c'est> », avec les PDF en pièces jointes. Rien d'autre à faire.
+- Le Cœur (`app/impressions.py`, tâche `impressions` toutes les 2 min) garde les PDF dans `/data/impressions` (jamais dans ce dépôt public), le pont de Pamiers (`app/bras/pont-serveur.ps1`, fonction `Impressions`) les imprime sur la Brother MFC-L2730DW, une fois chacun (« 2 exemplaires » dans l'objet = 2 fois, 5 max).
+- Seules les boîtes Gmail d'Ivo sont acceptées (DMARC pass). Ivo reçoit « ✅ Imprimé à La Rocade » sur pic09100 ; s'il attend plus de 15 min ou échoue, il est prévenu. Ivo peut aussi le faire lui-même : transférer un e-mail avec PDF à comptabilite.larocade@gmail.com avec « IMPRIMANTE ROCADE » dans l'objet.

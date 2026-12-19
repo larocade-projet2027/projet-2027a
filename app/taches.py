@@ -42,6 +42,7 @@ TACHES = [
     ("robotcodes", "Robot des codes des chambres prêt (ordinateur de La Rocade allumé, robot installé)", lambda d: True, ["11:47", "20:47"], "reel"),
     ("prospection", "Prospection entreprises La Rocade : 1er e-mail, relances du 11/01 et du 02/02/2027, réponses surveillées", lambda d: True, ["09:35", "14:35"], "reel"),
     ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi (robot relancé si besoin)", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20", "16:20"], "reel"),
+    ("impressions", "Imprimante Rocade : e-mails « IMPRIMANTE ROCADE » lus et PDF imprimés sur la Brother de Pamiers (toutes les 2 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in range(1, 60, 2)], "reel"),
 ]
 
 def etat(): return lire(FICH, {})
@@ -584,7 +585,8 @@ def tache_cles(r, mode):
 
 FONCTIONS = {"cles": tache_cles, "menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
              "envoi115": tache_envoi115, "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes, "robotcodes": tache_robot_codes, "relances": lambda r, mode: __import__("relances").tache(r, mode),
-             "prospection": lambda r, mode: __import__("prospection").tache(r, mode, envoyer_mail, POUR_IVO)}
+             "prospection": lambda r, mode: __import__("prospection").tache(r, mode, envoyer_mail, POUR_IVO),
+             "impressions": lambda r, mode: __import__("impressions").tache(r, mode, envoyer_mail, POUR_IVO, signaler)}
 
 def lancer(cle, r):
     e = etat(); t = e.setdefault(cle, {}); mode = MODES_FORCES.get(cle) or t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)

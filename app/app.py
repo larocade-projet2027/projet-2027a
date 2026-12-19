@@ -640,6 +640,16 @@ class App(BaseHTTPRequestHandler):
             import facturation115 as F, taches as T
             f = json.loads(self.corps_brut() or b"{}")
             return J({"ok": F.etat_du_pont(f.get("nom"), f.get("etat"), reglages(), T.envoyer_mail, T.POUR_IVO)})
+        if ch == "/api/pont/impressions":
+            # 19/12/2026 : Imprimante Rocade (impressions.py) : PDF recus par e-mail, imprimes par le pont sur la Brother
+            import impressions as I; return J(I.pour_pont())
+        if ch == "/api/pont/impression-pdf":
+            import impressions as I
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); b = I.pdf(q.get("id", [""])[0])
+            return self.envoyer(200, b, "application/pdf") if b else self.envoyer(404, "{}", "application/json")
+        if ch == "/api/pont/impression-etat" and m == "POST":
+            import impressions as I
+            f = json.loads(self.corps_brut() or b"{}"); return J({"ok": I.etat_du_pont(str(f.get("id", "")), f.get("etat"))})
         if ch == "/api/pont/carte":
             if m == "POST":
                 try: R.enregistrer_carte(self.corps_brut(), "pamiers"); return J({"ok": True, "empreinte": R.empreinte(R.carte_octets())})

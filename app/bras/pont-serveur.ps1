@@ -5,7 +5,7 @@
 #  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
 # Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-15a'
+$VERSION = '2026-12-19a'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $LOCAL = 'http://localhost:8765'
 $root = 'C:\CommandeQR'
@@ -436,6 +436,71 @@ function Envois-Serveur() {
   }
 }
 
+# ---------- Imprimante Rocade (19/12/2026) ----------
+# Le Coeur recoit par e-mail (objet "IMPRIMANTE ROCADE") des PDF a imprimer (impressions.py).
+# Ici : on les telecharge, on verifie l'empreinte, on les imprime sur la Brother MFC-L2730DW, et on rend le resultat.
+# Jamais deux fois le meme document (fichier .fait). Brother eteinte / hors ligne : on reessaie plus tard.
+function Pont-Brother {
+  try { Add-Type -AssemblyName System.Drawing } catch {}
+  foreach ($p in [System.Drawing.Printing.PrinterSettings]::InstalledPrinters) {
+    $n = ($p -replace '[^A-Za-z0-9]', '').ToLower()
+    if ($n.Contains('mfcl2730dw') -and $n -notmatch 'fax|phone|tele') { return $p }
+  }
+  return $null
+}
+function Pont-LecteurPdf {
+  foreach ($k in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Acrobat.exe', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\AcroRd32.exe', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\AcroRd32.exe', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths\Acrobat.exe')) {
+    try { $v = (Get-ItemProperty -Path $k -ErrorAction Stop).'(default)'; if ($v -and (Test-Path $v)) { return $v } } catch {}
+  }
+  foreach ($p in @("$env:ProgramFiles\Adobe\Acrobat DC\Acrobat\Acrobat.exe", "${env:ProgramFiles(x86)}\Adobe\Acrobat Reader DC\Reader\AcroRd32.exe", "$env:ProgramFiles\Adobe\Acrobat Reader DC\Reader\AcroRd32.exe")) { if ($p -and (Test-Path $p)) { return $p } }
+  return $null
+}
+function Impression-Etat($id, $etat) {
+  $null = Serveur-Post '/api/pont/impression-etat' $utf8.GetBytes((@{ id = $id; etat = $etat } | ConvertTo-Json -Compress))
+}
+function Impressions() {
+  $jobs = @((Serveur-Get '/api/pont/impressions' | ConvertFrom-Json) | ForEach-Object { $_ })
+  if ($jobs.Count -eq 0) { return }
+  $dir = Join-Path $data 'impressions'
+  if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+  $pn = Pont-Brother
+  if (-not $pn) { foreach ($j in $jobs) { if ($j) { Impression-Etat ([string]$j.id) 'ATTENTE : imprimante Brother introuvable sur l''ordinateur' } }; return }
+  try {
+    $wp = @(Get-CimInstance Win32_Printer -ErrorAction Stop | Where-Object { $_.Name -eq $pn })
+    if ($wp.Count -gt 0 -and $wp[0].WorkOffline) { foreach ($j in $jobs) { if ($j) { Impression-Etat ([string]$j.id) 'ATTENTE : Brother hors ligne (eteinte ou debranchee)' } }; return }
+  } catch {}
+  $rd = Pont-LecteurPdf
+  foreach ($j in $jobs) {
+    if ($null -eq $j) { continue }
+    $id = [string]$j.id
+    if ($id -notmatch '^[\w\-]+$') { continue }
+    $fait = Join-Path $dir ($id + '.fait')
+    if (Test-Path $fait) { Impression-Etat $id 'IMPRIME (deja fait avant)'; continue }
+    try {
+      $b = (Client).DownloadData($SERVEUR + '/api/pont/impression-pdf?id=' + $id)
+      if ((Sha $b) -ne [string]$j.sha) { Log ('ERREUR impression ' + $id + ' : PDF abime au telechargement, nouvel essai plus tard'); continue }
+      $nom = ([string]$j.nom) -replace '[^\w\-. ()]', '_'
+      if ($nom -notmatch '\.pdf$') { $nom = $nom + '.pdf' }
+      $f = Join-Path $dir ($id + '_' + $nom)
+      [IO.File]::WriteAllBytes($f, $b)
+      $copies = [int]$j.copies; if ($copies -lt 1) { $copies = 1 }; if ($copies -gt 5) { $copies = 5 }
+      for ($c = 1; $c -le $copies; $c++) {
+        if ($rd) { Start-Process -FilePath $rd -ArgumentList @('/n', '/t', ('"' + $f + '"'), ('"' + $pn + '"')) -WindowStyle Minimized }
+        else { Start-Process -FilePath $f -Verb PrintTo -ArgumentList ('"' + $pn + '"') -WindowStyle Minimized }
+        Start-Sleep -Seconds 8
+      }
+      Set-Content -Path $fait -Value (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') -Encoding UTF8
+      Log ('Imprime sur la Brother : ' + $nom + ' (' + $copies + ' fois)')
+      Impression-Etat $id ('IMPRIME sur ' + $pn)
+    } catch {
+      Log ('ERREUR impression ' + $id + ' : ' + $_.Exception.Message)
+      try { Impression-Etat $id ('ERREUR : ' + $_.Exception.Message) } catch {}
+    }
+  }
+  # Menage : PDF imprimes gardes 7 jours sur l'ordinateur
+  Get-ChildItem -Path $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | Remove-Item -Force -ErrorAction SilentlyContinue
+}
+
 Log ('Pont demarre (version ' + $VERSION + ')')
 $tour = 0; $erreurs = 0
 $moi = $MyInvocation.MyCommand.Path; $maDate = (Get-Item $moi).LastWriteTime
@@ -457,6 +522,7 @@ while ($true) {
     if ($tour % 12 -eq 1) { try { Codes-Ordre } catch { Log ('ERREUR ordre robot des codes : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 5) { try { Diag-LM } catch { Log ('ERREUR diagnostic LM : ' + $_.Exception.Message) } }
     if ($tour % 120 -eq 11) { try { Extras-Page } catch { Log ('ERREUR nuits en plus : ' + $_.Exception.Message) } }
+    if ($tour % 6 -eq 3) { try { Impressions } catch { Log ('ERREUR imprimante Rocade : ' + $_.Exception.Message) } }
     if ($tour % 12 -eq 8) { try { Envois-Serveur } catch { Log ('ERREUR envois du Coeur : ' + $_.Exception.Message) } }
     if ($erreurs -gt 0) { Log 'Serveur de nouveau joignable.' }
     $erreurs = 0
