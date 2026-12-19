@@ -400,13 +400,17 @@ def envoyer_sms(r, numero, texte):
     derniere = None
     for chemin in ("/3rdparty/v1/messages", "/3rdparty/v1/message"):
         req = urllib.request.Request("https://api.sms-gate.app" + chemin, data=corps, method="POST",
-                                     headers={"Content-Type": "application/json", "Authorization": "Basic " + auth})
+                                     headers={"Content-Type": "application/json", "Accept": "application/json", "Authorization": "Basic " + auth,
+                                              "User-Agent": "Mozilla/5.0 (Projet2027; La Rocade) SMSGateClient/1.0"})
         try:
             with urllib.request.urlopen(req, timeout=30) as h: return json.load(h)
         except urllib.error.HTTPError as e:
             derniere = e
             if e.code == 401: raise RuntimeError("identifiant ou mot de passe SMS Gateway refusé")
-            if e.code != 404: raise RuntimeError(f"SMS Gateway a répondu {e.code}")
+            if e.code != 404:
+                try: detail = e.read().decode("utf-8", "ignore")[:150]
+                except Exception: detail = ""
+                raise RuntimeError(f"SMS Gateway a répondu {e.code} {detail}".strip())
     raise RuntimeError(f"SMS Gateway introuvable ({derniere})")
 
 class App(BaseHTTPRequestHandler):
