@@ -4,7 +4,16 @@
 FIN = "Départ avant 12 h. Hôtel non-fumeur.\nBon séjour ! Aide : 06 60 89 84 17"
 EVITER = "ne prenez pas la rampe en face du portail, qui mène au restaurant, et ne montez pas l'escalier"
 
-def texte_sms(prenom, chambre, code, wifi=""):
+OTA = {"booking": "Booking", "expedia": "Expedia", "agoda": "Agoda", "airbnb": "Airbnb", "hotels.com": "Hotels.com", "hrs": "HRS"}
+
+def plateforme(source):
+    """Nom de la plateforme (Booking, Expedia, Agoda…) ou "" si reservation directe Amenitiz (taxe de sejour deja payee)."""
+    t = (source or "").lower()
+    for k, v in OTA.items():
+        if k in t: return v
+    return ""
+
+def texte_sms(prenom, chambre, code, wifi="", source=""):
     ch = str(chambre).strip(); p = (prenom or "").strip()
     bonsoir = f"Bonsoir {p}," if p else "Bonsoir,"
     tete = "Hôtel La Rocade – Pamiers\n"
@@ -22,4 +31,14 @@ def texte_sms(prenom, chambre, code, wifi=""):
         corps = (f"{bonsoir} votre chambre : {ch}, au 1er étage.\nVotre code : {code} puis V. Il ouvre le portail, la porte en haut de l'escalier et votre chambre.\n"
                  "Après le portail, dans la cour, montez l'escalier marqué « Chambres – Entrée de nuit ». En haut, tapez votre code + V pour ouvrir la porte : votre chambre est à cet étage.")
     w = f"\nCode Wi-Fi : {wifi.strip()}" if (wifi or "").strip() else ""
-    return tete + corps + w + "\n" + FIN
+    taxe = "\nTaxe de séjour : 0,78 € par personne et par nuit, à régler au départ (espèces ou carte)." if plateforme(source) else ""
+    return tete + corps + w + "\n" + FIN.replace("\nBon séjour", taxe + "\nBon séjour")
+
+def texte_infos(source=""):
+    """2e SMS : petit-dejeuner, restaurant, et (plateformes seulement) demande de commentaire."""
+    t = ("Hôtel La Rocade – À savoir\n"
+         "Petit-déjeuner buffet tous les jours de 6 h 30 à 9 h 30 : 10,90 €.\n"
+         "Restaurant le soir à partir de 19 h, sur réservation (commandes jusqu'à 21 h). Fermé le dimanche.")
+    p = plateforme(source)
+    if p: t += f"\nVous avez aimé votre séjour ? Un petit commentaire sur {p} nous aiderait beaucoup. Merci !"
+    return t
