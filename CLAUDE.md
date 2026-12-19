@@ -30,3 +30,9 @@
 - Téléphone de l'hôtel : Motorola à l'étage de La Métairie, avec sa carte SIM et l'appli httpSMS (APK officiel GitHub NdoleStudio). Clé et numéro dans Réglages, case 3 bis (jamais dans ce dépôt).
 - Page `/sms` : SMS d'essai à Ivo + état des derniers SMS et du téléphone. Contrôle automatique : tâche `telsms` (4 fois par jour) → alerte à Ivo via `signaler`.
 - Ivo : TOUJOURS lui écrire en français. Pour le téléphone de l'hôtel (pas de Claude dessus) : QR codes affichés, instructions très courtes.
+
+## Programme fidélité La Rocade (décision d'Ivo, 19/12/2026)
+- Toutes les nuits comptent (réservations directes Amenitiz ET Booking, Expedia, Agoda…), par client, dans la même année.
+- Après 10 nuits passées et payées dans l'année, la 11e nuit est offerte.
+- Annoncé dans le 2e SMS aux clients (`app/sms_clients.py`, `texte_infos`). Compteur des nuits par client : À CONSTRUIRE dans le Cœur (jamais de nom de client dans ce dépôt public).
+- Textes des SMS clients validés par Ivo le 19/12/2026 : `app/sms_clients.py` (accès selon la chambre 101-106 / étage, code Wi-Fi depuis les Réglages, taxe de séjour 0,78 € par adulte et par nuit seulement pour les plateformes, 2e SMS petit-déjeuner / restaurant / fidélité / commentaire pour les plateformes). Envoi automatique du soir : À BRANCHER.
