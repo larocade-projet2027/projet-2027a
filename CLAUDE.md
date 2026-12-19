@@ -24,3 +24,9 @@
 - Le Cœur (`app/impressions.py`, tâche `impressions` toutes les 2 min) garde les PDF dans `/data/impressions` (jamais dans ce dépôt public), le pont de Pamiers (`app/bras/pont-serveur.ps1`, fonction `Impressions`) les imprime sur la Brother MFC-L2730DW, une fois chacun (« 2 exemplaires » dans l'objet = 2 fois, 5 max).
 - Seules les boîtes Gmail d'Ivo sont acceptées (DMARC pass). Ivo reçoit « ✅ Imprimé à La Rocade » sur pic09100 ; s'il attend plus de 15 min ou échoue, il est prévenu. Ivo peut aussi le faire lui-même : transférer un e-mail avec PDF à comptabilite.larocade@gmail.com avec « IMPRIMANTE ROCADE » dans l'objet.
 - Depuis le 19/12/2026 (soir), même chose pour La Métairie : objet « IMPRIMANTE METAIRIE RECEPTION » (ordinateur HOTELMETAIRIE) ou « IMPRIMANTE METAIRIE ETAGE » (DESKTOP-TKO2OLM). Ces ordinateurs utilisent `app/bras/imprimante.ps1` (lancé par le gardien, imprimante par défaut de l'ordinateur, ou celle écrite dans `data\imprimante-nom.txt`), inscrit une fois auprès du Cœur avec sa propre clé (`/api/imprimante/*`). État visible sur `/sante` → `imprimantes_metairie`.
+
+## SMS aux clients (19/12/2026) : téléphone de l'hôtel + httpSMS
+- Le Cœur envoie les SMS par httpSMS (`envoyer_sms` dans `app/app.py`, prioritaire si la clé httpSMS est enregistrée ; SMS Gateway capcom6 abandonné : compte refusé « Unauthorized »).
+- Téléphone de l'hôtel : Motorola à l'étage de La Métairie, avec sa carte SIM et l'appli httpSMS (APK officiel GitHub NdoleStudio). Clé et numéro dans Réglages, case 3 bis (jamais dans ce dépôt).
+- Page `/sms` : SMS d'essai à Ivo + état des derniers SMS et du téléphone. Contrôle automatique : tâche `telsms` (4 fois par jour) → alerte à Ivo via `signaler`.
+- Ivo : TOUJOURS lui écrire en français. Pour le téléphone de l'hôtel (pas de Claude dessus) : QR codes affichés, instructions très courtes.

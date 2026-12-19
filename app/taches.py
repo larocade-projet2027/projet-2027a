@@ -42,6 +42,7 @@ TACHES = [
     ("robotcodes", "Robot des codes des chambres prêt (ordinateur de La Rocade allumé, robot installé)", lambda d: True, ["11:47", "20:47"], "reel"),
     ("prospection", "Prospection entreprises La Rocade : 1er e-mail, relances du 11/01 et du 02/02/2027, réponses surveillées", lambda d: True, ["09:35", "14:35"], "reel"),
     ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi (robot relancé si besoin)", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20", "16:20"], "reel"),
+    ("telsms", "Téléphone SMS de l'hôtel (httpSMS) : relié, allumé, SMS bien partis — contrôle 4 fois par jour", lambda d: True, ["08:57", "12:57", "17:57", "19:42"], "reel"),
     ("impressions", "Imprimante Rocade : e-mails « IMPRIMANTE ROCADE » lus et PDF imprimés sur la Brother de Pamiers (toutes les 2 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in range(1, 60, 2)], "reel"),
 ]
 
@@ -586,7 +587,36 @@ def tache_cles(r, mode):
 FONCTIONS = {"cles": tache_cles, "menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
              "envoi115": tache_envoi115, "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes, "robotcodes": tache_robot_codes, "relances": lambda r, mode: __import__("relances").tache(r, mode),
              "prospection": lambda r, mode: __import__("prospection").tache(r, mode, envoyer_mail, POUR_IVO),
+             "telsms": tache_telsms,
              "impressions": lambda r, mode: __import__("impressions").tache(r, mode, envoyer_mail, POUR_IVO, signaler)}
+
+def tache_telsms(r, mode):
+    """Controle du telephone SMS de l'hotel : cle httpSMS valable, telephone inscrit, signe de vie recent, derniers SMS pas en echec."""
+    import app as A, urllib.request, urllib.parse
+    if not r.get("httpsms_cle"): return "httpSMS pas encore relié (rien à contrôler)"
+    pb = []
+    try:
+        tels = A.etat_telephone_httpsms(r)
+        de = A.numero_fr(r.get("httpsms_de") or "")
+        if not any(t.get("phone_number") == de for t in tels): pb.append("le téléphone de l'hôtel n'est plus inscrit dans httpSMS (application déconnectée ?)")
+        elif not any(t.get("phone_number") == de and t.get("fcm_token") for t in tels): pb.append("l'application httpSMS du téléphone n'est plus reliée")
+        try:
+            q = urllib.parse.urlencode({"owner": de, "limit": 1, "skip": 0})
+            req = urllib.request.Request("https://api.httpsms.com/v1/heartbeats?" + q, headers={"Accept": "application/json", "x-api-key": A.sms_nettoyer(r["httpsms_cle"]), "User-Agent": "Mozilla/5.0 (Projet2027; La Rocade)"})
+            with urllib.request.urlopen(req, timeout=30) as h: hb = json.load(h).get("data") or []
+            if hb:
+                quand = datetime.fromisoformat(str(hb[0].get("timestamp") or hb[0].get("created_at")).replace("Z", "+00:00"))
+                ecart = (datetime.now(quand.tzinfo) - quand).total_seconds() / 60
+                if ecart > 180: pb.append(f"le téléphone de l'hôtel ne donne plus signe de vie depuis {int(ecart)} min (éteint, plus de batterie ou plus d'internet ?)")
+        except Exception: pass
+        for m in A.etat_httpsms(r, n=3):
+            if str(m.get("status")) == "failed" and str(m.get("created_at", ""))[:10] == datetime.utcnow().strftime("%Y-%m-%d"):
+                pb.append("un SMS d'essai n'est pas parti : " + str(m.get("failure_reason") or "")[:150]); break
+    except Exception as x:
+        pb.append(f"httpSMS ne répond pas ou refuse la clé : {str(x)[:150]}")
+    signaler("telsms", pb, r, "le téléphone SMS de l'hôtel a un problème",
+             "Vérifiez que le téléphone de l'hôtel est branché, allumé, avec le Wi-Fi, et que l'application httpSMS est ouverte. En attendant, les clients reçoivent leur code par e-mail.")
+    return "⚠️ " + " ; ".join(pb) if pb else "✅ Téléphone SMS relié"
 
 def lancer(cle, r):
     e = etat(); t = e.setdefault(cle, {}); mode = MODES_FORCES.get(cle) or t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)
