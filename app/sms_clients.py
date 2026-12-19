@@ -1,0 +1,23 @@
+# SMS aux clients qui arrivent tard (textes valides par Ivo le 19/12/2026).
+# Un seul code (4 chiffres puis V) ouvre le portail, la porte « Entrée de nuit » (étage) et la chambre.
+FIN = "Départ avant 12 h. Hôtel non-fumeur.\nBon séjour ! Aide : 06 60 89 84 17"
+EVITER = "ne prenez pas la rampe en face du portail, qui mène au restaurant, et ne montez pas l'escalier"
+
+def texte_sms(prenom, chambre, code):
+    ch = str(chambre).strip(); p = (prenom or "").strip()
+    bonsoir = f"Bonsoir {p}," if p else "Bonsoir,"
+    tete = "Hôtel La Rocade – Pamiers\n"
+    if ch in ("101", "102"):
+        corps = (f"{bonsoir} votre chambre : {ch}, au rez-de-chaussée.\nVotre code : {code} puis V. Il ouvre le portail et votre chambre.\n"
+                 "Après le portail, allez au pied de l'escalier et tournez à droite. Ne montez pas l'escalier : votre chambre est là.")
+    elif ch in ("105", "106"):
+        corps = (f"{bonsoir} votre chambre : {ch}, au rez-de-chaussée (accès PMR).\nVotre code : {code} puis V. Il ouvre le portail et votre chambre.\n"
+                 f"Après le portail, {EVITER}. Allez jusqu'à l'entrée de la réception et continuez : juste après la réception, prenez la rampe PMR, votre chambre est là.")
+    elif ch in ("103", "104"):
+        corps = (f"{bonsoir} votre chambre : {ch}, au rez-de-chaussée.\nVotre code : {code} puis V. Il ouvre le portail et votre chambre.\n"
+                 f"Après le portail, {EVITER}. Allez jusqu'à l'entrée de la réception et continuez. Juste après la réception, au début de la rampe PMR, ne la montez pas : "
+                 "tournez à droite et suivez le petit trottoir en béton sur environ 5 mètres. Votre chambre est là.")
+    else:
+        corps = (f"{bonsoir} votre chambre : {ch}, au 1er étage.\nVotre code : {code} puis V. Il ouvre le portail, la porte « Entrée de nuit » et votre chambre.\n"
+                 "Après le portail, passez la porte « Entrée de nuit » et montez l'escalier jusqu'au 1er étage : votre chambre est à cet étage.")
+    return tete + corps + "\n" + FIN
