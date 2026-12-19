@@ -1,5 +1,5 @@
 # SMS aux clients qui arrivent tard (textes valides par Ivo le 19/12/2026).
-# Un seul code (4 chiffres puis V) ouvre le portail, la porte « Entrée de nuit » (étage) et la chambre.
+# Un seul code (4 chiffres puis V) ouvre le portail, la porte en haut de l'escalier « Chambres – Entrée de nuit » (étage) et la chambre.
 FIN = "Départ avant 12 h. Hôtel non-fumeur.\nBon séjour ! Aide : 06 60 89 84 17"
 EVITER = "ne prenez pas la rampe en face du portail, qui mène au restaurant, et ne montez pas l'escalier"
 
@@ -18,6 +18,6 @@ def texte_sms(prenom, chambre, code):
                  f"Après le portail, {EVITER}. Allez jusqu'à l'entrée de la réception et continuez. Juste après la réception, au début de la rampe PMR, ne la montez pas : "
                  "tournez à droite et suivez le petit trottoir en béton sur environ 5 mètres. Votre chambre est là.")
     else:
-        corps = (f"{bonsoir} votre chambre : {ch}, au 1er étage.\nVotre code : {code} puis V. Il ouvre le portail, la porte « Entrée de nuit » et votre chambre.\n"
-                 "Après le portail, passez la porte « Entrée de nuit » et montez l'escalier jusqu'au 1er étage : votre chambre est à cet étage.")
+        corps = (f"{bonsoir} votre chambre : {ch}, au 1er étage.\nVotre code : {code} puis V. Il ouvre le portail, la porte en haut de l'escalier et votre chambre.\n"
+                 "Après le portail, dans la cour, montez l'escalier marqué « Chambres – Entrée de nuit ». En haut, tapez votre code + V pour ouvrir la porte : votre chambre est à cet étage.")
     return tete + corps + "\n" + FIN
