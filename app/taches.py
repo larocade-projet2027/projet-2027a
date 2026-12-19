@@ -587,7 +587,6 @@ def tache_cles(r, mode):
 FONCTIONS = {"cles": tache_cles, "menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
              "envoi115": tache_envoi115, "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes, "robotcodes": tache_robot_codes, "relances": lambda r, mode: __import__("relances").tache(r, mode),
              "prospection": lambda r, mode: __import__("prospection").tache(r, mode, envoyer_mail, POUR_IVO),
-             "telsms": tache_telsms,
              "impressions": lambda r, mode: __import__("impressions").tache(r, mode, envoyer_mail, POUR_IVO, signaler)}
 
 def tache_telsms(r, mode):
@@ -617,6 +616,8 @@ def tache_telsms(r, mode):
     signaler("telsms", pb, r, "le téléphone SMS de l'hôtel a un problème",
              "Vérifiez que le téléphone de l'hôtel est branché, allumé, avec le Wi-Fi, et que l'application httpSMS est ouverte. En attendant, les clients reçoivent leur code par e-mail.")
     return "⚠️ " + " ; ".join(pb) if pb else "✅ Téléphone SMS relié"
+
+FONCTIONS["telsms"] = tache_telsms
 
 def lancer(cle, r):
     e = etat(); t = e.setdefault(cle, {}); mode = MODES_FORCES.get(cle) or t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)
