@@ -43,3 +43,19 @@ def texte_infos(source=""):
     p = plateforme(source)
     if p: t += f"\nVous avez aimé votre séjour ? Un petit commentaire sur {p} nous aiderait beaucoup. Merci !"
     return t
+
+# Regle d'Ivo (20/12/2026) : les 2 SMS partent a TOUS les clients du jour, a partir de 14 h (plus seulement le soir).
+# Reservation MANUELLE : jamais de SMS (donc jamais de code) sauf si le commentaire contient « payé » (paye, PAYE,
+# ou en tcheque « placeno » / « zaplaceno »). Les reservations en ligne (Amenitiz, Booking, Expedia, Agoda...) sont payees.
+HEURE_ENVOI = 14
+
+def _sans_accents(t):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", t or "") if unicodedata.category(c) != "Mn").lower()
+
+def doit_envoyer(source, commentaire):
+    s = _sans_accents(source)
+    if "manuel" in s or "manual" in s:
+        c = _sans_accents(commentaire)
+        return any(m in c for m in ("paye", "placeno"))
+    return True
