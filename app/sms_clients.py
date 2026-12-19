@@ -31,7 +31,7 @@ def texte_sms(prenom, chambre, code, wifi="", source=""):
         corps = (f"{bonsoir} votre chambre : {ch}, au 1er étage.\nVotre code : {code} puis V. Il ouvre le portail, la porte en haut de l'escalier et votre chambre.\n"
                  "Après le portail, dans la cour, montez l'escalier marqué « Chambres – Entrée de nuit ». En haut, tapez votre code + V pour ouvrir la porte : votre chambre est à cet étage.")
     w = f"\nCode Wi-Fi : {wifi.strip()}" if (wifi or "").strip() else ""
-    taxe = "\nTaxe de séjour : 0,78 € par personne et par nuit, à régler au départ (espèces ou carte)." if plateforme(source) else ""
+    taxe = "\nTaxe de séjour : 0,78 € par adulte (18 ans et plus) et par nuit, gratuit pour les enfants. À régler au départ (espèces ou carte)." if plateforme(source) else ""
     return tete + corps + w + "\n" + FIN.replace("\nBon séjour", taxe + "\nBon séjour")
 
 def texte_infos(source=""):
