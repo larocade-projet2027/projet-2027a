@@ -28,3 +28,6 @@ Statut : proposée / acceptée / faite / refusée / plus tard
 - 18/12/2026 — Clients fidèles Booking vers le direct : le Cœur repère les clients qui reviennent souvent par Booking/Agoda et prépare une offre « tarif direct » (moins cher pour eux, sans commission pour l'hôtel) — proposée (Ivo valide le texte une fois)
 - 18/12/2026 — Sauvegarde du Cœur chaque nuit hors du serveur (Google Drive), avec un essai de remise en route chaque semaine : rien n'est perdu si le serveur tombe en panne — proposée
 - 18/12/2026 — Bilan du restaurant chaque soir : à partir des commandes du menu QR, nombre de couverts, chiffre du jour et plats les plus vendus, envoyé à Ivo une fois par semaine — proposée
+- 19/12/2026 — Solde à encaisser avant le départ : chaque soir, le Cœur liste les clients directs / Booking qui partent le lendemain avec un reste à payer dans Amenitiz, affiché sur la page Accueil et envoyé à Ivo — proposée
+- 19/12/2026 — Dossier du comptable prêt chaque mois : le 1er, le Cœur range dans Google Drive, par société (PIC 09, MASEHO), toutes les factures du mois et un petit récapitulatif, prêt à transmettre — proposée
+- 19/12/2026 — Imprimante de secours à La Métairie : si l'ordinateur de la réception dort, le Cœur imprime sur celle de l'étage (et inversement) et dit à Ivo où se trouve la feuille — proposée
