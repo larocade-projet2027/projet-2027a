@@ -4,7 +4,7 @@
 # Premiere fois : il cree sa cle secrete (data\imprimante-cle.txt, jamais dans le depot) et s'inscrit aupres du Coeur.
 # Lance et surveille par le gardien (accueil-gardien.ps1) ; une seule copie a la fois. Journal : data\imprimante.log
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-19b'
+$VERSION = '2026-12-19c'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $data = Join-Path $root 'data'
@@ -41,6 +41,9 @@ function Client() {
   $w.Headers.Add('X-Cle', $cle)
   $w.Headers.Add('Content-Type', 'application/json')
   return $w
+}
+function Signe($m) {
+  try { $null = (New-Object Net.WebClient).DownloadString($SERVEUR + '/api/imprimante/signe?pc=' + [Uri]::EscapeDataString($pc) + '&m=' + [Uri]::EscapeDataString([string]$m)) } catch {}
 }
 function Sha([byte[]]$b) {
   $h = [Security.Cryptography.SHA256]::Create().ComputeHash($b)
@@ -124,6 +127,7 @@ function Tour() {
 # Inscription aupres du Coeur (une seule fois ; ensuite le Coeur reconnait la cle)
 $inscrit = $false
 Log ('Imprimante demarree (version ' + $VERSION + ', ordinateur ' + $pc + ')')
+Signe ('demarre ' + $VERSION)
 $moi = $MyInvocation.MyCommand.Path; $maDate = (Get-Item $moi).LastWriteTime
 $erreurs = 0
 while ($true) {
@@ -131,14 +135,14 @@ while ($true) {
     if (-not $inscrit) {
       $rep = $utf8.GetString((Client).UploadData($SERVEUR + '/api/imprimante/inscription', 'POST', $utf8.GetBytes('{}'))) | ConvertFrom-Json
       if ($rep.ok) { $inscrit = $true; Log 'Inscrit aupres du Coeur' }
-      else { Log 'Inscription refusee par le Coeur (ordinateur non prevu ou autre cle deja inscrite)'; Start-Sleep -Seconds 600; continue }
+      else { Log 'Inscription refusee par le Coeur (ordinateur non prevu ou autre cle deja inscrite)'; Signe 'inscription refusee'; Start-Sleep -Seconds 600; continue }
     }
     Tour
     if ($erreurs -gt 0) { Log 'Coeur de nouveau joignable.' }
     $erreurs = 0
   } catch {
     $erreurs++
-    if ($erreurs -eq 1 -or $erreurs % 90 -eq 0) { Log ('ERREUR : ' + $_.Exception.Message) }
+    if ($erreurs -eq 1 -or $erreurs % 90 -eq 0) { Log ('ERREUR : ' + $_.Exception.Message); Signe ('ERREUR ' + $_.Exception.Message) }
   }
   Start-Sleep -Seconds 20
   try { if ((Get-Item $moi).LastWriteTime -ne $maDate) { Log 'Nouvelle version : redemarrage'; $mutex.ReleaseMutex(); exit 0 } } catch {}

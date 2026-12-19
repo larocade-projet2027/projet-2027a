@@ -628,6 +628,9 @@ class App(BaseHTTPRequestHandler):
         import impressions as I
         J = lambda v, c=200: self.envoyer(c, json.dumps(v, ensure_ascii=False), "application/json; charset=utf-8")
         pc = (self.headers.get("X-Poste") or "").upper(); cle = self.headers.get("X-Cle") or ""
+        if ch == "/api/imprimante/signe":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            I.signe(q.get("pc", [""])[0], q.get("m", [""])[0]); return J({"ok": True})
         if ch == "/api/imprimante/inscription" and m == "POST":
             return J({"ok": I.inscrire(pc, cle)})
         if not I.cle_ok(pc, cle): return J({"ok": False}, 403)

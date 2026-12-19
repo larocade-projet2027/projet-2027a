@@ -176,10 +176,20 @@ def contact(pc, imprimante="", imprimantes=None, version=""):
     ecrire(POSTES_F, ps)
 
 
+def signe(pc, msg):
+    """Signe de vie sans cle (diagnostic seulement, aucune donnee) : ou en est le programme d'impression de cet ordinateur."""
+    pc = str(pc or "").upper()
+    if pc not in POSTES or pc == PAMIERS: return
+    ps = postes(); e = ps.setdefault(pc, {})
+    e["signe"] = datetime.now().strftime("%d/%m %H:%M") + " " + re.sub(r"[^\w .,:;'()/+-]", "", str(msg))[:160]
+    ecrire(POSTES_F, ps)
+
+
 def resume():
     """Pour /sante : etat des imprimantes (pas de nom de document)."""
     ps = postes(); tr = travaux()
-    return {POSTES[pc]: {"vu": (ps.get(pc) or {}).get("vu_txt"), "imprimante": (ps.get(pc) or {}).get("imprimante"),
+    return {POSTES[pc]: {"vu": (ps.get(pc) or {}).get("vu_txt"), "imprimante": (ps.get(pc) or {}).get("imprimante"), "signe": (ps.get(pc) or {}).get("signe"),
+                         "inscrit": bool((ps.get(pc) or {}).get("cle_sha")), "version": (ps.get(pc) or {}).get("version"),
                          "en_attente": sum(1 for t in tr if t["etat"] == "a_imprimer" and poste_de(t) == pc)} for pc in POSTES if pc != PAMIERS}
 
 

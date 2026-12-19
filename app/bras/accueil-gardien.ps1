@@ -187,7 +187,12 @@ while ($true) {
     $impOk = $false
     try { $mx = [System.Threading.Mutex]::OpenExisting('Local\Projet2027Imprimante'); $mx.Dispose(); $impOk = $true } catch {}
     if (-not $impOk) {
-      try { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $impPs + '"')); Log 'Imprimante Projet 2027 (re)lancée' } catch { Log ('ERREUR imprimante : ' + $_.Exception.Message) }
+      $impMsg = 'gardien : imprimante lancee'
+      try { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $impPs + '"')); Log 'Imprimante Projet 2027 (re)lancée' } catch { Log ('ERREUR imprimante : ' + $_.Exception.Message); $impMsg = 'gardien : ERREUR lancement ' + $_.Exception.Message }
+      if (-not $script:impSigne -or ((Get-Date) - $script:impSigne).TotalMinutes -ge 10) {
+        $script:impSigne = Get-Date
+        try { $null = (New-Object Net.WebClient).DownloadString('https://200-234-73-222.sslip.io/api/imprimante/signe?pc=' + [Uri]::EscapeDataString([string]$env:COMPUTERNAME) + '&m=' + [Uri]::EscapeDataString($impMsg)) } catch {}
+      }
     }
   }
   # Robot des codes des chambres (Lock Manager) : lundi et vendredi à partir de 13 h 17, 3 essais au plus, ou à la demande
