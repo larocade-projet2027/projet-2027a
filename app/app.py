@@ -442,6 +442,19 @@ def envoyer_httpsms(r, num, texte):
         if e.code == 401: raise RuntimeError("clé httpSMS refusée " + detail)
         raise RuntimeError(f"httpSMS a répondu {e.code} {detail}")
 
+def etat_httpsms(r, contact="+33660898417", n=5):
+    """Derniers SMS vus par httpSMS (etat + raison d'echec), pour la page SMS et le controle."""
+    de = numero_fr(r.get("httpsms_de") or "")
+    q = urllib.parse.urlencode({"owner": de, "contact": numero_fr(contact), "limit": n, "skip": 0})
+    req = urllib.request.Request("https://api.httpsms.com/v1/messages?" + q, headers={"Accept": "application/json",
+            "x-api-key": sms_nettoyer(r.get("httpsms_cle")), "User-Agent": "Mozilla/5.0 (Projet2027; La Rocade)"})
+    with urllib.request.urlopen(req, timeout=30) as h: return json.load(h).get("data") or []
+
+def etat_telephone_httpsms(r):
+    req = urllib.request.Request("https://api.httpsms.com/v1/phones?limit=10&skip=0", headers={"Accept": "application/json",
+            "x-api-key": sms_nettoyer(r.get("httpsms_cle")), "User-Agent": "Mozilla/5.0 (Projet2027; La Rocade)"})
+    with urllib.request.urlopen(req, timeout=30) as h: return json.load(h).get("data") or []
+
 def envoyer_sms(r, numero, texte):
     """SMS : par httpSMS si sa cle est enregistree, sinon par SMS Gateway (mode Cloud)."""
     import base64
@@ -1238,6 +1251,12 @@ class App(BaseHTTPRequestHandler):
                 envoyer_sms(r, num, txt); msg = f"<p class=ok>✅ SMS envoyé au {html.escape(num)}.</p>"
             except Exception as e: msg = f"<p class=ko>❌ SMS pas envoyé : {html.escape(str(e))[:200]}</p>"
         etat = ("<p class=ok>✅ httpSMS relié (téléphone " + html.escape(r.get("httpsms_de") or "?") + ")</p>") if r.get("httpsms_cle") else ("<p class=ok>✅ Application reliée</p><p><small>" + sms_diagnostic(r) + "</small></p>") if r.get("sms_login") and r.get("sms_mdp") else "<p class=ko>Application pas encore reliée : voir les Réglages (case 3).</p>"
+        if r.get("httpsms_cle"):
+            try:
+                lignes = "".join(f"<li>{html.escape(str(x.get('created_at',''))[:16].replace('T',' '))} : <b>{html.escape(str(x.get('status','')))}</b> {html.escape(str(x.get('failure_reason') or ''))}</li>" for x in etat_httpsms(r))
+                tel = "".join(f"<li>{html.escape(str(t.get('phone_number','')))} — dernière activité {html.escape(str(t.get('updated_at',''))[:16].replace('T',' '))} — appli {html.escape(str(t.get('fcm_token') and 'reliée' or 'PAS reliée'))}</li>" for t in etat_telephone_httpsms(r))
+                etat += f"<p><small>Téléphones vus par httpSMS :</small></p><ul>{tel or '<li>aucun</li>'}</ul><p><small>Derniers SMS vers Ivo :</small></p><ul>{lignes or '<li>aucun</li>'}</ul>"
+            except Exception as e: etat += f"<p class=ko>État httpSMS illisible : {html.escape(str(e))[:150]}</p>"
         corps = (f'<div class=carte>{msg}{etat}<form method=post><input type=hidden name=essai value=1><button class="gros vert">📱 Envoyer un SMS d\'essai à Ivo</button></form></div>'
                  '<div class=carte><h2>Envoyer un SMS</h2><form method=post><label>Numéro</label><input name=numero placeholder="06 12 34 56 78">'
                  '<label>Message</label><textarea name=texte rows=8 style="width:100%;font-size:18px;padding:12px;border:2px solid #ccc;border-radius:12px"></textarea>'
