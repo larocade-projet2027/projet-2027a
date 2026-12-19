@@ -389,13 +389,35 @@ def numero_fr(n):
     if n.startswith("0") and len(n) == 10: n = "+33" + n[1:]
     return n
 
+def sms_nettoyer(v):
+    """Enleve ce qui a pu etre copie avec le code : espaces, retours a la ligne, etiquette « Username: »/« Password: »."""
+    v = str(v or "").replace("\u200b", "").strip()
+    v = re.sub(r"^(username|password|user|login|identifiant|mot de passe)\s*[:=]?\s*", "", v, flags=re.I)
+    return re.sub(r"\s+", "", v)
+
+def sms_diagnostic(r):
+    """Description des codes enregistres SANS les montrer (pour trouver une erreur de recopie)."""
+    def d(v, debut=True):
+        brut = str(v or ""); n = sms_nettoyer(brut)
+        if not n: return "vide"
+        genre = []
+        if re.search(r"[A-Z]", n): genre.append("majuscules")
+        if re.search(r"[a-z]", n): genre.append("minuscules")
+        if re.search(r"[0-9]", n): genre.append("chiffres")
+        if re.search(r"[^A-Za-z0-9]", n): genre.append("autres signes")
+        net = "" if brut == n else " (nettoyé : il y avait des espaces ou du texte en trop)"
+        deb = f"commence par « {html.escape(n[:1])} », " if debut else ""
+        return f"{len(n)} caractères, {deb}{', '.join(genre)}{net}"
+    return f"Identifiant : {d(r.get('sms_login'))}<br>Mot de passe : {d(r.get('sms_mdp'), False)}"
+
 def envoyer_sms(r, numero, texte):
     """SMS envoye par l'application SMS Gateway du telephone d'Ivo (mode Cloud)."""
     import base64
     if not (r.get("sms_login") and r.get("sms_mdp")): raise RuntimeError("application SMS Gateway pas encore reliée (Réglages, case 3)")
     num = numero_fr(numero)
     if len(num) < 11 or not texte: raise RuntimeError("numéro ou message vide")
-    auth = base64.b64encode(f"{r['sms_login']}:{r['sms_mdp']}".encode()).decode()
+    login, mdp = sms_nettoyer(r['sms_login']), sms_nettoyer(r['sms_mdp'])
+    auth = base64.b64encode(f"{login}:{mdp}".encode()).decode()
     corps = json.dumps({"textMessage": {"text": texte}, "phoneNumbers": [num]}).encode()
     derniere = None
     for chemin in ("/3rdparty/v1/messages", "/3rdparty/v1/message"):
@@ -406,7 +428,10 @@ def envoyer_sms(r, numero, texte):
             with urllib.request.urlopen(req, timeout=30) as h: return json.load(h)
         except urllib.error.HTTPError as e:
             derniere = e
-            if e.code == 401: raise RuntimeError("identifiant ou mot de passe SMS Gateway refusé")
+            if e.code == 401:
+                try: detail = e.read().decode("utf-8", "ignore")[:120]
+                except Exception: detail = ""
+                raise RuntimeError("identifiant ou mot de passe SMS Gateway refusé " + detail)
             if e.code != 404:
                 try: detail = e.read().decode("utf-8", "ignore")[:150]
                 except Exception: detail = ""
@@ -1174,7 +1199,7 @@ class App(BaseHTTPRequestHandler):
             try:
                 envoyer_sms(r, num, txt); msg = f"<p class=ok>✅ SMS envoyé au {html.escape(num)}.</p>"
             except Exception as e: msg = f"<p class=ko>❌ SMS pas envoyé : {html.escape(str(e))[:200]}</p>"
-        etat = "<p class=ok>✅ Application reliée</p>" if r.get("sms_login") and r.get("sms_mdp") else "<p class=ko>Application pas encore reliée : voir les Réglages (case 3).</p>"
+        etat = ("<p class=ok>✅ Application reliée</p><p><small>" + sms_diagnostic(r) + "</small></p>") if r.get("sms_login") and r.get("sms_mdp") else "<p class=ko>Application pas encore reliée : voir les Réglages (case 3).</p>"
         corps = (f'<div class=carte>{msg}{etat}<form method=post><input type=hidden name=essai value=1><button class="gros vert">📱 Envoyer un SMS d\'essai à Ivo</button></form></div>'
                  '<div class=carte><h2>Envoyer un SMS</h2><form method=post><label>Numéro</label><input name=numero placeholder="06 12 34 56 78">'
                  '<label>Message</label><textarea name=texte rows=8 style="width:100%;font-size:18px;padding:12px;border:2px solid #ccc;border-radius:12px"></textarea>'
