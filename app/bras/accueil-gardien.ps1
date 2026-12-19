@@ -181,6 +181,12 @@ while ($true) {
       try { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $pontPs + '"')); Log 'Pont Projet 2027 (re)lancé' } catch { Log ('ERREUR pont : ' + $_.Exception.Message) }
     }
   }
+  # Exploration de Lock Manager, lecture seule, une fois par version (19/12/2026, ordinateur de La Rocade)
+  $lmx = Join-Path $root 'explorer-lm.ps1'
+  if (($env:COMPUTERNAME -eq 'DESKTOP-K6P91AR') -and (Test-Path $lmx) -and -not $script:lmxLance) {
+    $script:lmxLance = $true
+    try { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $lmx + '"')); Log 'Exploration Lock Manager lancee' } catch { Log ('ERREUR exploration LM : ' + $_.Exception.Message) }
+  }
   # Imprimante de La Métairie (19/12/2026) : imprime les PDF envoyés par le Cœur (e-mail « IMPRIMANTE METAIRIE … »)
   $impPs = Join-Path $root 'imprimante.ps1'
   if (Test-Path $impPs) {

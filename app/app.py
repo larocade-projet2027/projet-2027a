@@ -561,6 +561,9 @@ class App(BaseHTTPRequestHandler):
         if ch == "/prospection": return self.page_prospection(m)
         if ch == "/collecteur": return self.page_collecteur()
         if ch == "/sms": return self.page_sms(m)
+        if ch == "/lmexplore":
+            t = lire(os.path.join(DATA, "bras-rapports", "LMEXPLORE.json"), None)
+            return self.envoyer(200, json.dumps(t, ensure_ascii=False, indent=1) if t else "pas encore recu", "text/plain; charset=utf-8")
         if ch == "/relances": return self.page_relances(m)
         if ch == "/api/echeances":
             if m == "POST":
