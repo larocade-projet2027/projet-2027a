@@ -25,6 +25,7 @@ DEFAUTS = {
     "client_cd": "108938952",
     "sms_login": "",
     "httpsms_de": "",
+    "wifi_code": "",
 }
 SECRETS_CHAMPS = ("vf_cle", "gmail_code", "sms_mdp", "httpsms_cle", "autres_boites", "qonto_login", "qonto_cle")
 
@@ -658,6 +659,7 @@ class App(BaseHTTPRequestHandler):
 {champ("sms_mdp", "3. SMS Gateway : mot de passe (Password)", "Même rubrique, ligne Password")}
 {champ("httpsms_cle", "3 bis. httpSMS : clé (API Key)", "Sur httpsms.com, page Settings, ligne API Key. Si elle est remplie, les SMS partent par httpSMS.")}
 {champ("httpsms_de", "3 bis. httpSMS : numéro de la carte SIM du téléphone de l'hôtel", "Exemple : 07 12 34 56 78")}
+{champ("wifi_code", "3 ter. Code Wi-Fi de La Rocade (mis dans chaque SMS aux clients)", "Tout collé, en minuscules")}
 {champ("autres_boites", "4. Autres boîtes Gmail à lire (secrétaire, Agoda…)", "Une boîte à la fois : l'adresse, un espace, puis le code (ou mot de passe). Exemple : maseho81170@gmail.com abcd efgh ijkl mnop — puis « Enregistrer ». Les boîtes déjà mises sont gardées. Pour RETIRER une boîte : l'adresse, un espace, puis un tiret « - ».")}
 {champ("qonto_login", "5. Qonto : identifiant API (login)", "Qonto → Paramètres → Intégrations et partenariats → Clé API : ligne « Identifiant ». Lecture seule.")}
 {champ("qonto_cle", "5. Qonto : clé secrète API", "Même page Qonto : ligne « Clé secrète ». Sert seulement à voir les paiements reçus.")}
