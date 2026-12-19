@@ -389,6 +389,13 @@ def numero_fr(n):
     if n.startswith("0") and len(n) == 10: n = "+33" + n[1:]
     return n
 
+class _SmsRedirection(urllib.request.HTTPRedirectHandler):
+    """Si SMS Gateway renvoie vers une autre adresse, garder le mot de passe (urllib l'enleve sinon) et rester en POST."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not urllib.parse.urlsplit(newurl).hostname.endswith("sms-gate.app"): return None
+        return urllib.request.Request(newurl, data=req.data, method=req.get_method(), headers=dict(req.header_items()))
+_sms_ouvreur = urllib.request.build_opener(_SmsRedirection())
+
 def sms_nettoyer(v):
     """Enleve ce qui a pu etre copie avec le code : espaces, retours a la ligne, etiquette « Username: »/« Password: »."""
     import unicodedata
@@ -433,13 +440,13 @@ def envoyer_sms(r, numero, texte):
                                      headers={"Content-Type": "application/json", "Accept": "application/json", "Authorization": "Basic " + auth,
                                               "User-Agent": "Mozilla/5.0 (Projet2027; La Rocade) SMSGateClient/1.0"})
         try:
-            with urllib.request.urlopen(req, timeout=30) as h: return json.load(h)
+            with _sms_ouvreur.open(req, timeout=30) as h: return json.load(h)
         except urllib.error.HTTPError as e:
             derniere = e
             if e.code == 401:
                 try: detail = e.read().decode("utf-8", "ignore")[:120]
                 except Exception: detail = ""
-                raise RuntimeError("identifiant ou mot de passe SMS Gateway refusé " + detail)
+                raise RuntimeError(f"identifiant ou mot de passe SMS Gateway refusé {detail} (adresse : {e.geturl()})")
             if e.code != 404:
                 try: detail = e.read().decode("utf-8", "ignore")[:150]
                 except Exception: detail = ""
