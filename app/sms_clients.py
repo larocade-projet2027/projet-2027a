@@ -38,7 +38,8 @@ def texte_infos(source=""):
     """2e SMS : petit-dejeuner, restaurant, et (plateformes seulement) demande de commentaire."""
     t = ("Hôtel La Rocade – À savoir\n"
          "Petit-déjeuner buffet tous les jours de 6 h 30 à 9 h 30 : 10,90 €.\n"
-         "Restaurant le soir à partir de 19 h, sur réservation (commandes jusqu'à 21 h). Fermé le dimanche.")
+         "Restaurant le soir à partir de 19 h, sur réservation (commandes jusqu'à 21 h). Fermé le dimanche.\n"
+         "Fidélité : chaque 11e nuit passée chez nous dans l'année est offerte !")
     p = plateforme(source)
     if p: t += f"\nVous avez aimé votre séjour ? Un petit commentaire sur {p} nous aiderait beaucoup. Merci !"
     return t
