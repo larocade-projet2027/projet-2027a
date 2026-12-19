@@ -7,12 +7,21 @@
 # Le Coeur garde les PDF dans /data/impressions (JAMAIS dans le depot public : fiches de paye, etc.),
 # le pont de Pamiers (app/bras/pont-serveur.ps1) les telecharge, les imprime sur la Brother et rend le resultat.
 # Ivo recoit un e-mail « ✅ imprime » ; si l'impression traine ou echoue, il est prevenu (controle automatique).
-import email, email.header, email.utils, hashlib, imaplib, json, os, re, time, unicodedata
+# 19/12/2026 (soir) : aussi les imprimantes de La Metairie (Cordes) :
+#   « IMPRIMANTE METAIRIE RECEPTION » (ordinateur du rez-de-chaussee) et « IMPRIMANTE METAIRIE ETAGE » (premier etage).
+#   Ces ordinateurs n'ont pas le pont : c'est le petit programme app/bras/imprimante.ps1 (lance par le gardien) qui vient
+#   chercher ses documents et imprime sur l'imprimante par defaut de l'ordinateur. Il s'inscrit une seule fois avec une cle
+#   qu'il cree lui-meme (jamais dans le depot) ; ensuite le Coeur refuse toute autre cle pour cet ordinateur.
+import email, email.header, email.utils, hashlib, imaplib, json, os, re, secrets, time, unicodedata
 from datetime import date, datetime, timedelta
 
 DOSSIER = "/data/impressions"
 VUS = os.path.join(DOSSIER, "emails-vus.json")
-MOT_CLE = "IMPRIMANTE ROCADE"
+MOT_CLE = "IMPRIMANTE"
+PAMIERS = "DESKTOP-K6P91AR"
+# poste (nom Windows) -> nom lisible ; La Rocade passe par le pont (pont-serveur.ps1), les autres par imprimante.ps1
+POSTES = {PAMIERS: "La Rocade (Pamiers)", "HOTELMETAIRIE": "La Métairie réception", "DESKTOP-TKO2OLM": "La Métairie 1er étage"}
+POSTES_F = os.path.join(DOSSIER, "postes.json")
 EXPEDITEURS = {"pic09100@gmail.com", "cordes81170@gmail.com", "81170cordes@gmail.com", "hotellarocade@gmail.com",
                "comptabilite.larocade@gmail.com", "75sopea@gmail.com", "maseho81170@gmail.com"}
 MAX_PDF = 20                 # par e-mail
@@ -59,6 +68,16 @@ def expediteur_sur(msg):
     return de
 
 
+def destination(objet):
+    """Quelle imprimante ? d'apres l'objet de l'e-mail. None si on ne comprend pas."""
+    o = " " + re.sub(r"[^A-Z0-9]+", " ", sans_accents(objet).upper()) + " "
+    if " ROCADE " in o or " PAMIERS " in o: return PAMIERS
+    if " METAIRIE " in o or " CORDES " in o:
+        if re.search(r" (ETAGE|HAUT|1ER|PREMIER|1 ER) ", o): return "DESKTOP-TKO2OLM"
+        if re.search(r" (RECEPTION|BAS|REZ|ACCUEIL) ", o): return "HOTELMETAIRIE"
+    return None
+
+
 def nombre_copies(texte):
     m = re.search(r"\b([1-5])\s*(?:x\b|fois\b|exemplaires?\b|copies?\b)", sans_accents(texte or "").lower())
     return int(m.group(1)) if m else 1
@@ -87,6 +106,7 @@ def releve(r):
             if MOT_CLE not in sans_accents(objet).upper(): continue
             de = expediteur_sur(msg)
             if not de: refuses += 1; continue
+            poste = destination(objet)
             texte = ""
             for p in msg.walk():
                 if p.get_content_type() == "text/plain" and not p.get_filename():
@@ -95,6 +115,10 @@ def releve(r):
             copies = nombre_copies(objet + " " + texte[:500])
             lot = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + hashlib.sha1(mid.encode()).hexdigest()[:6]
             n = 0
+            if not poste:
+                tr.append({"id": f"{lot}-0", "lot": lot, "nom": "(imprimante inconnue)", "sha": "", "copies": 0, "etat": "erreur", "recu": time.time(), "de": de,
+                           "objet": objet[:150], "poste": "", "info": "Je n'ai pas compris quelle imprimante : écrire dans l'objet « IMPRIMANTE ROCADE », « IMPRIMANTE METAIRIE RECEPTION » ou « IMPRIMANTE METAIRIE ETAGE »"})
+                continue
             for p in msg.walk():
                 fn = dec(p.get_filename() or "")
                 if not fn or not (fn.lower().endswith(".pdf") or p.get_content_type() == "application/pdf"): continue
@@ -103,38 +127,72 @@ def releve(r):
                 n += 1; jid = f"{lot}-{n}"
                 with open(os.path.join(DOSSIER, jid + ".pdf"), "wb") as h: h.write(b)
                 tr.append({"id": jid, "lot": lot, "nom": nom_propre(fn), "sha": hashlib.sha256(b).hexdigest(), "copies": copies,
-                           "etat": "a_imprimer", "recu": time.time(), "de": de, "objet": objet[:150], "info": ""})
+                           "etat": "a_imprimer", "recu": time.time(), "de": de, "objet": objet[:150], "poste": poste, "info": ""})
             if n == 0:
                 tr.append({"id": f"{lot}-0", "lot": lot, "nom": "(aucun PDF)", "sha": "", "copies": 0, "etat": "erreur", "recu": time.time(),
-                           "de": de, "objet": objet[:150], "info": "Aucun PDF en pièce jointe dans l'e-mail", "prevenu": False})
+                           "de": de, "objet": objet[:150], "poste": poste, "info": "Aucun PDF en pièce jointe dans l'e-mail"})
             nouveaux += n
     ecrire(VUS, vus[-2000:]); ecrire(os.path.join(DOSSIER, "travaux.json"), tr[-500:])
     return nouveaux, refuses
 
 
-def pour_pont():
-    return [{k: t[k] for k in ("id", "nom", "sha", "copies")} for t in travaux() if t["etat"] == "a_imprimer"]
+def poste_de(t): return t.get("poste") or PAMIERS
 
 
-def pdf(jid):
+def pour_pont(poste=PAMIERS):
+    return [{k: t[k] for k in ("id", "nom", "sha", "copies")} for t in travaux() if t["etat"] == "a_imprimer" and poste_de(t) == poste]
+
+
+def pdf(jid, poste=PAMIERS):
     if not re.fullmatch(r"[\w\-]+", jid or ""): return None
-    t = next((x for x in travaux() if x["id"] == jid and x["etat"] == "a_imprimer"), None)
+    t = next((x for x in travaux() if x["id"] == jid and x["etat"] == "a_imprimer" and poste_de(x) == poste), None)
     if not t: return None
     try:
         with open(os.path.join(DOSSIER, jid + ".pdf"), "rb") as h: return h.read()
     except Exception: return None
 
 
-def etat_du_pont(jid, etat):
+def postes(): return lire(POSTES_F, {})
+
+
+def inscrire(pc, cle):
+    """Premiere visite d'un ordinateur de La Metairie : il donne sa cle (creee par lui). Ensuite on n'accepte plus qu'elle."""
+    pc = str(pc or "").upper()
+    if pc not in POSTES or pc == PAMIERS or not re.fullmatch(r"[A-Za-z0-9]{32,80}", cle or ""): return False
+    ps = postes(); h = hashlib.sha256(cle.encode()).hexdigest()
+    if pc in ps and ps[pc].get("cle_sha"): return ps[pc]["cle_sha"] == h
+    ps[pc] = {"cle_sha": h, "inscrit": datetime.now().strftime("%d/%m/%Y %H:%M")}; ecrire(POSTES_F, ps); return True
+
+
+def cle_ok(pc, cle):
+    pc = str(pc or "").upper(); e = postes().get(pc) or {}
+    return bool(cle) and bool(e.get("cle_sha")) and secrets.compare_digest(e["cle_sha"], hashlib.sha256(str(cle).encode()).hexdigest())
+
+
+def contact(pc, imprimante="", imprimantes=None, version=""):
+    ps = postes(); e = ps.setdefault(str(pc).upper(), {})
+    e.update(vu=time.time(), vu_txt=datetime.now().strftime("%d/%m %H:%M"), imprimante=str(imprimante)[:80], version=str(version)[:20],
+             imprimantes=[str(x)[:80] for x in (imprimantes or [])][:15])
+    ecrire(POSTES_F, ps)
+
+
+def resume():
+    """Pour /sante : etat des imprimantes (pas de nom de document)."""
+    ps = postes(); tr = travaux()
+    return {POSTES[pc]: {"vu": (ps.get(pc) or {}).get("vu_txt"), "imprimante": (ps.get(pc) or {}).get("imprimante"),
+                         "en_attente": sum(1 for t in tr if t["etat"] == "a_imprimer" and poste_de(t) == pc)} for pc in POSTES if pc != PAMIERS}
+
+
+def etat_du_pont(jid, etat, poste=PAMIERS):
     """etat : « IMPRIME … », « ATTENTE … » (reessai plus tard, ex. Brother eteinte) ou un message d'erreur."""
-    tr = travaux(); t = next((x for x in tr if x["id"] == jid), None)
+    tr = travaux(); t = next((x for x in tr if x["id"] == jid and poste_de(x) == poste), None)
     if not t: return False
     etat = str(etat or "")[:300]; t["maj"] = time.time()
     if etat.startswith("IMPRIME"): t["etat"] = "imprime"; t["info"] = etat
     elif etat.startswith("ATTENTE"): t["info"] = etat  # reste a imprimer, le pont reessaiera
     else:
         t["essais"] = t.get("essais", 0) + 1; t["info"] = etat
-        if t["essais"] >= 3: t["etat"] = "erreur"; t["prevenu"] = False
+        if t["essais"] >= 3: t["etat"] = "erreur"
     ecrire(os.path.join(DOSSIER, "travaux.json"), tr); return True
 
 
@@ -151,19 +209,26 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
         if any(t["etat"] == "a_imprimer" for t in ts) or all(t.get("annonce") for t in ts): continue
         ok = [t for t in ts if t["etat"] == "imprime"]; ko = [t for t in ts if t["etat"] == "erreur"]
         lignes = [f"✅ {t['nom']}" + (f" ({t['copies']} exemplaires)" if t["copies"] > 1 else "") for t in ok] + [f"❌ {t['nom']} : {t['info']}" for t in ko]
-        sujet = ("✅ Imprimé à La Rocade" if not ko else "⚠️ Imprimante Rocade : pas tout imprimé") + f" ({len(ok)} document{'s' if len(ok) > 1 else ''})"
+        lieu = POSTES.get(ts[0].get("poste") if "poste" in ts[0] else PAMIERS, "imprimante inconnue")
+        sujet = (f"✅ Imprimé — {lieu}" if not ko else f"⚠️ Impression {lieu} : pas tout imprimé") + f" ({len(ok)} document{'s' if len(ok) > 1 else ''})"
+        if ts[0].get("poste") == "": sujet = "⚠️ Impression : je n'ai pas compris sur quelle imprimante"
         try:
-            envoyer_mail(r, pour_ivo, sujet, "Bonjour Ivo,\n\nImpression sur la Brother de La Rocade (Pamiers) :\n\n" + "\n".join(lignes)
-                         + ("\n\nPour réessayer, renvoyez l'e-mail avec « IMPRIMANTE ROCADE » dans l'objet." if ko else "") + "\n\nLe serveur Projet 2027")
+            envoyer_mail(r, pour_ivo, sujet, f"Bonjour Ivo,\n\nImpression — {lieu} :\n\n" + "\n".join(lignes)
+                         + ("\n\nPour réessayer, renvoyez l'e-mail avec « IMPRIMANTE ROCADE », « IMPRIMANTE METAIRIE RECEPTION » ou « IMPRIMANTE METAIRIE ETAGE » dans l'objet." if ko else "") + "\n\nLe serveur Projet 2027")
             for t in ts: t["annonce"] = True
             change = True
         except Exception: pass
     if change: ecrire(os.path.join(DOSSIER, "travaux.json"), tr)
     # Controle automatique : un document qui attend trop longtemps
     vieux = [t for t in tr if t["etat"] == "a_imprimer" and time.time() - t["recu"] > ATTENTE_ALERTE]
-    signaler("impressions", [f"« {t['nom']} » attend depuis {int((time.time() - t['recu']) / 60)} min" + (f" ({t['info']})" if t.get("info") else "") for t in vieux],
-             r, "documents pas encore imprimés à La Rocade",
-             "Le Cœur réessaie tout seul. Vérifiez que l'ordinateur de La Rocade est allumé et que la Brother a du papier et n'affiche pas d'erreur.")
+    ps = postes()
+    def pourquoi(t):
+        pc = poste_de(t); vu = (ps.get(pc) or {}).get("vu")
+        if pc != PAMIERS and (not vu or time.time() - vu > 600): return " — l'ordinateur ne répond pas (éteint, en veille ou pas encore équipé)"
+        return f" ({t['info']})" if t.get("info") else ""
+    signaler("impressions", [f"{POSTES.get(poste_de(t), '?')} : « {t['nom']} » attend depuis {int((time.time() - t['recu']) / 60)} min{pourquoi(t)}" for t in vieux],
+             r, "documents pas encore imprimés",
+             "Le Cœur réessaie tout seul. Vérifiez que l'ordinateur est allumé (pas en veille) et que l'imprimante a du papier et n'affiche pas d'erreur.")
     # Menage : PDF imprimes gardes 7 jours
     for t in tr:
         if t["etat"] != "a_imprimer" and time.time() - t["recu"] > 7 * 86400:

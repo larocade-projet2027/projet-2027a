@@ -456,10 +456,12 @@ class App(BaseHTTPRequestHandler):
             chs["codes_portes"] = {"fait_le": cc.get("fait_le"), "robot": (cc.get("robot") or {}).get("etat"), "journal": (cc.get("robot") or {}).get("journal", [])[-3:],
                                    "ordre_en_attente": (lire(os.path.join(DATA, "codes-ordre.json"), {}).get("en_attente") or {}).get("id")}
             return self.envoyer(200, json.dumps({"ok": True, "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"),
+                                                 "imprimantes_metairie": __import__("impressions").resume(),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
         if ch.startswith("/bras/"): return self.route_bras(ch)
         if ch.startswith("/api/pont/"): return self.route_pont(m, ch)
+        if ch.startswith("/api/imprimante/"): return self.route_imprimante(m, ch)
         if ch.startswith("/api/amz/"): return self.route_amz(m, ch)
         r = lire(REGLAGES, {})
         if ch == "/entrer": return self.entrer(m, r)
@@ -619,6 +621,26 @@ class App(BaseHTTPRequestHandler):
     def corps_brut(self, maxi=2000000):
         n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(min(n, maxi))
+
+    def route_imprimante(self, m, ch):
+        # 19/12/2026 : imprimantes de La Metairie (impressions.py) : le petit programme imprimante.ps1 de chaque ordinateur
+        # s'inscrit une fois avec sa propre cle, puis vient chercher ses PDF. Aucune donnee sans la bonne cle.
+        import impressions as I
+        J = lambda v, c=200: self.envoyer(c, json.dumps(v, ensure_ascii=False), "application/json; charset=utf-8")
+        pc = (self.headers.get("X-Poste") or "").upper(); cle = self.headers.get("X-Cle") or ""
+        if ch == "/api/imprimante/inscription" and m == "POST":
+            return J({"ok": I.inscrire(pc, cle)})
+        if not I.cle_ok(pc, cle): return J({"ok": False}, 403)
+        if ch == "/api/imprimante/travaux":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            I.contact(pc, q.get("imprimante", [""])[0], q.get("imprimantes", [""])[0].split("|"), q.get("version", [""])[0])
+            return J(I.pour_pont(pc))
+        if ch == "/api/imprimante/pdf":
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); b = I.pdf(q.get("id", [""])[0], pc)
+            return self.envoyer(200, b, "application/pdf") if b else J({}, 404)
+        if ch == "/api/imprimante/etat" and m == "POST":
+            f = json.loads(self.corps_brut() or b"{}"); return J({"ok": I.etat_du_pont(str(f.get("id", "")), f.get("etat"), pc)})
+        return J({}, 404)
 
     def route_pont(self, m, ch):
         # Petit programme de l'ordinateur de Pamiers : imprime les commandes et garde la carte pareille des deux cotes.

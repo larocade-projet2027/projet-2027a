@@ -9,6 +9,7 @@
   {"nom": "attribution.ps1", "chemin": "attribution.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true},
   {"nom": "attribution-locale.ps1", "chemin": "attribution-locale.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true},
   {"nom": "accueil-rapport.ps1", "chemin": "accueil-rapport.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true},
+  {"nom": "imprimante.ps1", "chemin": "imprimante.ps1", "ordinateurs": ["HOTELMETAIRIE", "DESKTOP-TKO2OLM"], "si_present": false},
   {"nom": "installer-bras.bat", "chemin": "Installations\\installer-bras.bat", "ordinateurs": [], "si_present": true}
  ]
 }

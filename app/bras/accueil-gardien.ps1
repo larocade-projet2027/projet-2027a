@@ -181,6 +181,15 @@ while ($true) {
       try { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $pontPs + '"')); Log 'Pont Projet 2027 (re)lancé' } catch { Log ('ERREUR pont : ' + $_.Exception.Message) }
     }
   }
+  # Imprimante de La Métairie (19/12/2026) : imprime les PDF envoyés par le Cœur (e-mail « IMPRIMANTE METAIRIE … »)
+  $impPs = Join-Path $root 'imprimante.ps1'
+  if (Test-Path $impPs) {
+    $impOk = $false
+    try { $mx = [System.Threading.Mutex]::OpenExisting('Local\Projet2027Imprimante'); $mx.Dispose(); $impOk = $true } catch {}
+    if (-not $impOk) {
+      try { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $impPs + '"')); Log 'Imprimante Projet 2027 (re)lancée' } catch { Log ('ERREUR imprimante : ' + $_.Exception.Message) }
+    }
+  }
   # Robot des codes des chambres (Lock Manager) : lundi et vendredi à partir de 13 h 17, 3 essais au plus, ou à la demande
   $crPs = Join-Path $root 'codes-robot.ps1'
   $crStop = Join-Path $dataDir 'codes-robot-stop.txt'
