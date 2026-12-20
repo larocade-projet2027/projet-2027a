@@ -5,7 +5,7 @@
 #  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
 # Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-19a'
+$VERSION = '2026-12-20a'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $LOCAL = 'http://localhost:8765'
 $root = 'C:\CommandeQR'
@@ -225,6 +225,18 @@ function Gmx-Boite($c) {
 # Le mot de passe reste sur cet ordinateur ; rien n'est modifie dans la boite.
 function Gmx-Chercher() {
   $dem = Join-Path $data 'gmx-chercher.txt'
+  # 20/12/2026 : le Coeur peut aussi demander une recherche (app/recherches/gmx.json) ; le resultat lui est renvoye.
+  $script:gmxIdCoeur = ''
+  if (-not (Test-Path $dem)) {
+    try {
+      $o = Serveur-Get '/api/pont/gmx-chercher' | ConvertFrom-Json
+      if ($o.id -and @($o.mots).Count -gt 0) {
+        [IO.File]::WriteAllLines($dem, [string[]]@($o.mots), (New-Object Text.UTF8Encoding($false)))
+        $script:gmxIdCoeur = [string]$o.id
+        Log ('Recherche GMX demandee par le Coeur : ' + $o.id)
+      }
+    } catch { Log ('ERREUR demande de recherche GMX : ' + $_.Exception.Message) }
+  }
   if (-not (Test-Path $dem)) { return }
   $mots = @(Get-Content $dem -Encoding UTF8 | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[\w@.\-]{3,60}$' })
   Remove-Item $dem -Force
@@ -291,6 +303,13 @@ function Gmx-Chercher() {
     $sw.WriteLine('FIN')
   } finally { $sw.Close() }
   Log ('Recherche GMX faite (' + ($mots -join ',') + ') -> data\gmx-resultat.txt')
+  if ($script:gmxIdCoeur) {
+    $txt = [IO.File]::ReadAllText($sortie, [Text.Encoding]::UTF8)
+    $corps = @{ id = $script:gmxIdCoeur; texte = $txt } | ConvertTo-Json -Compress
+    $rep = Serveur-Post '/api/pont/gmx-chercher' $utf8.GetBytes($corps)
+    Log ('Resultat de la recherche GMX envoye au Coeur : ' + $rep)
+    $script:gmxIdCoeur = ''
+  }
 }
 
 # Copie de factures PDF telechargees par Chrome (Telechargements) dans data\factures-societes, pour pouvoir les envoyer.

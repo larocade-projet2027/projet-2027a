@@ -791,6 +791,11 @@ class App(BaseHTTPRequestHandler):
             f = json.loads(self.corps_brut(5000000) or b"{}")
             n = T.recevoir_gmx(str(f.get("boite", "GMX"))[:80], str(f.get("brut", "")))
             return J({"ok": True, "recus": n})
+        if ch == "/api/pont/gmx-chercher":
+            # 20/12/2026 : recherche GMX demandee par Claude (app/recherches/gmx.json) ; le resultat revient en POST
+            import recherche_gmx as G
+            if m == "POST": return J(G.recevoir(reglages(), json.loads(self.corps_brut(60000000) or b"{}")))
+            return J(G.demande())
         if ch == "/api/pont/codes" and m == "POST":
             import taches as T
             T.recevoir_codes(json.loads(self.corps_brut() or b"{}")); return J({"ok": True})
