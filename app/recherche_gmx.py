@@ -69,11 +69,23 @@ def decouper(brut):
                     "date": msg.get("Date", ""), "objet": dec(msg.get("Subject", "")), "texte": texte[:8000], "pj": pj})
     return res
 
+def noter(i, **v):
+    tout = lire(FAITES, {}); tout.setdefault(i, {}).update(v); ecrire(FAITES, tout)
+
 def recevoir(r, f):
-    """Le pont renvoie le resultat : garde-le et envoie-le par e-mail."""
+    """Le pont renvoie le resultat (ou son erreur) : garde-le et envoie-le par e-mail. Ne plante jamais."""
     d = lire(DEMANDE, {}); i = str(f.get("id", ""))[:80]
     if not i or i != d.get("id"): return {"ok": False, "erreur": "id inconnu"}
-    brut = str(f.get("texte", ""))
+    if f.get("erreur"):
+        noter(i, erreur_pont=str(f["erreur"])[:300], erreur_quand=time.time()); return {"ok": True}
+    try: return envoyer(r, d, i, str(f.get("texte", "")))
+    except Exception as e:
+        noter(i, erreur_coeur=f"{type(e).__name__}: {e}"[:300], erreur_quand=time.time())
+        try: return envoyer(r, d, i, str(f.get("texte", "")), sans_pj=True)
+        except Exception as e2:
+            noter(i, erreur_coeur2=f"{type(e2).__name__}: {e2}"[:300]); return {"ok": False, "erreur": str(e2)[:200]}
+
+def envoyer(r, d, i, brut, sans_pj=False):
     with open(os.path.join(DATA, "gmx-resultat-" + re.sub(r"[^\w\-]", "_", i) + ".txt"), "w") as h: h.write(brut)
     mails = decouper(brut)
     pour = d.get("pour") if d.get("pour") in AUTORISES else "cordes81170@gmail.com"
@@ -81,11 +93,12 @@ def recevoir(r, f):
     m["From"] = f"Projet 2027 <{r['gmail_adresse']}>"; m["To"] = pour
     lignes = [f"Recherche dans les boîtes GMX de l'hôtel : {', '.join(d.get('mots', []))}", f"{len(mails)} e-mail(s) trouvé(s).", ""]
     taille = 0; jointes = []
+    if sans_pj: lignes.append("(Pièces jointes retirées : trop lourdes ou illisibles. Le texte brut est gardé sur le serveur.)")
     for k, x in enumerate(mails[:80], 1):
         lignes += [f"===== {k}. {x['objet']}", f"Boîte : {x['boite']} / {x['dossier']}", f"De : {x['de']}", f"À : {x['a']}", f"Date : {x['date']}",
                    "Pièces jointes : " + (", ".join(n for n, _, _ in x["pj"]) or "aucune"), "", x["texte"], ""]
         for n, t, b in x["pj"]:
-            if b and taille + len(b) < 18_000_000 and (t == "application/pdf" or n.lower().endswith((".pdf", ".jpg", ".jpeg", ".png"))):
+            if not sans_pj and b and taille + len(b) < 12_000_000 and (t == "application/pdf" or n.lower().endswith((".pdf", ".jpg", ".jpeg", ".png"))):
                 ma, _, mi = (t if "/" in t else "application/octet-stream").partition("/")
                 jointes.append((b, ma, mi, f"{k}-{n}"[:120])); taille += len(b)
     if not mails: lignes.append("Rien trouvé. (Le texte brut est gardé sur le serveur.)")
@@ -93,7 +106,7 @@ def recevoir(r, f):
     for b, ma, mi, n in jointes: m.add_attachment(b, maintype=ma, subtype=mi, filename=n)
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, context=ssl.create_default_context(), timeout=60) as s:
         s.login(r["gmail_adresse"], r["gmail_code"]); s.send_message(m)
-    tout = lire(FAITES, {}); tout.setdefault(i, {}).update({"fait": time.time(), "trouves": len(mails), "pour": pour}); ecrire(FAITES, tout)
+    noter(i, fait=time.time(), trouves=len(mails), pour=pour, sans_pj=sans_pj)
     return {"ok": True, "trouves": len(mails)}
 
 def etat():

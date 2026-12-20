@@ -5,7 +5,7 @@
 #  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
 # Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-20a'
+$VERSION = '2026-12-20b'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $LOCAL = 'http://localhost:8765'
 $root = 'C:\CommandeQR'
@@ -35,6 +35,7 @@ function Client() {
   $w.Headers.Add('Content-Type', 'application/json')
   return $w
 }
+Add-Type -TypeDefinition 'public class GmxClient : System.Net.WebClient { protected override System.Net.WebRequest GetWebRequest(System.Uri u) { var r = base.GetWebRequest(u); r.Timeout = 900000; return r; } }' -ErrorAction SilentlyContinue
 function Serveur-Get($chemin) { return (Client).DownloadString($SERVEUR + $chemin) }
 function Serveur-Post($chemin, [byte[]]$octets) { return $utf8.GetString((Client).UploadData($SERVEUR + $chemin, 'POST', $octets)) }
 function Sha([byte[]]$b) {
@@ -281,6 +282,7 @@ function Gmx-Chercher() {
           }
           $n = 10
           foreach ($d in $dossiers) {
+            if ($sw.BaseStream.Length -gt 30000000) { $sw.WriteLine('### LIMITE 30 Mo atteinte'); break }
             $n++; $r = Cmd2 ('D' + $n) ('EXAMINE ' + $d)
             if ($r -notmatch ('D' + $n + ' OK')) { continue }
             $ids = @()
@@ -288,7 +290,7 @@ function Gmx-Chercher() {
               $n++; $r = Cmd2 ('D' + $n) ('SEARCH TEXT ' + (& $q $m))
               foreach ($l in ($r -split "`n")) { if ($l -match '^\* SEARCH(.*)') { $ids += @($Matches[1].Trim() -split '\s+' | Where-Object { $_ }) } }
             }
-            $ids = @($ids | Sort-Object { [int]$_ } -Unique | Select-Object -Last 60)
+            $ids = @($ids | Sort-Object { [int]$_ } -Unique | Select-Object -Last 25)
             $sw.WriteLine('### BOITE ' + $c.expediteur + ' / ' + $d.Trim('"') + ' : ' + $ids.Count + ' e-mail(s)')
             foreach ($id in $ids) {
               $n++; $brut = Cmd2 ('D' + $n) ('FETCH ' + $id + ' (BODY.PEEK[]<0.400000>)')
@@ -304,10 +306,16 @@ function Gmx-Chercher() {
   } finally { $sw.Close() }
   Log ('Recherche GMX faite (' + ($mots -join ',') + ') -> data\gmx-resultat.txt')
   if ($script:gmxIdCoeur) {
-    $txt = [IO.File]::ReadAllText($sortie, [Text.Encoding]::UTF8)
-    $corps = @{ id = $script:gmxIdCoeur; texte = $txt } | ConvertTo-Json -Compress
-    $rep = Serveur-Post '/api/pont/gmx-chercher' $utf8.GetBytes($corps)
-    Log ('Resultat de la recherche GMX envoye au Coeur : ' + $rep)
+    try {
+      $txt = [IO.File]::ReadAllText($sortie, [Text.Encoding]::UTF8)
+      $corps = @{ id = $script:gmxIdCoeur; texte = $txt } | ConvertTo-Json -Compress
+      $w = New-Object GmxClient; $w.Encoding = [Text.Encoding]::UTF8; $w.Headers.Add('X-Cle-Pont', $cle); $w.Headers.Add('Content-Type', 'application/json')
+      $rep = $utf8.GetString($w.UploadData($SERVEUR + '/api/pont/gmx-chercher', 'POST', $utf8.GetBytes($corps)))
+      Log ('Resultat de la recherche GMX envoye au Coeur (' + $txt.Length + ' car.) : ' + $rep)
+    } catch {
+      $err = $_.Exception.Message; Log ('ERREUR envoi resultat GMX : ' + $err)
+      try { $null = Serveur-Post '/api/pont/gmx-chercher' $utf8.GetBytes((@{ id = $script:gmxIdCoeur; erreur = ('envoi : ' + $err) } | ConvertTo-Json -Compress)) } catch {}
+    }
     $script:gmxIdCoeur = ''
   }
 }
