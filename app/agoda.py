@@ -54,7 +54,8 @@ def _date(t):
 
 def _champ(texte, *etiquettes):
     for e in etiquettes:
-        m = re.search(e + r"[ \t:]*\t?[ \t]*([^\t\n]+)", texte, re.I)
+        # valeur sur la meme ligne (apres une tabulation) ou sur la ligne suivante (e-mail Agoda en <div>, vu le 20/12/2026)
+        m = re.search(e + r"[ \t:]*[\t\n][ \t]*([^\t\n]+)", texte, re.I)
         if m and m.group(1).strip(): return m.group(1).strip()
     return ""
 
@@ -77,7 +78,7 @@ def analyser(objet, texte):
     prenom = _champ(texte, r"Pr[ée]nom du client", r"Customer First Name")
     nom = _champ(texte, r"(?<!Pr[ée])(?<!Pre)Nom du client", r"Customer Last Name")
     arr = _date(_champ(texte, r"Enregistrement", r"Check-in"))
-    dep = _date(_champ(texte, r"Check-out D[ée]part", r"D[ée]part", r"Check-out"))
+    dep = _date(_champ(texte, r"Check-out\s+D[ée]part", r"D[ée]part", r"Check-out"))
     # ligne de la chambre : « Superior Queen Room <tab> 1 <tab> 2 Adults <tab> 0 »
     lc = re.search(r"\n([^\n\t]{3,60}?)\s*\t\s*(\d+)\s*\t\s*(\d+)\s*Adults?(?:[^\n\t]*?(\d+)\s*Child)?", texte, re.I)
     if not lc: lc = re.search(r"\n([^\n]{3,60}?)\s+(\d+)\s+(\d+)\s*Adults?(?:[^\n]*?(\d+)\s*Child)?", texte, re.I)
@@ -123,6 +124,8 @@ def jobs():
 def tache(r, mode, boites, envoyer_mail, pour, signaler):
     import pec as P
     st = lire(chemin("etat.json"), {"vus": [], "resas": {}, "annonces": []})
+    # 20/12/2026 : 1re version ne lisait pas les e-mails Agoda en <div> -> on relit tout une fois (lecture v2)
+    if not st.get("lecture_v2"): st["vus"] = []; st["lecture_v2"] = True
     vus = set(st.get("vus", [])); resas = st.get("resas", {}); annonces = set(st.get("annonces", []))
     mails, err = lire_mails(boites)
     nouveaux, alertes = 0, []
