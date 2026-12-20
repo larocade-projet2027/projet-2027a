@@ -36,7 +36,7 @@ TACHES = [
     ("soiree", "Factures Soirée étape et sociétés (arrivées du jour)", lambda d: True, ["20:52", "21:12"], "reel"),
     ("courrier", "Secrétaire : toutes les boîtes mail, tri et rapport des e-mails intéressants (toutes les heures 8 h-20 h + 2 fois la nuit)", lambda d: True, [f"{h:02d}:30" for h in range(8, 21)] + ["01:30", "04:30"], "reel"),
     ("collecte", "Collecteur 2027 : relève des boîtes (toutes les 15 minutes)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (11, 26, 41, 56)], "reel"),
-    ("agoda", "Agoda ↔ Amenitiz : branchement et nouvelles réservations Agoda", lambda d: True, ["09:34", "19:34"], "reel"),
+    ("agoda", "Agoda → Amenitiz : chaque e-mail de réservation Agoda lu et la réservation créée dans Amenitiz par le robot (toutes les 15 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (2, 17, 32, 47)], "reel"),
     ("relances", "Relances des factures impayées (Qonto + e-mails aux clients)", lambda d: d.weekday() < 5, ["10:17"], "essai"),
     ("cles", "Coffre des codes (VosFactures, Gmail) : contrôle et réparation", lambda d: True, [f"{h:02d}:07" for h in range(24)], "reel"),
     ("robotcodes", "Robot des codes des chambres prêt (ordinateur de La Rocade allumé, robot installé)", lambda d: True, ["11:47", "20:47"], "reel"),
@@ -440,20 +440,13 @@ def tache_collecte(r, mode):
     return f"{len(tous)} e-mail(s) relevé(s) sur {len(boites(r))} boîte(s)" + (f" ; erreurs : {'; '.join(err)}" if err else "")
 
 # ---------- Agoda <-> Amenitiz ----------
+# 20/12/2026 (Ivo) : tant qu'Agoda n'est pas branche sur Amenitiz, le Coeur lit chaque e-mail de reservation Agoda (boites Gmail)
+# et le robot de Pamiers cree la reservation tout seul dans Amenitiz (app/agoda.py). Toutes les 15 minutes.
+# Les e-mails Agoda arrives sur GMX (titres seulement) : Ivo est prevenu, a faire a la main.
 def tache_agoda(r, mode):
+    import agoda as AG
     st = lire(os.path.join(DATA, "agoda.json"), {"vus": []}); vus = set(st.get("vus", [])); nouvelles = []
-    for adresse, code in boites(r):
-        try:
-            with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30) as M:
-                M.login(adresse, code); M.select("INBOX", readonly=True)
-                typ, ids = M.search(None, '(SINCE 21-Nov-2026 FROM "agoda")')
-                for i in (ids[0].split() if ids and ids[0] else []):
-                    typ, d = M.fetch(i, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID SUBJECT DATE)])")
-                    h = email.message_from_bytes(d[0][1]); mid = h.get("Message-ID", "")
-                    if mid in vus: continue
-                    vus.add(mid); obj = dec(h.get("Subject"))
-                    if re.search(r"r[ée]servation|booking|confirm|annul|cancel|modif", obj.lower()): nouvelles.append(f"{obj[:120]} ({h.get('Date', '')[:16]})")
-        except Exception: pass
+    res = AG.tache(r, mode, boites(r), envoyer_mail, POUR_IVO, signaler)
     for g in lire(GMX_ATTENTE, []):
         if "agoda" in g["de"].lower() and g["id"] not in vus and re.search(r"r[ée]servation|booking|confirm|annul|cancel|modif", g["objet"].lower()):
             vus.add(g["id"]); nouvelles.append(f"{g['objet'][:120]} ({g['date'][:16]}, boîte {g['boite']})")
@@ -464,11 +457,11 @@ def tache_agoda(r, mode):
     if branche and not st.get("annonce_branche"):
         msg.append("✅ Agoda est maintenant branché sur Amenitiz pour La Rocade : plus de risque de surbooking sur Agoda."); st["annonce_branche"] = True
     if nouvelles and not branche:
-        msg.append("⚠️ Réservation(s) Agoda reçue(s) alors qu'Agoda n'est pas encore branché sur Amenitiz : vérifiez qu'elles sont dans Amenitiz, sinon bloquez la chambre à la main.\n" + "\n".join("- " + n for n in nouvelles))
+        msg.append("⚠️ E-mail(s) Agoda arrivé(s) sur une boîte GMX (le Cœur ne lit que leur titre) : vérifiez qu'elles sont dans Amenitiz, sinon mettez-les à la main.\n" + "\n".join("- " + n for n in nouvelles))
     if msg and st.get("vus") is not None and st.get("init"):
         envoyer_mail(r, POUR_IVO, "Projet 2027 : Agoda", "Bonjour Ivo,\n\n" + "\n\n".join(msg) + "\n\nLe serveur Projet 2027")
     st["init"] = True; st["vus"] = list(vus)[-2000:]; ecrire(os.path.join(DATA, "agoda.json"), st)
-    return ("Agoda branché (réservation Agoda vue dans Amenitiz)" if branche else "Agoda pas encore vu dans Amenitiz") + f" ; {len(nouvelles)} nouvel(s) e-mail(s) Agoda"
+    return ("Agoda branché ; " if branche else "Agoda pas encore branché (le Cœur crée les réservations) ; ") + res
 
 # ---------- Codes des chambres (Lock Manager, ordinateur de Pamiers) ----------
 # Le pont de Pamiers envoie C:\\CommandeQR\\data\\codes-chambres.json (sans les chiffres des codes).

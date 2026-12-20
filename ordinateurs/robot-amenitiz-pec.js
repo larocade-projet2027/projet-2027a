@@ -42,11 +42,15 @@ async function amzCreerPage(j) {
     const ir = (pref.individual_rooms.find(r => String(r.number) === String(j.chambre)) || pref.individual_rooms.find(r => !bungalow(r)));
     // 3. creation (sans e-mail au client)
     const corps = { booking: { arrival_date: j.arrivee, departure_date: j.depart, rate_plan_id: 1217,
-      client: { first_name: j.prenom || '-', last_name: j.nom + ' ' + (j.organisme === 'CD' ? 'Conseil Départemental' : j.organisme === 'PREF' ? 'Préfecture' : '115'), client_type: 'human' },
+      client: { first_name: j.prenom || '-', last_name: j.nom + ' ' + (j.organisme === 'CD' ? 'Conseil Départemental' : j.organisme === 'PREF' ? 'Préfecture' : j.organisme === 'AGODA' ? 'Agoda' : '115'), client_type: 'human' },
       rooms: [{ room_id: pref.id, individual_room_id: ir.id, arrival_date: j.arrivee, departure_date: j.depart,
-        total_adult: Math.min(j.adultes || 1, pref.max_adults || 2), total_children: 0, children_ages: [], total_price_override: null, extras: [] }],
+        total_adult: Math.min(j.adultes || 1, pref.max_adults || 2), total_children: 0, children_ages: [], total_price_override: (j.organisme === 'AGODA' && j.prix) ? Number(j.prix) : null, extras: [] }],
       email_dispatch: { confirmation: false, payment_link: false, sepa: false, confirmation_language: '' } }, new_manual_booking: true };
-    const res = await json('/fr/api/v1/manual_bookings/v2/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': meta.content }, body: JSON.stringify(corps) });
+    // 20/12/2026 : Agoda = prix paye par Agoda (si Amenitiz refuse ce prix, on recree au prix normal)
+    const envoyer = () => json('/fr/api/v1/manual_bookings/v2/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': meta.content }, body: JSON.stringify(corps) });
+    let res;
+    try { res = await envoyer(); }
+    catch (e) { if (corps.booking.rooms[0].total_price_override == null) throw e; corps.booking.rooms[0].total_price_override = null; res = await envoyer(); }
     return { ok: true, ref: String(res.booking_uuid || ''), chambre: String(ir.number), info: 'créé dans Amenitiz (réf. ' + (res.booking_uuid || res.booking_id) + '), ligne ' + ir.number };
   } catch (e) { return { ok: false, info: String(e && e.message || e).slice(0, 200) }; }
 }

@@ -847,7 +847,11 @@ class App(BaseHTTPRequestHandler):
             with VERROU_PEC:
                 enc = P.lire(P.chemin("encours.json"), {}); now = time.time()
                 enc = {k: v for k, v in enc.items() if now - v < 86400}
-                jobs = [j for j in e.get("creer", []) if j["cle"] not in faits and not (robot.get(j["cle"]) or {}).get("ok")
+                # 20/12/2026 (Ivo) : les reservations Agoda lues dans les e-mails passent par le meme robot (app/agoda.py)
+                try:
+                    import agoda as AG; en_plus = AG.jobs()
+                except Exception: en_plus = []
+                jobs = [j for j in e.get("creer", []) + en_plus if j["cle"] not in faits and not (robot.get(j["cle"]) or {}).get("ok")
                         and (robot.get(j["cle"]) or {}).get("essais", 0) < 3 and now - enc.get(j["cle"], 0) > 900][:1]
                 for j in jobs: enc[j["cle"]] = now
                 P.ecrire(P.chemin("encours.json"), enc)
