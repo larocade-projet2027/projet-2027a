@@ -480,7 +480,9 @@ def controler(r, lire_mails=True):
             k = f"dep-{o['id']}"
             if k in faits:
                 dc[o["id"]] = {"ok": True, "ref": r["id"], "info": f"chambre {ch} : départ mis au {fr(cible)} (avant {fr(co)})", "quand": datetime.now().strftime("%d/%m %H:%M")}; continue
-            dc[o["id"]] = {"ok": False, "ref": r["id"], "info": f"chambre {ch} : en attente du robot ({fr(co)} → {fr(cible)})", "quand": datetime.now().strftime("%d/%m %H:%M")}
+            rb = (lire(chemin("robot.json"), {}).get(k) or {})
+            dc[o["id"]] = {"ok": False, "ref": r["id"], "info": f"chambre {ch} : en attente du robot ({fr(co)} → {fr(cible)})" + (f" — dernier essai {rb.get('quand')} : {rb.get('info')} ({rb.get('essais')} échec(s))" if rb else ""), "quand": datetime.now().strftime("%d/%m %H:%M")}
+            if rb.get("essais", 0) >= 3: problemes.append({"cle": f"depart-ko-{o['id']}", "texte": f"🧳 Le robot n'arrive pas à mettre le départ de la chambre {ch} à aujourd'hui : {rb.get('info')}"})
             actions.append({"cle": k, "id": r["id"], "qui": f"chambre {ch}", "chambre": ch, "avant": fr(co), "apres": fr(cible), "lien": "",
                             "pourquoi": "demande d'Ivo : client parti"})
     except Exception as x: problemes.append({"cle": f"departs-err-{auj}", "texte": f"Départs demandés : erreur du Cœur ({x})"})
