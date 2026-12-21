@@ -47,3 +47,6 @@
 
 ## Recherche GMX à distance (20/12/2026)
 - Claude écrit `app/recherches/gmx.json` (`{"id": "unique", "mots": ["..."], "pour": "cordes81170@gmail.com"}`, jamais de nom de client) ; le pont de Pamiers (`Gmx-Chercher`, version 2026-12-20a) cherche dans les boîtes GMX avec ses mots de passe (ils restent sur l'ordinateur) et renvoie le résultat au Cœur (`/api/pont/gmx-chercher`), qui le garde dans `/data` et l'envoie par e-mail (texte + PDF) à une boîte d'Ivo (`app/recherche_gmx.py`). Une seule fois par id.
+
+## Fichier de Pamiers à distance (21/12/2026)
+- Claude écrit `app/recherches/fichier.json` (`{"id": "unique", "chemin": "Documents\\...\\x.xlsx", "pour": "cordes81170@gmail.com"}`, chemin relatif au dossier utilisateur, .xlsx/.xls/.csv/.pdf/.docx/.txt seulement) ; le pont de Pamiers (`Fichier-Envoyer`, version 2026-12-21a) l'envoie au Cœur (`/api/pont/fichier`), qui le garde dans `/data/fichiers` et l'envoie par e-mail (`app/recherche_fichier.py`). Une fois par id ; état sur `/sante` → `fichier_pamiers`. Jamais de données clients dans le dépôt.

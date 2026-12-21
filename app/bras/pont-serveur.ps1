@@ -5,7 +5,7 @@
 #  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
 # Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-20b'
+$VERSION = '2026-12-21a'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $LOCAL = 'http://localhost:8765'
 $root = 'C:\CommandeQR'
@@ -320,6 +320,30 @@ function Gmx-Chercher() {
   }
 }
 
+# 21/12/2026 : fichier de l'ordinateur demande par Claude (app/recherches/fichier.json) -> envoye au Coeur, qui le transmet a Ivo par e-mail.
+function Fichier-Envoyer() {
+  $o = Serveur-Get '/api/pont/fichier' | ConvertFrom-Json
+  if (-not $o.id -or -not $o.chemin) { return }
+  $id = [string]$o.id; $rel = [string]$o.chemin
+  try {
+    if ($rel -match '\.\.' -or $rel -notmatch '\.(xlsx|xls|csv|pdf|docx|txt)$') { throw 'chemin refuse' }
+    $f = Join-Path $env:USERPROFILE $rel
+    if (-not (Test-Path -LiteralPath $f)) {
+      $alt = Get-ChildItem -LiteralPath (Split-Path $f) -Filter ('*' + [IO.Path]::GetExtension($f)) -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+      if ($alt) { $f = $alt.FullName; Log ('Fichier demande absent, le plus recent du dossier est pris : ' + $alt.Name) } else { throw ('introuvable : ' + $rel) }
+    }
+    $b = [IO.File]::ReadAllBytes($f)
+    if ($b.Length -gt 30000000) { throw 'fichier trop gros' }
+    $corps = @{ id = $id; contenu = [Convert]::ToBase64String($b) } | ConvertTo-Json -Compress
+    $w = New-Object GmxClient; $w.Encoding = [Text.Encoding]::UTF8; $w.Headers.Add('X-Cle-Pont', $cle); $w.Headers.Add('Content-Type', 'application/json')
+    $rep = $utf8.GetString($w.UploadData($SERVEUR + '/api/pont/fichier', 'POST', $utf8.GetBytes($corps)))
+    Log ('Fichier envoye au Coeur (' + $b.Length + ' octets) : ' + $rep)
+  } catch {
+    $err = $_.Exception.Message; Log ('ERREUR envoi fichier : ' + $err)
+    try { $null = Serveur-Post '/api/pont/fichier' $utf8.GetBytes((@{ id = $id; erreur = $err } | ConvertTo-Json -Compress)) } catch {}
+  }
+}
+
 # Copie de factures PDF telechargees par Chrome (Telechargements) dans data\factures-societes, pour pouvoir les envoyer.
 # Demande : data\copier-pdf.txt (un nom de fichier par ligne, seulement des .pdf du dossier Telechargements).
 function Copier-Pdf() {
@@ -543,6 +567,7 @@ while ($true) {
     if ($tour % 60 -eq 3) { try { Arrivees } catch { Log ('ERREUR arrivees : ' + $_.Exception.Message) } }
     if ($tour % 1440 -eq 9) { try { Gmx } catch { Log ('ERREUR GMX : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 2) { try { Gmx-Chercher } catch { Log ('ERREUR recherche GMX : ' + $_.Exception.Message) } }
+    if ($tour % 6 -eq 3) { try { Fichier-Envoyer } catch { Log ('ERREUR fichier demande : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 4) { try { Copier-Pdf } catch { Log ('ERREUR copie PDF : ' + $_.Exception.Message) } }
     if ($tour % 720 -eq 6) { $script:codesEnvoye = '' }   # nouvelles au Coeur au moins une fois par heure
     if ($tour % 10 -eq 7) { try { Codes-Rapport } catch { Log ('ERREUR codes chambres : ' + $_.Exception.Message) } }

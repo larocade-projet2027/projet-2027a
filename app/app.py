@@ -534,7 +534,7 @@ class App(BaseHTTPRequestHandler):
             cc = lire(os.path.join(DATA, "codes-chambres.json"), {})
             chs["codes_portes"] = {"fait_le": cc.get("fait_le"), "robot": (cc.get("robot") or {}).get("etat"), "journal": (cc.get("robot") or {}).get("journal", [])[-3:],
                                    "ordre_en_attente": (lire(os.path.join(DATA, "codes-ordre.json"), {}).get("en_attente") or {}).get("id")}
-            return self.envoyer(200, json.dumps({"ok": True, "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"), "recherche_gmx": __import__("recherche_gmx").etat(),
+            return self.envoyer(200, json.dumps({"ok": True, "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", []))}, "problemes": e.get("problemes", []), "version": e.get("version"), "recherche_gmx": __import__("recherche_gmx").etat(), "fichier_pamiers": __import__("recherche_fichier").etat(),
                                                  "imprimantes_metairie": __import__("impressions").resume(),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
@@ -796,6 +796,11 @@ class App(BaseHTTPRequestHandler):
             import recherche_gmx as G
             if m == "POST": return J(G.recevoir(reglages(), json.loads(self.corps_brut(60000000) or b"{}")))
             return J(G.demande())
+        if ch == "/api/pont/fichier":
+            # 21/12/2026 : fichier de Pamiers demande par Claude (app/recherches/fichier.json) ; le contenu revient en POST
+            import recherche_fichier as RF
+            if m == "POST": return J(RF.recevoir(reglages(), json.loads(self.corps_brut(60000000) or b"{}")))
+            return J(RF.demande())
         if ch == "/api/pont/codes" and m == "POST":
             import taches as T
             T.recevoir_codes(json.loads(self.corps_brut() or b"{}")); return J({"ok": True})
