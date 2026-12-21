@@ -80,6 +80,11 @@ def decider(resas, reservees, auj=None):
         for n in numeros(r.get("commentaire", "")) + numeros(r.get("chNum", "")): occ.append((n, ci, co))
     for n, jusq in reservees:
         if jusq >= auj: occ.append((n, auj, jusq + timedelta(days=1)))
+    # 21/12/2026 : chambres qu'Ivo dit occupees (ordre « occupee » de Claude : {"chambre": "156", "du": "AAAA-MM-JJ", "au": "AAAA-MM-JJ"})
+    for o in ordres_claude():
+        if o.get("type") == "occupee":
+            try: occ.append((int(o["chambre"]), date.fromisoformat(o.get("du") or auj.isoformat()), date.fromisoformat(o["au"])))
+            except Exception: pass
     usure = {int(k): jour(v) for k, v in lire(chemin("usure.json"), {}).items() if jour(v)}
     for n, ci, co in occ:
         fin = min(co, auj) if ci <= auj else co
@@ -97,10 +102,18 @@ def decider(resas, reservees, auj=None):
         nom = (r.get("nom") or r.get("entreprise") or "?").strip()
         nums = numeros(r.get("commentaire", ""))
         if not nums:
+            # 21/12/2026 (Ivo) : le Coeur choisit TOUJOURS la chambre lui-meme, d'apres NOTRE page (commentaires + chambres occupees),
+            # jamais d'apres la chambre proposee par Amenitiz dans son planning. La ligne du planning est ensuite remise sur notre choix.
             plan = numeros(r.get("chNum", ""))
-            if plan:  # chambre deja choisie dans le planning : on la recopie
-                ecrits.append({"id": r["id"], "texte": (" + ".join(map(str, plan)) + " (planning Amenitiz) " + (r.get("commentaire") or "")).strip(), "nom": nom}); continue
+            a_moi = [(n, r["_ci"], r["_co"]) for n in plan]
+            for x in a_moi:
+                if x in occ: occ.remove(x)
             chaine = chaine_pour(r.get("chambres", ""))
+            if not chaine and plan:  # type sans regle (low cost...) : on garde la chambre du planning seulement si elle est libre chez nous
+                if all(libre(n, r["_ci"], r["_co"]) for n in plan):
+                    occ.extend(a_moi)
+                    ecrits.append({"id": r["id"], "texte": (" + ".join(map(str, plan)) + " (planning Amenitiz) " + (r.get("commentaire") or "")).strip(), "nom": nom}); continue
+                pb.append({"cle": f"plan-occupe-{r['id']}", "texte": f"🛏️ {nom} ({r['_ci']:%d/%m}-{r['_co']:%d/%m}) : Amenitiz l'a mis en {', '.join(map(str, plan))}, mais cette chambre est occupée sur notre page. À régler à la main."}); continue
             if not chaine: continue
             m = re.match(r"\s*(\d+)", r.get("chambres", "")); nb = int(m.group(1)) if m else 1
             pris = []

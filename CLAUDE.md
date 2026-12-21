@@ -51,3 +51,9 @@
 
 ## Fichier de Pamiers à distance (21/12/2026)
 - Claude écrit `app/recherches/fichier.json` (`{"id": "unique", "chemin": "Documents\\...\\x.xlsx", "pour": "cordes81170@gmail.com"}`, chemin relatif au dossier utilisateur, .xlsx/.xls/.csv/.pdf/.docx/.txt seulement) ; le pont de Pamiers (`Fichier-Envoyer`, version 2026-12-21a) l'envoie au Cœur (`/api/pont/fichier`), qui le garde dans `/data/fichiers` et l'envoie par e-mail (`app/recherche_fichier.py`). Une fois par id ; état sur `/sante` → `fichier_pamiers`. Jamais de données clients dans le dépôt.
+
+## Robot Amenitiz et chambres (21/12/2026, Ivo : « répare tout seul chaque panne »)
+- L'extension Chrome (`ordinateurs/extension-amenitiz/`) est maintenant distribuée par le gardien comme les autres programmes : copies `app/bras/ext-bg.js` et `app/bras/ext-manifest.json` (toujours garder les deux copies identiques ; changer la version du manifest pour que Chrome recharge).
+- Robot des dates (`amzChangerDepart`, v3.13) : attend la carte de la chambre jusqu'à 20 s ; si Amenitiz a enlevé la chambre (surbooking), il la remet sur la chambre du Cœur.
+- Attribution (`app/chambres.py`) : le Cœur choisit TOUJOURS la chambre d'après notre page, jamais d'après la chambre proposée par le planning Amenitiz. Ordre `{"type": "occupee", "chambre": "156", "du": "AAAA-MM-JJ", "au": "AAAA-MM-JJ"}` = chambre qu'Ivo dit occupée.
+- `pec.py` : un client qu'Ivo a dit parti (ordre « depart ») n'est jamais recréé à partir d'un e-mail 115 plus ancien.

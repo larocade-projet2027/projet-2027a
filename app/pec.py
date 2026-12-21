@@ -281,7 +281,22 @@ def chambre_libre(presents, deja_pris, du=None, au=None, personnes=1):
             if libre(n): return n
     return None
 
+def partis_par_ivo():
+    """21/12/2026 : clients qu'Ivo a dit partis (ordres « depart » de Claude) -> {mot du nom: date de l'ordre}.
+    Un e-mail 115 plus ancien que l'ordre ne doit jamais recreer leur sejour."""
+    dc = lire(chemin("departs-claude.json"), {}); refs = {str(v.get("ref")): (v.get("quand_ordre") or "") for v in dc.values() if v.get("ref")}
+    if not refs: return {}
+    d = lire("/data/restaurant/arrivees.json", {}); out = {}
+    for liste in d.values():
+        if not isinstance(liste, list): continue
+        for a in liste:
+            if isinstance(a, dict) and str(a.get("id")) in refs:
+                for m in mots(a.get("nom", "") + " " + a.get("entreprise", "")) - GENERIQUES: out[m] = refs[str(a.get("id"))] or date.today().isoformat()
+    old = lire(chemin("partis-mots.json"), {}); old.update(out); ecrire(chemin("partis-mots.json"), old)
+    return old
+
 def creations(mails, presents, auj):
+    partis = partis_par_ivo()
     """Liste des reservations a creer (cle unique : jamais deux fois la meme)."""
     faits = set(lire(chemin("faits.json"), [])); robot = lire(chemin("robot.json"), {})
     pris, out, pb = [], [], []
@@ -311,6 +326,7 @@ def creations(mails, presents, auj):
             if c["au"] <= auj: continue  # sejour deja fini
             if any(annules.get(n, "") > e["quand"] for n in mots(c["nom"])): continue  # annule par un e-mail plus recent
             if any(mots(c["nom"]) & set(p["mots"]) for p in presents): continue  # deja a l'hotel
+            if any(partis.get(m, "") >= e["quand"][:10] for m in mots(c["nom"])): continue  # Ivo a dit « parti » apres cet e-mail
             cle = f"creer-{e['organisme']}-{norm(c['nom']).replace(' ', '')}-{c['du']}-{c['au']}"
             if cle in faits or cle in robot and robot[cle].get("ok"): continue
             if any(o["cle"] == cle for o in out): continue
@@ -467,7 +483,7 @@ def controler(r, lire_mails=True):
         rm = lire("/data/chambres/resas-min.json", [])
         for o in C.ordres_claude():
             if o.get("type") != "depart" or (dc.get(o["id"]) or {}).get("ok"): continue
-            ch = str(o.get("chambre", "")).strip(); cible = max(iso(o.get("date")) or auj, auj)
+            ch = str(o.get("chambre", "")).strip(); cible = max(iso(o.get("date")) or auj, auj); d_ordre = str(o.get("date") or auj.isoformat())[:10]
             en_cours = [r for r in rm if ch.isdigit() and int(ch) in r.get("n", []) and iso(r["ci"]) and iso(r["co"]) and iso(r["ci"]) <= cible <= iso(r["co"]) and iso(r["ci"]) < auj + timedelta(days=1)]
             en_cours = [r for r in en_cours if iso(r["ci"]) < cible] or en_cours
             if not en_cours:
@@ -476,12 +492,12 @@ def controler(r, lire_mails=True):
                 continue
             r = max(en_cours, key=lambda r: r["ci"]); co = iso(r["co"])
             if co <= cible:
-                dc[o["id"]] = {"ok": True, "ref": r["id"], "info": f"chambre {ch} : départ déjà le {fr(co)}", "quand": datetime.now().strftime("%d/%m %H:%M")}; continue
+                dc[o["id"]] = {"ok": True, "ref": r["id"], "quand_ordre": d_ordre, "info": f"chambre {ch} : départ déjà le {fr(co)}", "quand": datetime.now().strftime("%d/%m %H:%M")}; continue
             k = f"dep-{o['id']}"
             if k in faits:
-                dc[o["id"]] = {"ok": True, "ref": r["id"], "info": f"chambre {ch} : départ mis au {fr(cible)} (avant {fr(co)})", "quand": datetime.now().strftime("%d/%m %H:%M")}; continue
+                dc[o["id"]] = {"ok": True, "ref": r["id"], "quand_ordre": d_ordre, "info": f"chambre {ch} : départ mis au {fr(cible)} (avant {fr(co)})", "quand": datetime.now().strftime("%d/%m %H:%M")}; continue
             rb = (lire(chemin("robot.json"), {}).get(k) or {})
-            dc[o["id"]] = {"ok": False, "ref": r["id"], "info": f"chambre {ch} : en attente du robot ({fr(co)} → {fr(cible)})" + (f" — dernier essai {rb.get('quand')} : {rb.get('info')} ({rb.get('essais')} échec(s))" if rb else ""), "quand": datetime.now().strftime("%d/%m %H:%M")}
+            dc[o["id"]] = {"ok": False, "ref": r["id"], "quand_ordre": d_ordre, "info": f"chambre {ch} : en attente du robot ({fr(co)} → {fr(cible)})" + (f" — dernier essai {rb.get('quand')} : {rb.get('info')} ({rb.get('essais')} échec(s))" if rb else ""), "quand": datetime.now().strftime("%d/%m %H:%M")}
             if rb.get("essais", 0) >= 3: problemes.append({"cle": f"depart-ko-{o['id']}", "texte": f"🧳 Le robot n'arrive pas à mettre le départ de la chambre {ch} à aujourd'hui : {rb.get('info')}"})
             actions.append({"cle": k, "id": r["id"], "qui": f"chambre {ch}", "chambre": ch, "avant": fr(co), "apres": fr(cible), "lien": "",
                             "pourquoi": "demande d'Ivo : client parti"})

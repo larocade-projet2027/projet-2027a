@@ -199,20 +199,42 @@ async function lireCle() {
   return cleP27;
 }
 // exécuté DANS la page Amenitiz de la réservation
-async function amzChangerDepart(cible, essai) {
+async function amzChangerDepart(cible, essai, chambre) {
   const w = ms => new Promise(r => setTimeout(r, ms));
   const q = s => document.querySelector(s);
   async function attendre(f, ms) { for (let i = 0; i < ms / 250; i++) { const x = f(); if (x) return x; await w(250); } return null; }
+  // 21/12/2026 : Amenitiz enleve parfois la chambre de la reservation (surbooking) : on la remet sur la chambre choisie par le Coeur
+  const boutonAllouer = () => [...document.querySelectorAll('button')].find(b => /allouer à une chambre/i.test(b.textContent) && b.offsetParent !== null);
+  async function allouer() {
+    if (!chambre) return false;
+    const b = boutonAllouer(); if (!b) return false;
+    b.click();
+    const sel = await attendre(() => [...document.querySelectorAll('select')].find(x => [...x.options].some(o => o.textContent.trim() === String(chambre))), 8000);
+    if (!sel) return false;
+    const opt = [...sel.options].find(o => o.textContent.trim() === String(chambre));
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, opt.value);
+    sel.dispatchEvent(new Event('change', { bubbles: true })); sel.dispatchEvent(new Event('input', { bubbles: true }));
+    await w(800);
+    const ok = await attendre(() => [...document.querySelectorAll('button')].find(x => /^changer de logement$/i.test(x.textContent.trim()) && !x.disabled), 5000);
+    if (!ok) return false;
+    ok.click();
+    return !!(await attendre(() => q('[data-testid^="room-actions-"]'), 20000));
+  }
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const [jj, mm, aa] = cible.split('/').map(Number);
   const liens = await attendre(() => { const l = document.querySelectorAll('[data-testid="open-reservation-sidepanel"]'); return l.length ? l : null; }, 15000);
   if (!liens) return { ok: false, info: 'réservation introuvable dans Amenitiz' };
   if (liens.length !== 1) return { ok: false, info: 'plusieurs réservations trouvées' };
   liens[0].click();
-  const cartes = await attendre(() => { const c = document.querySelectorAll('[data-testid^="room-card-"][data-testid$="' + '"]'); return document.querySelector('[data-testid^="room-card-title-"]') ? c : null; }, 15000);
+  // on attend la carte de la chambre (bouton « Actions sur la chambre ») OU le bouton « Allouer à une chambre » (jusqu'a 20 s)
+  await attendre(() => q('[data-testid^="room-actions-"]') || boutonAllouer(), 20000);
   await w(800);
+  if (!q('[data-testid^="room-actions-"]') && boutonAllouer()) {
+    if (!(await allouer())) return { ok: false, info: 'réservation pas allouée à une chambre et chambre ' + (chambre || '?') + ' impossible à remettre' };
+    await w(1000);
+  }
   const menus = document.querySelectorAll('[data-testid^="room-actions-"]');
-  if (!menus.length) return { ok: false, info: 'réservation pas encore allouée à une chambre : à faire à la main' };
+  if (!menus.length) return { ok: false, info: 'carte de la chambre introuvable (page Amenitiz pas chargée)' };
   if (menus.length > 1) return { ok: false, info: 'plusieurs chambres dans la réservation : à faire à la main' };
   menus[0].click();
   const item = await attendre(() => q('[data-testid^="room-action-edit-dates-"]'), 6000);
@@ -254,11 +276,18 @@ async function amzChangerDepart(cible, essai) {
   if (q('[data-testid="edit-dates-arrival"]').value !== arr) { q('[data-testid="edit-dates-cancel"]')?.click(); return { ok: false, info: 'la date d’arrivée a bougé : annulé' }; }
   if (essai) { q('[data-testid="edit-dates-cancel"]')?.click(); return { ok: true, info: 'ESSAI (rien changé) : Amenitiz accepterait ' + avant + ' → ' + voulu }; }
   rep.click();
-  await w(5000);
+  // la confirmation peut prendre 20 s pour un long sejour
+  const estBon = () => {
+    const d = q('[data-testid^="room-card-departure-"]'); const t = d ? d.textContent.toLowerCase() : '';
+    return t.includes(MOIS[mm - 1]) && t.includes(String(aa)) && new RegExp('\\b0?' + jj + '\\b').test(t);
+  };
+  await attendre(() => estBon() || (boutonAllouer() && !q('[data-testid="edit-dates-confirm"]')), 30000);
+  let remise = '';
+  if (!q('[data-testid^="room-actions-"]') && boutonAllouer()) { remise = (await allouer()) ? ' (chambre ' + chambre + ' remise)' : ' (ATTENTION : chambre enlevée par Amenitiz, pas remise)'; }
   const d = q('[data-testid^="room-card-departure-"]');
   const txt = d ? d.textContent.toLowerCase() : '';
-  const bon = txt.includes(MOIS[mm - 1]) && txt.includes(String(aa)) && new RegExp('\\b0?' + jj + '\\b').test(txt);
-  return bon ? { ok: true, info: 'départ changé : ' + avant + ' → ' + voulu } : { ok: false, info: 'changement pas confirmé (à vérifier : ' + txt.trim().slice(0, 60) + ')' };
+  const bon = estBon();
+  return bon ? { ok: !/ATTENTION/.test(remise), info: 'départ changé : ' + avant + ' → ' + voulu + remise } : { ok: false, info: 'changement pas confirmé (à vérifier : ' + txt.trim().slice(0, 60) + ')' + remise };
 }
 async function robotAmenitiz() {
   if (robotBusy) return;
@@ -274,7 +303,7 @@ async function robotAmenitiz() {
       try {
         tab = await chrome.tabs.create({ windowId: wid, url: HOTELS.rocade + '/fr/admin/reservations?search%5Bsearch_term%5D=' + encodeURIComponent(j.id), active: false });
         await waitLoaded(tab.id);
-        const out = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: amzChangerDepart, args: [j.apres, false] });
+        const out = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: amzChangerDepart, args: [j.apres, false, j.chambre || ''] });
         res = (out && out[0] && out[0].result) || { ok: false, info: 'pas de réponse de la page' };
         if (/sign_in|users\/sign/.test((await chrome.tabs.get(tab.id)).url || '')) res = { ok: false, info: 'Chrome n’est plus connecté à Amenitiz' };
       } catch (e) { res = { ok: false, info: String(e).slice(0, 150) }; }

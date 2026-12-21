@@ -842,7 +842,7 @@ class App(BaseHTTPRequestHandler):
         if ch == "/api/amz/jobs":
             e = P.lire(P.chemin("etat.json"), {}); faits = set(P.lire(P.chemin("faits.json"), []))
             jobs = [{"cle": a["cle"], "id": a["id"], "apres": a["apres"], "avant": a["avant"], "qui": a["qui"], "chambre": a["chambre"]}
-                    for a in e.get("actions", []) if a["cle"] not in faits and (a["cle"] not in robot or (a["cle"].startswith("dep-") and robot[a["cle"]].get("essais", 0) < 3))]
+                    for a in e.get("actions", []) if a["cle"] not in faits and (a["cle"] not in robot or robot[a["cle"]].get("essais", 0) < (6 if "pas encore allou" in str(robot[a["cle"]].get("info", "")) else 3))]
             return J({"jobs": jobs[:3]})
         if ch == "/api/amz/jobs2":
             # Nouveaux travaux (09/12/2026) : creer les reservations 115 / Departement / Prefecture lues dans les e-mails
