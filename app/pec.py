@@ -456,6 +456,38 @@ def controler(r, lire_mails=True):
             if k not in faits:
                 actions.append({"cle": k, "id": c.get("id"), "qui": (c.get("entreprise") or c.get("nom") or "?"), "chambre": c["chambre"], "avant": fr(dep), "apres": fr(max(d_arr, auj)),
                                 "lien": "", "pourquoi": f"115 : e-mail d'arrêt du {arr['quand'][:10]} (fin le {fr(d_arr)})" + (" — Amenitiz refuse les dates passées : départ mis à aujourd'hui" if d_arr < auj else "")})
+    # 21/12/2026 : ordres « depart » de Claude (demande d'Ivo) : {"id", "type": "depart", "chambre": "101", "date": "AAAA-MM-JJ"}
+    # -> le robot de Pamiers met le depart Amenitiz a cette date (jamais dans le passe) pour le sejour en cours dans cette chambre.
+    dc = lire(chemin("departs-claude.json"), {})
+    def iso(t):
+        try: return date.fromisoformat(str(t)[:10])
+        except Exception: return None
+    try:
+        import chambres as C
+        rm = lire("/data/chambres/resas-min.json", [])
+        for o in C.ordres_claude():
+            if o.get("type") != "depart" or (dc.get(o["id"]) or {}).get("ok"): continue
+            ch = str(o.get("chambre", "")).strip(); cible = max(iso(o.get("date")) or auj, auj)
+            en_cours = [r for r in rm if ch.isdigit() and int(ch) in r.get("n", []) and iso(r["ci"]) and iso(r["co"]) and iso(r["ci"]) <= cible <= iso(r["co"]) and iso(r["ci"]) < auj + timedelta(days=1)]
+            en_cours = [r for r in en_cours if iso(r["ci"]) < cible] or en_cours
+            if not en_cours:
+                dc[o["id"]] = {"ok": False, "info": f"aucun séjour en cours trouvé dans la chambre {ch}", "quand": datetime.now().strftime("%d/%m %H:%M")}
+                problemes.append({"cle": f"depart-introuvable-{o['id']}", "texte": f"🧳 Départ demandé pour la chambre {ch} : aucun séjour en cours trouvé dans Amenitiz pour cette chambre."})
+                continue
+            r = max(en_cours, key=lambda r: r["ci"]); co = iso(r["co"])
+            if co <= cible:
+                dc[o["id"]] = {"ok": True, "ref": r["id"], "info": f"chambre {ch} : départ déjà le {fr(co)}", "quand": datetime.now().strftime("%d/%m %H:%M")}; continue
+            k = f"dep-{o['id']}"
+            if k in faits:
+                dc[o["id"]] = {"ok": True, "ref": r["id"], "info": f"chambre {ch} : départ mis au {fr(cible)} (avant {fr(co)})", "quand": datetime.now().strftime("%d/%m %H:%M")}; continue
+            dc[o["id"]] = {"ok": False, "ref": r["id"], "info": f"chambre {ch} : en attente du robot ({fr(co)} → {fr(cible)})", "quand": datetime.now().strftime("%d/%m %H:%M")}
+            actions.append({"cle": k, "id": r["id"], "qui": f"chambre {ch}", "chambre": ch, "avant": fr(co), "apres": fr(cible), "lien": "",
+                            "pourquoi": "demande d'Ivo : client parti"})
+    except Exception as x: problemes.append({"cle": f"departs-err-{auj}", "texte": f"Départs demandés : erreur du Cœur ({x})"})
+    ecrire(chemin("departs-claude.json"), dc)
+    # Un client qu'Ivo a dit parti : le Coeur ne doit JAMAIS reculer son depart (regle 115 « reculer au 1er du mois »)
+    partis = {str(v.get("ref")) for v in dc.values() if v.get("ref")}
+    actions = [a for a in actions if not (a["cle"].startswith("recul-") and str(a.get("id")) in partis)]
     a_creer, pb_creer = creations(mails, presents, auj)
     problemes += pb_creer
     try:

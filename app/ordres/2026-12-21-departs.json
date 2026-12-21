@@ -1,0 +1,5 @@
+[
+  {"id": "2026-12-21-depart-101", "type": "depart", "chambre": "101", "date": "2026-12-21"},
+  {"id": "2026-12-21-depart-155", "type": "depart", "chambre": "155", "date": "2026-12-21"},
+  {"id": "2026-12-21-depart-140", "type": "depart", "chambre": "140", "date": "2026-12-21"}
+]

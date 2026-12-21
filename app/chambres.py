@@ -87,6 +87,9 @@ def decider(resas, reservees, auj=None):
     ecrire(chemin("usure.json"), {str(k): v.isoformat() for k, v in sorted(usure.items())})
     # 14/12/2026 : occupation de toutes les chambres, lue par pec.py pour choisir la chambre des nouveaux 115 / Departement
     ecrire(chemin("occupation.json"), [[n, a.isoformat(), b.isoformat()] for n, a, b in occ if b >= auj])
+    # 21/12/2026 : liste minimale (ref, dates, chambres ; aucun nom) pour les ordres « depart » de Claude (pec.py)
+    ecrire(chemin("resas-min.json"), [{"id": str(r.get("id")), "ci": r["_ci"].isoformat(), "co": r["_co"].isoformat(),
+                                       "n": numeros(r.get("commentaire", "")) + numeros(r.get("chNum", ""))} for r in resas if "_ci" in r and r["_co"] >= auj - timedelta(days=3)])
     libre = lambda n, ci, co: not any(x == n and ci < b and a < co for x, a, b in occ)
     ecrits, ordres, pb = [], [], []
     for r in sorted([r for r in resas if "_ci" in r], key=lambda r: r["_ci"]):

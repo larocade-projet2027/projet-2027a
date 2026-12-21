@@ -4,6 +4,7 @@
 - Claude n'a pas besoin d'être relié à un ordinateur : il change le code ou dépose un ordre dans ce dépôt GitHub, le serveur le récupère toutes les 5 minutes et le distribue aux bras.
 - Ordres ponctuels : `app/ordres/*.json`, liste de `{"id": "unique", "type": "ligne", "ref": "<réf. Amenitiz>", "chambre": "140"}` ou `{"id": "unique", "type": "commentaire", "ref": "<réf.>", "texte": "..."}`. Ne jamais y mettre de nom de client ni de code secret (dépôt public).
 - Résultat : `https://200-234-73-222.sslip.io/sante` → `chambres.ordres_claude` (pas de données clients).
+- Départ (21/12/2026) : `{"id": "unique", "type": "depart", "chambre": "101", "date": "AAAA-MM-JJ"}` → le robot de Pamiers met le départ Amenitiz du séjour en cours dans cette chambre à cette date (jamais dans le passé) ; le Cœur ne recule plus jamais ce départ (règle 115). Résultat : `/sante` → `pec.departs_claude`.
 - Les programmes des ordinateurs sont dans `app/bras/` : le Cœur les distribue tout seul (gardien, toutes les 10 min ; voir `ordinateurs/LISEZ-MOI.md`). Les ordinateurs recopient aussi leur extension Chrome tout seuls.
 
 ## Règle d'Ivo (12/12/2026) : « facture Sandra » toujours dans le commentaire
