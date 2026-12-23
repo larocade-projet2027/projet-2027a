@@ -249,5 +249,9 @@ def etat_ordres():
     out = {}
     for o in ordres_claude():
         x = robot.get("claude-" + str(o["id"])) or faits.get(o["id"])
+        # 23/12/2026 : ces ordres ne passent pas par ce robot (depart -> pec.departs_claude ; occupee -> lu a chaque passage ; codes -> robot des codes)
+        if not x and o.get("type") in ("depart", "occupee", None):
+            out[o["id"]] = {"type": o.get("type"), "fait": None, "info": {"depart": "voir pec.departs_claude", "occupee": "pris en compte a chaque attribution"}.get(o.get("type"), "ordre du robot des codes"), "quand": None}
+            continue
         out[o["id"]] = {"type": o.get("type"), "fait": bool(x and x.get("ok")), "info": (x or {}).get("info", "en attente")[:80], "quand": (x or {}).get("quand")}
     return out
