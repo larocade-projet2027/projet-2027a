@@ -9,7 +9,12 @@ async function etat(msg, h) {
   try { await fetch(LOCAL + '/api/import-etat?h=' + h, { method: 'POST', headers: { 'X-LaRocade': 'extension', 'Content-Type': 'text/plain' }, body: msg }); } catch (e) {}
 }
 
+// 23/12/2026 : cet ordinateur est-il connecte a Amenitiz ? (vu a chaque lecture, toutes les 30 secondes)
+// Pas connecte = il ne prend AUCUN ordre du Coeur : l'ordre reste au Coeur, et l'autre ordinateur connecte (etage de La Metairie) le fait.
+const amzConnecte = {};
+
 async function synchroHotel(h, AMZ) {
+  amzConnecte[h] = false;
   const from = new Date(); from.setDate(from.getDate() - 1);
   const to = new Date(); to.setDate(to.getDate() + 400);
   const p = new URLSearchParams({
@@ -21,6 +26,7 @@ async function synchroHotel(h, AMZ) {
   catch (e) { await etat('Amenitiz injoignable (internet ?)', h); return; }
   const type = r.headers.get('content-type') || '';
   if (!r.ok || !/xlsx|spreadsheet|octet/i.test(type)) { await etat('Pas connecté à Amenitiz dans Chrome (reconnectez-vous)', h); return; }
+  amzConnecte[h] = true;
   const buf = await r.arrayBuffer();
   try {
     await fetch(LOCAL + '/api/import?h=' + h, { method: 'POST', headers: { 'X-LaRocade': 'extension', 'Content-Type': 'application/octet-stream' }, body: buf });
@@ -40,7 +46,7 @@ async function synchro() {
     for (const h of Object.keys(HOTELS)) { await synchroHotel(h, HOTELS[h]); }
   }
   try { await vfJobs(); } catch (e) { console.log('[La Rocade] erreur factures', e); vfBusy = false; }
-  if (Date.now() - amzActif >= PAUSE_MS) {
+  if (Date.now() - amzActif >= PAUSE_MS && amzConnecte.rocade) {
     try { await robotAmenitiz(); } catch (e) { console.log('[La Rocade] erreur robot Amenitiz', e); robotBusy = false; }
     // 10/12/2026 : ordres du Coeur : creer les reservations 115 / Departement, puis ranger le planning sur les vraies chambres
     try { const k = await lireCle(); if (k) { await robotPec(P27, k); await robotLignes(P27, k); await robotRecherche(P27, k); } } catch (e) { console.log('[La Rocade] erreur robots du Coeur', e); robotPecOccupe = false; robotLignesOccupe = false; robotRechercheOccupe = false; }
@@ -67,8 +73,17 @@ async function vfDo(method, path, body) {
   if (!j || !j.id) return { ok: false, erreur: 'VosFactures a répondu ' + r.status + ' ' + (j ? JSON.stringify(j).slice(0, 300) : '') };
   return { ok: true, id: j.id, number: j.number, token: j.token, positions: (j.positions || []).map(p => p.id), ttc: j.price_gross };
 }
+// 23/12/2026 : VosFactures deconnecte = on laisse les factures dans la file (avant : 3 essais rates puis facture retiree)
+async function vfEtat() {
+  try {
+    const r = await fetch(VF + '/invoices.json?per_page=1', { credentials: 'include', cache: 'no-store' });
+    const t = await r.text();
+    return (!r.ok || /identifier|login/i.test(t.slice(0, 400))) ? 'deconnecte' : 'ok';
+  } catch (e) { return 'erreur'; }
+}
 async function vfJobs() {
   if (vfBusy) return;
+  if (await vfEtat() !== 'ok') { console.log('[La Rocade] VosFactures pas connecté : factures gardées dans la file'); return; }
   let jobs;
   try {
     const rj = await fetch(LOCAL + '/api/vf-jobs', { method: 'POST', headers: { 'X-LaRocade': 'extension', 'Content-Type': 'text/plain' }, body: 'jobs' });
@@ -172,12 +187,7 @@ chrome.alarms.onAlarm.addListener(a => { if (a.name === 'maj-extension') verifie
 // Veille des connexions (toutes les 2 minutes) : garde la session VosFactures active
 // et prévient la page de l'hôtel si VosFactures est déconnecté
 async function veilleSessions() {
-  const res = { vosfactures: 'erreur' };
-  try {
-    const r = await fetch(VF + '/invoices.json?per_page=1', { credentials: 'include', cache: 'no-store' });
-    const t = await r.text();
-    res.vosfactures = (!r.ok || /identifier|login/i.test(t.slice(0, 400))) ? 'deconnecte' : 'ok';
-  } catch (e) { res.vosfactures = 'erreur'; }
+  const res = { vosfactures: await vfEtat() };
   res.version = chrome.runtime.getManifest().version;
   try { await fetch(LOCAL + '/api/sessions', { method: 'POST', headers: { 'X-LaRocade': 'extension', 'Content-Type': 'application/json' }, body: JSON.stringify(res) }); } catch (e) {}
 }

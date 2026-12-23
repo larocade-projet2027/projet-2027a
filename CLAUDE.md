@@ -57,3 +57,8 @@
 - Robot des dates (`amzChangerDepart`, v3.13) : attend la carte de la chambre jusqu'à 20 s ; si Amenitiz a enlevé la chambre (surbooking), il la remet sur la chambre du Cœur.
 - Attribution (`app/chambres.py`) : le Cœur choisit TOUJOURS la chambre d'après notre page, jamais d'après la chambre proposée par le planning Amenitiz. Ordre `{"type": "occupee", "chambre": "156", "du": "AAAA-MM-JJ", "au": "AAAA-MM-JJ"}` = chambre qu'Ivo dit occupée.
 - `pec.py` : un client qu'Ivo a dit parti (ordre « depart ») n'est jamais recréé à partir d'un e-mail 115 plus ancien.
+
+## Un ordinateur déconnecté ne prend plus de travail (23/12/2026, demande d'Ivo : « que le Cœur travaille sans l'ordinateur de Pamiers »)
+- Extension 3.14 : si le Chrome d'un ordinateur n'est pas connecté à Amenitiz, il ne demande aucun ordre (`/api/amz/jobs*`) ; l'ordre reste au Cœur pour l'autre ordinateur connecté (étage de La Métairie). Avant : 3 essais ratés (« Cannot access contents of the page ») et ordre perdu.
+- VosFactures déconnecté : les factures restent dans la file de l'ordinateur au lieu d'être retirées après 3 essais.
+- Dépendent encore de l'ordinateur de Pamiers : impression sur la Brother, codes Lock Manager, envois GMX, factures automatiques La Rocade. Après un redémarrage, rien ne repart tant que personne n'ouvre la session Windows (`connexion_auto` = false sur `/sante`).
