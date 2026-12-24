@@ -8,7 +8,7 @@
 # data\codes-chambres.json (lu par le pont -> alerte du serveur).
 # Ne tape jamais de mot de passe, n'annule jamais un code, ne touche jamais aux bungalows.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-24a'
+$VERSION = '2026-12-24c'
 $root = 'C:\CommandeQR'
 $data = Join-Path $root 'data'
 $logFile = Join-Path $data 'codes-robot.log'
@@ -116,6 +116,7 @@ public class Formes {
 "@
 $FORMES_CODE = @{ '264fe7c659e1' = '0'; 'ee19ac11dc64' = '1'; '92c919763207' = '2'; 'f10c58cf7eaa' = '3'; '1a3da0f62bc4' = '4'; '7262d9b644a8' = '5'; 'a4c44ed702a1' = '6'; 'b023e51c7570' = '7'; 'bb63dc5bb878' = '8'; 'e7bb7316e225' = '9' }
 $FORMES_NUM = @{ 'c62c901ced77' = '0'; 'f7ee97cb73a8' = '1'; 'f383d6041e9b' = '2'; '3f84fd006c6d' = '3'; 'bfb96ae2d01f' = '4'; 'd57f42f9668d' = '5'; '9ee0c31235a5' = '6'; 'ef07f997d75f' = '7'; '239330a97512' = '8'; 'dbe0299509c3' = '9' }
+$FORMES_LISTE = @{ 'c4ca4238a0b9' = '.'; '585fda37305e' = '0'; '4ab46668f8ad' = '1'; '84be7ed50093' = '2'; 'cdf3984d8d40' = '3'; '55b953d04bbd' = '4'; 'c9716f4c687a' = '5'; '1d7dd6be95c3' = '6'; '77b8c8236c88' = '7'; 'cf3eda15c150' = '8'; 'a0aa705d9111' = '9'; '72161e0b14d1' = ':' }
 function Traduire($formes, $table, [int]$n) {
   # Exactement n chiffres, tous reconnus, sinon rien
   if (@($formes).Count -ne $n) { return '' }
@@ -575,44 +576,49 @@ function Fin-Du-Code([string]$ch) {
   }
   return 5
 }
-function Date-Liste([string]$t) {
-  # « 22.12.2026 11 » -> date ; $null si la lecture n'est pas sure
-  $c = $t -replace '[^0-9]', ''
-  if ($c -match '^(\d{2})(\d{2})(20\d{2})') { try { return (New-Object DateTime([int]$Matches[3], [int]$Matches[2], [int]$Matches[1])) } catch {} }
+function Date-Liste([string]$t, [switch]$Heure) {
+  # « 22.12.202611 » ou « 24.12.202612:32 » (lus au point pres) -> date ; $null si la lecture n'est pas parfaite
+  if ($t -match '^(\d{2})\.(\d{2})\.(20\d{2})(\d{2}):(\d{2})$' -and $Heure) { try { return (New-Object DateTime([int]$Matches[3], [int]$Matches[2], [int]$Matches[1], [int]$Matches[4], [int]$Matches[5], 0)) } catch {} }
+  elseif ($t -match '^(\d{2})\.(\d{2})\.(20\d{2})' -and -not $Heure) { try { return (New-Object DateTime([int]$Matches[3], [int]$Matches[2], [int]$Matches[1])) } catch {} }
   return $null
 }
-function Lire-Liste-Sure {
-  # Lignes visibles de la liste Check-INFO, dans l'ordre. Renvoie $null si une seule ligne visible n'a pas ete lue (pour ne jamais prendre un ancien code).
-  Move-To (TX 300) (TY 11); Pause 500
-  $y0 = TY $OFF_LISTE_Y0; $h = P $OFF_LISTE_H; $pas = P 19.7
-  $b1 = Capture (TX 322) $y0 (P 68) $h; $c1 = @(Lire-Lignes $b1 | Sort-Object y); $b1.Dispose()
-  $b2 = Capture (TX 421) $y0 (P 86) $h; $c2 = @(Lire-Lignes $b2); $b2.Dispose()
-  $b3 = Capture (TX 507) $y0 (P 67) $h; $c3 = @(Lire-Lignes $b3); $b3.Dispose()
-  $out = @(); $prec = -1
-  foreach ($c in $c1) {
-    if ($prec -lt 0) { if ($c.y -gt $pas) { return $null } } elseif (($c.y - $prec) -gt ($pas * 1.5)) { return $null }
-    if ($prec -ge 0 -and ($c.y - $prec) -lt ($pas * 0.5)) { continue }
-    $prec = $c.y
-    $t = ($c.texte -replace '\s+', ''); $num = ''
-    if ($t -match '^\d{3}$') { $num = $t } elseif ($t -notmatch '^[A-Za-z]{2}') { return $null }
-    $r = @($c2 | Sort-Object { [Math]::Abs($_.y - $c.y) }) | Select-Object -First 1; $v = @($c3 | Sort-Object { [Math]::Abs($_.y - $c.y) }) | Select-Object -First 1
-    $res = $null; if ($r -and [Math]::Abs($r.y - $c.y) -le (P 8)) { $res = Date-Liste $r.texte }
-    $deb = $null; if ($v -and [Math]::Abs($v.y - $c.y) -le (P 8)) { $deb = Date-Liste $v.texte }
-    $out += [pscustomobject]@{ chambre = $num; reserve = $res; debut = $deb; y = ($y0 + $c.y) }
+function Analyser-Liste([int[]]$px, [int]$w, [int]$h) {
+  # Image de la fenetre TGC -> lignes de la liste Check-INFO. $null si une seule ligne n'est pas lue parfaitement (jamais un ancien code par erreur).
+  $k = $script:S / 1.3187; $out = @()
+  $lire = { param($x0, $x1, $y) $t = ''; foreach ($g in [Formes]::Lire($px, $w, [int]($x0 * $k), [int]($x1 * $k), $y - [int](9 * $k), $y + [int](9 * $k), 1)) { if ($FORMES_LISTE.ContainsKey($g)) { $t += $FORMES_LISTE[$g] } else { $t += '?' } }; return $t }
+  for ($n = 0; $n -lt 11; $n++) {
+    $y = [int]((205 + 26 * $n) * $k); if ($y + 10 * $k -ge $h) { break }
+    $c = & $lire 431 510 $y; if (-not $c) { break }   # plus de lignes
+    $num = ''; if ($c -match '^1\d\d$') { $num = $c } elseif ($c.StartsWith('1')) { return $null }   # sinon : bungalow, SANDRA, CB...
+    $res = Date-Liste (& $lire 558 667 $y) -Heure; $deb = Date-Liste (& $lire 669 757 $y)
+    if (-not $res -or -not $deb) { return $null }
+    $out += [pscustomobject]@{ chambre = $num; reserve = $res; debut = $deb; y = $y }
   }
-  if ($out.Count -lt 5) { return $null }
+  if ($out.Count -lt 3) { return $null }
   return $out
 }
 function Lire-Liste-Essais {
-  foreach ($z in 3, 4, 2) { $script:zoomOcr = $z; $l = Lire-Liste-Sure; if ($l) { $script:zoomOcr = 3; return $l } }
-  $script:zoomOcr = 3; return $null
+  # Souris hors de la liste ; la bulle d'aide peut cacher une ligne une dizaine de secondes : on reessaie
+  Move-To (TX 300) (TY 11)
+  for ($e = 0; $e -lt 14; $e++) {
+    Pause $(if ($e) { 1000 } else { 350 })
+    $w = $script:RectTGC.Right - $script:RectTGC.Left; $h = $script:RectTGC.Bottom - $script:RectTGC.Top
+    $b = Capture $script:RectTGC.Left $script:RectTGC.Top $w $h
+    $px = New-Object 'int[]' ($w * $h)
+    $d = $b.LockBits((New-Object Drawing.Rectangle(0, 0, $w, $h)), [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format32bppRgb)
+    [Runtime.InteropServices.Marshal]::Copy($d.Scan0, $px, 0, $px.Length); $b.UnlockBits($d); $b.Dispose()
+    $l = Analyser-Liste $px $w $h
+    if ($l) { foreach ($x in $l) { $x.y = $x.y + $script:RectTGC.Top }; return $l }
+  }
+  return $null
 }
 function Trier-Recents {
   # Clique l'en-tete « Reserve » jusqu'a avoir les codes les plus recents en haut
   for ($t = 0; $t -lt 4; $t++) {
     Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Start-Sleep -Seconds 2
-    $dates = @(Lire-Liste-Essais | Where-Object { $_ -and $_.reserve } | ForEach-Object { $_.reserve })
-    if ($dates.Count -ge 3 -and $dates[0] -ge $dates[-1] -and $dates[0] -ge (Get-Date).Date.AddDays(-10)) { return $true }
+    $dates = @(Lire-Liste-Essais | Where-Object { $_ } | ForEach-Object { $_.reserve })
+    if (-not $dates.Count) { throw 'liste des codes : une ligne n''est pas lisible' }
+    if ($dates.Count -ge 3 -and $dates[0] -gt $dates[-1]) { return $true }
   }
   return $false
 }
@@ -622,7 +628,6 @@ function Code-De-La-Liste([string]$ch) {
   for ($defil = 0; $defil -le 70; $defil++) {
     $vis = @(Lire-Liste-Essais); if (-not $vis.Count -or -not $vis[0]) { throw 'liste des codes : une ligne n''est pas lisible' }
     foreach ($l in @($vis | Where-Object { $_.chambre -eq $ch })) {
-      if (-not $l.debut) { throw 'liste des codes : date de debut pas lisible' }
       if ($l.debut -gt (Get-Date).Date) { continue }   # code prevu pour plus tard
       if ($l.y -ge $limite) { break }                   # trop bas pour le clic droit : on descend encore
       ClicDroit (TX $OFF_NOM_X) $l.y; Start-Sleep -Seconds 2; Move-To (TX 300) (TY 11)
