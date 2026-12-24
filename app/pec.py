@@ -332,12 +332,18 @@ def creations(mails, presents, auj):
             if any(o["cle"] == cle for o in out): continue
             arrivee = max(c["du"], auj)
             nbp = max(1, c.get("adultes", 1)) + c.get("enfants", 0)
-            ch = chambre_libre(presents, pris, arrivee, c["au"], nbp)
+            # 24/12/2026 (Ivo) : prolongation -> meme chambre, on ne demenage pas la personne
+            meme = None
+            try:
+                import chambres as C
+                meme = C.chambre_prolongation(c["nom"], c["prenom"], arrivee)
+            except Exception: pass
+            ch = meme if meme else chambre_libre(presents, pris, arrivee, c["au"], nbp)
             if ch: pris.append((ch, arrivee, c["au"]))
             out.append({"type": "creer", "cle": cle, "organisme": e["organisme"], "nom": c["nom"].upper(), "prenom": c["prenom"],
                         "arrivee": arrivee.isoformat(), "depart": c["au"].isoformat(), "nuits": (c["au"] - arrivee).days,
                         "adultes": max(1, c.get("adultes", 1)), "enfants": c.get("enfants", 0), "chambre": ch, "personnes": nbp,
-                        "commentaire": f"{ch or '?'} OK // {LIBELLE[e['organisme']]} // {c['nom'].upper()} {c['prenom']} // créé auto (e-mail du {e['quand'][8:10]}/{e['quand'][5:7]})",
+                        "commentaire": f"{ch or '?'} OK // {LIBELLE[e['organisme']]} // {c['nom'].upper()} {c['prenom']}{' // prolongation, même chambre' if meme else ''} // créé auto (e-mail du {e['quand'][8:10]}/{e['quand'][5:7]})",
                         "email": e["objet"][:100]})
     return out, pb
 

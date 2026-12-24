@@ -68,6 +68,34 @@ def chaine_pour(typ):
     if "famil" in c: return [FAM, F5]
     return None
 
+# ----- Prolongation = MEME chambre (Ivo, 24/12/2026 : « on ne va pas les demenager ») -----
+def _active(r): return "_ci" in r and not re.search(r"cancel|annul", (r.get("statut") or "").lower())
+def _nums(r): return numeros(r.get("commentaire", "")) or numeros(r.get("chNum", ""))
+def precedent(r, resas):
+    """Sejour du meme client (1 chambre) qui finit le jour ou celui-ci commence."""
+    k = _nom_cle(r)
+    if len(k) < 3: return None
+    for x in resas:
+        if x is not r and str(x.get("id")) != str(r.get("id")) and _active(x) and x["_co"] == r["_ci"] and x["_ci"] < x["_co"] and _nom_cle(x) == k and len(_nums(x)) == 1: return x
+    return None
+def pris_ce_soir(n, r, resas):
+    """Un AUTRE client dort-il deja dans la chambre n la premiere nuit de ce sejour ?"""
+    return any(x is not r and _active(x) and n in _nums(x) and x["_ci"] <= r["_ci"] < x["_co"] and _nom_cle(x) != _nom_cle(r) for x in resas)
+def chambre_prolongation(nom, prenom, arrivee, jours=1):
+    """Pour pec.py : chambre ou dort deja cette personne si elle est prolongee (sejour fini le jour de l'arrivee, ou la veille), sinon None."""
+    mots = lambda t: set(re.findall(r"[a-z]{2,}", _n(t))) - {"mme", "mr", "mlle", "madame", "monsieur"}
+    a, b = mots(nom), mots(prenom)
+    if not a: return None
+    sej = lire(chemin("sejours.json"), [])
+    for x in sorted(sej, key=lambda x: x["co"], reverse=True):
+        co = jour(x["co"]); k = set(x["cle"].split())
+        if not co or not 0 <= (arrivee - co).days <= jours or len(x["n"]) != 1 or not a <= k: continue
+        if b and k - a and not b & (k - a): continue  # meme nom de famille, autre prenom
+        n = x["n"][0]
+        if any(y is not x and n in y["n"] and y["cle"] != x["cle"] and jour(y["ci"]) <= arrivee < jour(y["co"]) for y in sej): continue
+        return n
+    return None
+
 def decider(resas, reservees, auj=None):
     """resas : [{id, nom, ci, co, chambres, chNum, commentaire, statut}] -> (commentaires a ecrire, ordres planning, problemes)"""
     auj = auj or date.today()
@@ -96,7 +124,29 @@ def decider(resas, reservees, auj=None):
     ecrire(chemin("resas-min.json"), [{"id": str(r.get("id")), "ci": r["_ci"].isoformat(), "co": r["_co"].isoformat(),
                                        "n": numeros(r.get("commentaire", "")) + numeros(r.get("chNum", ""))} for r in resas if "_ci" in r and r["_co"] >= auj - timedelta(days=3)])
     libre = lambda n, ci, co: not any(x == n and ci < b and a < co for x, a, b in occ)
+    # 24/12/2026 : sejours avec le nom (fichier prive du serveur), pour garder la meme chambre en cas de prolongation (pec.py)
+    ecrire(chemin("sejours.json"), [{"cle": _nom_cle(r), "ci": r["_ci"].isoformat(), "co": r["_co"].isoformat(), "n": _nums(r)}
+                                    for r in resas if _active(r) and r["_co"] >= auj - timedelta(days=3) and _nom_cle(r)])
     ecrits, ordres, pb = [], [], []
+    # Le client prolonge garde sa chambre : un client PAS ENCORE ARRIVE prevu dans cette chambre est mis ailleurs.
+    for r in [r for r in resas if _active(r) and r["_co"] > auj]:
+        p = precedent(r, resas); n = _nums(r)
+        if not p or len(n) != 1 or _nums(p) != n: continue
+        for x in resas:
+            if x is r or not _active(x) or x["_ci"] <= max(auj, r["_ci"]) or not (x["_ci"] < r["_co"] and r["_ci"] < x["_co"]): continue
+            if numeros(x.get("commentaire", "")) != n or _nom_cle(x) == _nom_cle(r) or any(e["id"] == x["id"] for e in ecrits): continue
+            nomx = (x.get("nom") or x.get("entreprise") or "?").strip(); choix = None
+            for g in chaine_pour(x.get("chambres", "")) or []:
+                cands = [c for c in g if c != n[0] and libre(c, x["_ci"], x["_co"])]
+                if cands: choix = sorted(cands, key=lambda c: (usure.get(c, date(2000, 1, 1)), g.index(c)))[0]; break
+            if not choix:
+                pb.append({"cle": f"prolonge-{x['id']}-{n[0]}", "texte": f"🛏️ La chambre {n[0]} est gardée pour un client prolongé, mais {nomx} y est prévu ({x['_ci']:%d/%m}-{x['_co']:%d/%m}) et aucune autre chambre n'est libre : à régler à la main."}); continue
+            occ.append((choix, x["_ci"], x["_co"]))
+            x["commentaire"] = re.sub(rf"(?<!\d){n[0]}(?!\d)", str(choix), x["commentaire"], count=1)
+            ecrits.append({"id": x["id"], "texte": x["commentaire"], "nom": nomx, "force": True})
+            dep = lire(chemin("deplacements.json"), {})
+            dep[f"deplace-{x['id']}-{n[0]}"] = {"t": time.time(), "texte": f"🛏️ La {n[0]} reste au client prolongé. {nomx} ({x['_ci']:%d/%m}-{x['_co']:%d/%m}), pas encore arrivé, passe dans la {choix}."}
+            ecrire(chemin("deplacements.json"), dict(list(dep.items())[-100:]))
     for r in sorted([r for r in resas if "_ci" in r], key=lambda r: r["_ci"]):
         if r["_co"] <= auj: continue
         nom = (r.get("nom") or r.get("entreprise") or "?").strip()
@@ -108,6 +158,11 @@ def decider(resas, reservees, auj=None):
             a_moi = [(n, r["_ci"], r["_co"]) for n in plan]
             for x in a_moi:
                 if x in occ: occ.remove(x)
+            # 24/12/2026 (Ivo) : prolongation -> meme chambre, on ne demenage pas le client
+            p = precedent(r, resas) if re.match(r"\s*1\s*x", r.get("chambres") or "1 x") and _active(r) else None
+            if p and not pris_ce_soir(_nums(p)[0], r, resas):
+                n = _nums(p)[0]; occ.append((n, r["_ci"], r["_co"]))
+                ecrits.append({"id": r["id"], "texte": f"{n} (prolongation, même chambre) {r.get('commentaire') or ''}".strip(), "nom": nom}); continue
             chaine = chaine_pour(r.get("chambres", ""))
             if not chaine and plan:  # type sans regle (low cost...) : on garde la chambre du planning seulement si elle est libre chez nous
                 if all(libre(n, r["_ci"], r["_co"]) for n in plan):
@@ -175,7 +230,7 @@ def recevoir(f):
     ecrire(chemin("journal.json"), journal[-300:])
     ecrire(chemin("etat.json"), {"recu": time.time(), "quand": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(resas), "ordres": ordres, "problemes": pb, "ecrits": ecrits})
     faits = lire(chemin("ordres-faits.json"), {})
-    ecr = [{"id": e["id"], "texte": e["texte"]} for e in ecrits]
+    ecr = [dict({"id": e["id"], "texte": e["texte"]}, **({"force": True} if e.get("force") else {})) for e in ecrits]
     par_id = {str(r.get("id")): r for r in resas}
     for o in ordres_claude():
         if o.get("type") == "commentaire" and o["id"] not in faits:
@@ -235,6 +290,7 @@ def problemes():
     """Pour le controle du Coeur (e-mail a Ivo) : rien recu de Pamiers depuis 15 min, aucune chambre, robot en echec."""
     e = lire(chemin("etat.json"), {})
     pb = list(e.get("problemes", []))
+    pb += [{"cle": k, "texte": v["texte"]} for k, v in lire(chemin("deplacements.json"), {}).items() if time.time() - v.get("t", 0) < 86400]
     h = datetime.now().hour
     if 7 <= h < 23 and (not e.get("recu") or time.time() - e["recu"] > 15 * 60):
         pb.append({"cle": f"chambres-muet-{date.today()}", "texte": "🛏️ Attribution des chambres : l'ordinateur de Pamiers n'a rien envoyé au Cœur depuis plus de 15 minutes (éteint, ou page Accueil arrêtée)."})

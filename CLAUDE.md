@@ -78,3 +78,7 @@
 - `accueil-rapport.ps1` répare le gardien s'il ne reçoit plus les mises à jour depuis 45 min (réception de La Métairie, 24/12).
 - 4e ordinateur : ajouter son nom Windows dans `liste.json`, `POSTES` (impressions.py) et `NOMS` (accueil-controle.py).
 - Reste à faire : lecture des codes des portes de Lock Manager par le robot vers la page `/sms`.
+
+## Règle d'Ivo (24/12/2026) : prolongation = MÊME chambre, on ne déménage jamais un client
+- Nouvelle réservation qui suit directement un séjour du même client (115, Département, ou autre) → même chambre que le séjour en cours (`chambres.precedent`, `chambres.chambre_prolongation`, utilisée par `pec.creations`). Noms gardés seulement sur le serveur (`/data/chambres/sejours.json`).
+- Si un client PAS ENCORE ARRIVÉ est prévu dans cette chambre, c'est lui que le Cœur met ailleurs (même type ou plus grand) ; Ivo est prévenu (`deplacements.json` → `chambres.problemes`). Jamais un client déjà là.
