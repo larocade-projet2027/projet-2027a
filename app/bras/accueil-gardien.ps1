@@ -181,6 +181,13 @@ while ($true) {
       try { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $pontPs + '"')); Log 'Pont Projet 2027 (re)lancé' } catch { Log ('ERREUR pont : ' + $_.Exception.Message) }
     }
   }
+  # Lien direct entre les pages Accueil des ordinateurs, par le Cœur (24/12/2026)
+  $lienPs = Join-Path $root 'lien-coeur.ps1'
+  if (Test-Path $lienPs) {
+    $lienOk = $false
+    try { $mx = [System.Threading.Mutex]::OpenExisting('Local\Projet2027Lien'); $mx.Dispose(); $lienOk = $true } catch {}
+    if (-not $lienOk) { try { Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $lienPs + '"')); Log 'Lien entre ordinateurs (re)lancé' } catch { Log ('ERREUR lien : ' + $_.Exception.Message) } }
+  }
   # Exploration de Lock Manager, lecture seule, une fois par version (19/12/2026, ordinateur de La Rocade)
   $lmx = Join-Path $root 'explorer-lm.ps1'
   if (($env:COMPUTERNAME -eq 'DESKTOP-K6P91AR') -and (Test-Path $lmx) -and -not $script:lmxLance) {
@@ -233,10 +240,10 @@ while ($true) {
       }
     } catch { Log ('ERREUR robot des codes : ' + $_.Exception.Message) }
   }
-  # Icône du Bureau « Cœur toujours actif » (24/12/2026, Pamiers) : posée une seule fois, tant que ce n'est pas installé
+  # Icône du Bureau « Cœur toujours actif » (24/12/2026) : posée une seule fois, tant que ce n'est pas installé
   try {
     $fb = Join-Path $root 'installer-fond.bat'; $fm = Join-Path $dataDir 'coeur-fond-icone.txt'
-    if (($env:COMPUTERNAME -eq 'DESKTOP-K6P91AR') -and (Test-Path $fb) -and (Test-Path (Join-Path $root 'installer-fond.ps1')) -and (Test-Path (Join-Path $root 'coeur-fond.ps1')) -and -not (Test-Path $fm)) {
+    if ((Test-Path $fb) -and (Test-Path (Join-Path $root 'installer-fond.ps1')) -and (Test-Path (Join-Path $root 'coeur-fond.ps1')) -and -not (Test-Path $fm)) {
       Copy-Item $fb (Join-Path ([Environment]::GetFolderPath('Desktop')) '3 - Coeur toujours actif.bat') -Force
       [IO.File]::WriteAllText($fm, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8); Log 'Icône « Coeur toujours actif » posée sur le Bureau'
     }

@@ -386,6 +386,14 @@ document.addEventListener('click', async (e) => {
 });
 load();
 setInterval(load, 30000);
+// Changement fait ici ou sur un autre ordinateur : affiché dans les 2 secondes
+let versionVue = '';
+setInterval(async () => {
+  try {
+    const v = (await (await fetch('/api/version' + Q, {cache: 'no-store'})).json()).v;
+    if (v && v !== versionVue) { const premiere = !versionVue; versionVue = v; if (!premiere) load(); }
+  } catch (_) {}
+}, 2000);
 loadEtat(); setInterval(loadEtat, 30000);
 async function saveDirty() {
   for (const id of Array.from(dirty)) {

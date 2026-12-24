@@ -26,7 +26,7 @@ maintenant = time.time(); h = datetime.now(PARIS).hour; journee = 6 <= h < 23  #
 DIRECT = "/var/lib/projet2027/bras-rapports"  # 13/12/2026 : rapports envoyes directement au Coeur (sans dossier partage)
 rapports = {}
 for f in glob.glob(os.path.join(DOSSIER, "*.json")) + glob.glob(os.path.join(DIRECT, "*.json")):
-    if os.path.basename(f) in ("LMEXPLORE.json", "PAMIERS-FOND.json"): continue  # resultat d'une exploration, pas un ordinateur (24/12/2026)
+    if os.path.basename(f) == "LMEXPLORE.json" or f.endswith("-FOND.json"): continue  # resultat d'une exploration, pas un ordinateur (24/12/2026)
     r = lire(f, None)
     if not isinstance(r, dict): continue
     pc = str(r.get("ordinateur") or os.path.basename(f)[:-5]).upper()
@@ -87,13 +87,16 @@ for k, hn in HOTELS.items():
                 problemes.append(f"Pages Accueil {hn} pas pareilles : l'ordinateur {nom} n'affiche pas comme les autres {len(ids)} reservation(s) "
                                  f"(ex. n° {', '.join(ids[:3])} : commentaire ou dates differents)")
 
-# Coeur en fond de Pamiers (24/12/2026) : tourne meme sans session Windows ; previent s'il ne donne plus de nouvelles
-fond = lire(os.path.join(DIRECT, "PAMIERS-FOND.json"), None)
-if isinstance(fond, dict):
+# Coeur en fond (24/12/2026) : tourne meme sans session Windows ; previent s'il ne donne plus de nouvelles
+etat["fond"] = {}
+for f in sorted(glob.glob(os.path.join(DIRECT, "*-FOND.json"))):
+    fond = lire(f, None)
+    if not isinstance(fond, dict): continue
+    nom_f = NOMS.get(os.path.basename(f)[:-10], os.path.basename(f)[:-10])
     try: age_f = maintenant - datetime.fromisoformat(str(fond.get("quand"))[:19]).replace(tzinfo=PARIS).timestamp()
     except Exception: age_f = 10 ** 9
-    etat["fond_pamiers"] = {k: fond.get(k) for k in ("quand", "mode", "pont", "page", "version")}
-    if age_f > 45 * 60: problemes.append("Coeur en fond de Pamiers : plus de nouvelles (ordinateur eteint, internet coupe ou mot de passe Windows change)")
+    etat["fond"][nom_f] = {k: fond.get(k) for k in ("quand", "mode", "pont", "page", "version")}
+    if age_f > 45 * 60: problemes.append(f"Coeur en fond, {nom_f} : plus de nouvelles (ordinateur eteint, internet coupe ou mot de passe Windows change)")
 etat["problemes"] = problemes
 os.makedirs(os.path.dirname(ETAT), exist_ok=True)
 tmp = ETAT + ".tmp"

@@ -535,12 +535,13 @@ class App(BaseHTTPRequestHandler):
             chs["codes_portes"] = {"fait_le": cc.get("fait_le"), "robot": (cc.get("robot") or {}).get("etat"), "journal": (cc.get("robot") or {}).get("journal", [])[-3:],
                                    "ordre_en_attente": (lire(os.path.join(DATA, "codes-ordre.json"), {}).get("en_attente") or {}).get("id")}
             return self.envoyer(200, json.dumps({"ok": True, "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", [])), "departs_claude": lire(os.path.join(DATA, "pec", "departs-claude.json"), {})}, "problemes": e.get("problemes", []), "version": e.get("version"), "recherche_gmx": __import__("recherche_gmx").etat(), "fichier_pamiers": __import__("recherche_fichier").etat(),
-                                                 "imprimantes_metairie": __import__("impressions").resume(), "sms_clients": __import__("sms_auto").resume(),
+                                                 "imprimantes_metairie": __import__("impressions").resume(), "sms_clients": __import__("sms_auto").resume(), "lien_pages": __import__("partage_pages").resume(),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
         if ch.startswith("/bras/"): return self.route_bras(ch)
         if ch.startswith("/api/pont/"): return self.route_pont(m, ch)
         if ch.startswith("/api/imprimante/"): return self.route_imprimante(m, ch)
+        if ch == "/api/page/echange" and m == "POST": return self.route_page_echange()
         if ch.startswith("/api/amz/"): return self.route_amz(m, ch)
         r = lire(REGLAGES, {})
         if ch == "/entrer": return self.entrer(m, r)
@@ -729,6 +730,19 @@ class App(BaseHTTPRequestHandler):
         if ch == "/api/imprimante/etat" and m == "POST":
             f = json.loads(self.corps_brut() or b"{}"); return J({"ok": I.etat_du_pont(str(f.get("id", "")), f.get("etat"), pc)})
         return J({}, 404)
+
+    def route_page_echange(self):
+        # 24/12/2026 : pages Accueil des 3 ordinateurs reliees en direct (partage_pages.py). Rien sans la cle de l'ordinateur.
+        import impressions as I, partage_pages as PP, restaurant as R
+        pc = (self.headers.get("X-Poste") or "").upper()
+        if pc == I.PAMIERS: bon = R.cle_pont_ok(self.headers.get("X-Cle-Pont") or "")
+        else: bon = I.cle_ok(pc, self.headers.get("X-Cle") or "")
+        J = lambda v, c=200: self.envoyer(c, json.dumps(v, ensure_ascii=False), "application/json; charset=utf-8")
+        if not bon: return J({"ok": False}, 403)
+        if int(self.headers.get("Content-Length") or 0) > 8000000: return J({"ok": False}, 413)
+        try: corps = json.loads(self.corps_brut(8000000) or b"{}")
+        except Exception: return J({"ok": False}, 400)
+        return J(PP.echange(pc, corps if isinstance(corps, dict) else {}))
 
     def route_pont(self, m, ch):
         # Petit programme de l'ordinateur de Pamiers : imprime les commandes et garde la carte pareille des deux cotes.

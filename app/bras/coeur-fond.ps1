@@ -1,8 +1,8 @@
-# Projet 2027 - Coeur en fond (24/12/2026, demande d'Ivo) : ordinateur de Pamiers.
+# Projet 2027 - Coeur en fond (24/12/2026, demande d'Ivo) : les 3 ordinateurs (Pamiers, La Metairie etage et reception).
 # Tache Windows "Projet 2027 - Coeur en fond" (installee par installer-fond.ps1), lancee au demarrage de l'ordinateur,
 # MEME SI PERSONNE N'OUVRE WINDOWS. Droits normaux du compte de l'hotel (pas administrateur).
 #  - Session Windows de l'hotel ouverte : ne fait rien (le gardien s'occupe de tout).
-#  - Session fermee : fait tourner derriere le pont (GMX, fichiers, envois du Coeur, carte du menu) et la page Accueil.
+#  - Session fermee : fait tourner derriere la page Accueil, le lien entre ordinateurs et (Pamiers) le pont : GMX, fichiers, envois du Coeur, menu.
 #  - Des que la session s'ouvre : arrete ses copies en quelques secondes, le gardien reprend la main.
 # Ne peut PAS marcher sans session : Chrome (Amenitiz, VosFactures), Lock Manager (il faut un ecran), impression des PDF par Adobe.
 $ErrorActionPreference = 'Continue'
@@ -43,7 +43,7 @@ function Copies([string]$fichier) {
     Where-Object { ([string]$_.CommandLine) -like ('*\' + $fichier + '*') })
 }
 function Arreter {
-  foreach ($f in @('pont-serveur.ps1', 'accueil.ps1')) {
+  foreach ($f in @('pont-serveur.ps1', 'lien-coeur.ps1', 'accueil.ps1')) {
     foreach ($p in (Copies $f)) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop; Log ('Arrete : ' + $f) } catch { Log ('ERREUR arret ' + $f + ' : ' + $_.Exception.Message) } }
   }
 }
@@ -57,7 +57,7 @@ function Assurer([string]$fichier) {
 }
 function Nouvelles([string]$mode) {
   try {
-    $r = [ordered]@{ ordinateur = 'PAMIERS-FOND'; version = $VERSION; quand = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss'); mode = $mode
+    $r = [ordered]@{ ordinateur = (([string]$env:COMPUTERNAME).ToUpper() + '-FOND'); version = $VERSION; quand = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss'); mode = $mode
       pont = ((Copies 'pont-serveur.ps1').Count -gt 0); page = ((Copies 'accueil.ps1').Count -gt 0) }
     $w = New-Object Net.WebClient; $w.Headers.Add('Content-Type', 'application/json; charset=utf-8')
     $null = $w.UploadData('https://200-234-73-222.sslip.io/bras/rapport', 'POST', [Text.Encoding]::UTF8.GetBytes(($r | ConvertTo-Json -Compress)))
@@ -78,7 +78,7 @@ while ($true) {
     }
     if (-not $s -and ((Get-Date) - $lance).TotalSeconds -ge 60) {
       $lance = Get-Date
-      try { $null = Assurer 'accueil.ps1'; if (Test-Path (Join-Path $root 'pont-cle.txt')) { $null = Assurer 'pont-serveur.ps1' } } catch { Log ('ERREUR lancement : ' + $_.Exception.Message) }
+      try { $null = Assurer 'accueil.ps1'; $null = Assurer 'lien-coeur.ps1'; if (Test-Path (Join-Path $root 'pont-cle.txt')) { $null = Assurer 'pont-serveur.ps1' } } catch { Log ('ERREUR lancement : ' + $_.Exception.Message) }
     }
     if (((Get-Date) - $envoi).TotalMinutes -ge 5) { $envoi = Get-Date; Nouvelles $mode }
   }

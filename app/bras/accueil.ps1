@@ -205,7 +205,7 @@ function Get-Comments {
 }
 function Save-Comment([string]$id, [string]$txt) {
   $h = Get-Comments
-  $h[$id] = @{ t = $txt; d = (Get-Date).ToString('dd/MM/yyyy HH:mm') }
+  $h[$id] = @{ t = $txt; d = (Get-Date).ToString('dd/MM/yyyy HH:mm'); m = [string](Get-Date).Ticks }
   if (Test-Path $comFile) { Copy-Item $comFile ($comFile + '.sauvegarde') -Force }
   [IO.File]::WriteAllText($comFile, ($h | ConvertTo-Json -Depth 4), $utf8)
 }
@@ -215,7 +215,7 @@ function Save-Comment([string]$id, [string]$txt) {
 # Avant le 24/12/2026, seul l'ordinateur de l'hôtel lui-même fait foi (les vieux commentaires des autres ne comptent pas).
 $syncDebut = [DateTime]'2026-12-24T09:30:00'
 $syncMaitre = @{ rocade = 'DESKTOP-K6P91AR'; metairie = 'HOTELMETAIRIE' }
-function Date-Com($v) { $d = [DateTime]::MinValue; [void][DateTime]::TryParseExact([string]$v.d, 'dd/MM/yyyy HH:mm', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d); return $d }
+function Date-Com($v) { if ([string]$v.m -match '^\d{18}$') { return (New-Object DateTime([long]$v.m)) }; $d = [DateTime]::MinValue; [void][DateTime]::TryParseExact([string]$v.d, 'dd/MM/yyyy HH:mm', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d); return $d }
 function Fusion-Commentaires($h, $autre, [bool]$autreMaitre, [bool]$moiMaitre) {
   $n = 0
   foreach ($p in $autre.PSObject.Properties) {
@@ -228,7 +228,7 @@ function Fusion-Commentaires($h, $autre, [bool]$autreMaitre, [bool]$moiMaitre) {
       if (-not $moiMaitre -and $dl -lt $syncDebut) { $dl = [DateTime]::MinValue }
       if ($dr -lt $dl -or ($dr -eq $dl -and [string]::CompareOrdinal($tr, $tl) -le 0)) { continue }
     }
-    $h[$p.Name] = @{ t = $tr; d = [string]$p.Value.d }; $n++
+    $h[$p.Name] = @{ t = $tr; d = [string]$p.Value.d }; if ($p.Value.m) { $h[$p.Name].m = [string]$p.Value.m }; $n++
   }
   return $n
 }
@@ -270,6 +270,86 @@ function Save-ManRaw($arr) {
   $json = ConvertTo-Json -InputObject @($arr) -Depth 4
   [IO.File]::WriteAllText($manFile, $json, $utf8)
 }
+# ---------- Les 3 ordinateurs reliés en direct par le Cœur (24/12/2026) ----------
+# Chaque ordinateur a ses propres numéros (jamais deux fois le même) : Pamiers M0001…, étage M100001…, réception M200001…, les suivants M300001…
+$manDebut = $(switch ($env:COMPUTERNAME) { 'DESKTOP-K6P91AR' { 0 } 'DESKTOP-TKO2OLM' { 100000 } 'HOTELMETAIRIE' { 200000 } default { 300000 } })
+# Une seule fois : les anciennes réservations manuelles de La Métairie (M0001…) reçoivent un numéro à elles, avec leur commentaire
+function Lien-Preparer {
+  $pret = Join-Path $dataDir 'lien-pret.txt'
+  if (Test-Path $pret) { return }
+  $locaux = @()
+  if ($manDebut -gt 0) {
+    $bureau = [Environment]::GetFolderPath('Desktop')
+    foreach ($k in @('rocade', 'metairie')) {
+      Use-Hotel $k
+      if (-not (Test-Path $manFile)) { continue }
+      $arr = @(Get-Content $manFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
+      $coms = Get-Comments; $sent = Get-Sent; $chg = 0
+      $autre = $null
+      if ($env:COMPUTERNAME -ne $syncMaitre[$k]) { $fa = Join-Path $bureau ('Partage hotels\_commentaires\' + $k + '-' + $syncMaitre[$k] + '.json'); if (Test-Path $fa) { $autre = Get-Content $fa -Raw -Encoding UTF8 | ConvertFrom-Json } }
+      foreach ($m in $arr) {
+        $vid = [string]$m.id
+        if ($vid -notmatch '^M(\d{1,5})$') { continue }
+        $c = $coms[$vid]
+        # commentaire venu de l'autre hôtel pour une AUTRE réservation du même numéro : pas à nous
+        if ($c -and $autre -and $autre.$vid -and [string]$autre.$vid.t -ceq [string]$c.t) { $c = $null }
+        # déjà concernée par une facture automatique ici : on ne change pas son numéro (risque de double facture), elle reste sur cet ordinateur
+        if ($script:vfLoaded -and (([string]$m.note + ' ' + [string]$c.t) -match '(?i)factur')) { $locaux += ($k + ':' + $vid); continue }
+        $nid = 'M' + ($manDebut + [int]$vid.Substring(1)).ToString()
+        $m.id = $nid; $chg++
+        if ($c) { $coms[$nid] = @{ t = [string]$c.t; d = [string]$c.d; m = [string](Get-Date).Ticks } }
+        if ($sent.ContainsKey($k + ':' + $vid)) { $sent[$k + ':' + $nid] = $sent[$k + ':' + $vid] }
+      }
+      if ($chg -gt 0) {
+        Copy-Item $manFile ($manFile + '.avant-lien') -Force
+        if (Test-Path $comFile) { Copy-Item $comFile ($comFile + '.avant-lien') -Force; [IO.File]::WriteAllText($comFile, ($coms | ConvertTo-Json -Depth 4), $utf8) }
+        Write-Json $mailSentFile $sent
+        Save-ManRaw $arr
+        Log ('Lien entre ordinateurs : ' + $chg + ' réservation(s) manuelle(s) renumérotée(s) pour ' + $k)
+      }
+    }
+    Use-Hotel 'rocade'
+  }
+  [IO.File]::WriteAllLines((Join-Path $dataDir 'lien-locaux.txt'), [string[]]$locaux, $utf8)
+  [IO.File]::WriteAllText($pret, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8)
+}
+# Reprend ce que les autres ordinateurs ont fait (déposé par lien-coeur.ps1)
+function Lien-Reprendre {
+  $f = Join-Path $dataDir 'lien-recu.json'
+  $pris = $f + '.pris'
+  if (Test-Path $f) { Move-Item $f $pris -Force }
+  elseif (-not (Test-Path $pris) -or ((Get-Date) - (Get-Item $pris).LastWriteTime).TotalSeconds -lt 30) { return }   # raté la dernière fois : nouvel essai
+  else { (Get-Item $pris).LastWriteTime = Get-Date }
+  $o = [IO.File]::ReadAllText($pris, $utf8) | ConvertFrom-Json
+  $locaux = @(); $fl = Join-Path $dataDir 'lien-locaux.txt'; if (Test-Path $fl) { $locaux = @(Get-Content $fl -Encoding UTF8) }
+  foreach ($k in @('rocade', 'metairie')) {
+    $x = $o.hotels.$k; if (-not $x) { continue }
+    Use-Hotel $k
+    $h = Get-Comments
+    if (-not ($h.Count -eq 0 -and (Test-Path $comFile) -and (Get-Item $comFile).Length -gt 20) -and $x.com) {
+      $n = Fusion-Commentaires $h $x.com $true ($env:COMPUTERNAME -eq $syncMaitre[$k])
+      if ($n -gt 0) {
+        if (Test-Path $comFile) { Copy-Item $comFile ($comFile + '.sauvegarde') -Force }
+        [IO.File]::WriteAllText($comFile, ($h | ConvertTo-Json -Depth 4), $utf8)
+        Log ('Lien : ' + $n + ' commentaire(s) ' + $k + ' repris des autres ordinateurs')
+      }
+    }
+    # fichier illisible : on n'y touche pas (sinon on effacerait les réservations)
+    $arr = @(); if (Test-Path $manFile) { $arr = @(Get-Content $manFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }) }
+    $n = 0
+    foreach ($m in @($x.man)) {
+      if (-not $m -or $locaux -contains ($k + ':' + [string]$m.id)) { continue }
+      $l = @($arr | Where-Object { [string]$_.id -eq [string]$m.id }) | Select-Object -First 1
+      if (-not $l) { $arr += $m; $n++; continue }
+      if ([string]$l.creeLe -ne [string]$m.creeLe -or [string]$l.arrivee -ne [string]$m.arrivee) { continue }
+      if ($m.annulee -and -not $l.annulee) { $l.annulee = $true; $n++ }
+      if ([double]$m.regle -gt [double]$l.regle) { $l.regle = [double]$m.regle; $n++ }
+    }
+    if ($n -gt 0) { Save-ManRaw $arr; Log ('Lien : ' + $n + ' changement(s) de réservations manuelles ' + $k + ' repris des autres ordinateurs') }
+  }
+  Remove-Item $pris -Force -ErrorAction SilentlyContinue
+  Use-Hotel 'rocade'
+}
 function Get-Manuelles {
   $list = New-Object System.Collections.ArrayList
   foreach ($m in (Load-ManRaw)) {
@@ -296,8 +376,8 @@ function Add-Manuelle($o) {
   if ($co -le $ci) { throw 'Le départ doit être après l''arrivée' }
   if (-not (Clean $o.nom 80) -and -not (Clean $o.prenom 80)) { throw 'Nom manquant' }
   $arr = @(Load-ManRaw)
-  $n = 0
-  foreach ($m in $arr) { $k = 0; if ([int]::TryParse(([string]$m.id).TrimStart('M'), [ref]$k) -and $k -gt $n) { $n = $k } }
+  $n = $manDebut
+  foreach ($m in $arr) { $k = 0; if ([int]::TryParse(([string]$m.id).TrimStart('M'), [ref]$k) -and $k -gt $n -and $k -lt ($manDebut + 100000)) { $n = $k } }
   $id = 'M' + ($n + 1).ToString('0000')
   $total = To-Num $o.total; $regle = To-Num $o.regle
   $new = [ordered]@{
@@ -837,6 +917,7 @@ function Start-Gardien {
 $enFond = ($env:COEUR_FOND -eq '1')
 if (-not $enFond) { Start-Gardien }
 
+try { Lien-Preparer } catch { Log ('ERREUR préparation du lien : ' + $_.Exception.Message) }
 $lastAuto = [DateTime]::MinValue
 $script:lastExt = [DateTime]::MinValue
 $script:lastHash = ''
@@ -847,7 +928,9 @@ $script:lastAttrib = [DateTime]::MinValue
 $wait = $listener.GetContextAsync()
 while ($listener.IsListening) {
   $ctx = $null
-  try { if ($wait.Wait(2000)) { $ctx = $wait.Result; $wait = $listener.GetContextAsync() } } catch { Start-Sleep -Seconds 1; try { $wait = $listener.GetContextAsync() } catch {} }
+  try { if ($wait.Wait(1000)) { $ctx = $wait.Result; $wait = $listener.GetContextAsync() } } catch { Start-Sleep -Seconds 1; try { $wait = $listener.GetContextAsync() } catch {} }
+  Use-Hotel 'rocade'
+  try { Lien-Reprendre } catch { Log ('ERREUR lien entre ordinateurs : ' + $_.Exception.Message) }
   Use-Hotel 'rocade'
   try { Collect-Downloads } catch {}
   try { Process-Factures } catch {}
@@ -947,6 +1030,11 @@ while ($listener.IsListening) {
     elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/etat') {
       $ef = Join-Path $dataDir 'etat.json'
       if (Test-Path $ef) { Send $ctx 200 'application/json' (Get-Content $ef -Raw -Encoding UTF8) } else { Send $ctx 200 'application/json' '{"controle":"","elements":[]}' }
+    }
+    elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/version') {
+      # La page demande toutes les 2 secondes si quelque chose a changé (très léger)
+      $sv = ''; foreach ($fv in @($comFile, $manFile, (Join-Path $amzDir 'export.xlsx'), $mailSentFile)) { if (Test-Path $fv) { $sv += [string](Get-Item $fv).LastWriteTimeUtc.Ticks }; $sv += '-' }
+      Send $ctx 200 'application/json' ('{"v":"' + $sv + '"}')
     }
     elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/accueil') {
       Send $ctx 200 'application/json' (Build-Json)
