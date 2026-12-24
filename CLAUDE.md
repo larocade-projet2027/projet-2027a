@@ -62,3 +62,9 @@
 - Extension 3.14 : si le Chrome d'un ordinateur n'est pas connecté à Amenitiz, il ne demande aucun ordre (`/api/amz/jobs*`) ; l'ordre reste au Cœur pour l'autre ordinateur connecté (étage de La Métairie). Avant : 3 essais ratés (« Cannot access contents of the page ») et ordre perdu.
 - VosFactures déconnecté : les factures restent dans la file de l'ordinateur au lieu d'être retirées après 3 essais.
 - Dépendent encore de l'ordinateur de Pamiers : impression sur la Brother, codes Lock Manager, envois GMX, factures automatiques La Rocade. Après un redémarrage, rien ne repart tant que personne n'ouvre la session Windows (`connexion_auto` = false sur `/sante`).
+
+## 24/12/2026 : SMS automatiques branchés, commentaires partagés, page qui ne se fige plus
+- `app/sms_auto.py`, tâche `smsclients` (toutes les 10 min de 9 h à 22 h) : 2 SMS à chaque client du jour à partir de 14 h (règles d'Ivo dans `sms_clients.py`). Arrivées gardées dans `/data/sms` à chaque envoi de Pamiers (`tel` ajouté dans `attribution.ps1`). Codes des portes tapés par Ivo sur la page `/sms` (portail, chambres, date de fin) : gardés dans `/data/sms/codes.json`, jamais dans ce dépôt. Code absent, plus valable avant le départ du client, ou téléphone douteux → rien ne part et Ivo est prévenu. État sans données clients : `/sante` → `sms_clients`.
+- Le robot des codes ne connaît pas les chiffres des codes « long déjà en place » : il ne peut pas remplir ces cases.
+- `Sync-Commentaires` dans `accueil.ps1` : commentaires des 3 ordinateurs partagés par « Partage hotels\_commentaires » (le plus récent gagne ; avant le 24/12 09:30, l'ordinateur de l'hôtel fait foi).
+- `attribution.ps1` : attentes courtes (8 à 10 s) et pause de 3 min si internet est coupé. Avant, la page Accueil se figeait et redémarrait en boucle (22 et 23/12).

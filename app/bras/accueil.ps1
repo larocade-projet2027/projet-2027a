@@ -210,6 +210,56 @@ function Save-Comment([string]$id, [string]$txt) {
   [IO.File]::WriteAllText($comFile, ($h | ConvertTo-Json -Depth 4), $utf8)
 }
 
+# ---------- Commentaires pareils sur les 3 ordinateurs (24/12/2026) ----------
+# Chaque ordinateur dépose ses commentaires dans « Partage hotels\_commentaires » et reprend ceux des autres : le plus récent gagne.
+# Avant le 24/12/2026, seul l'ordinateur de l'hôtel lui-même fait foi (les vieux commentaires des autres ne comptent pas).
+$syncDebut = [DateTime]'2026-12-24T09:30:00'
+$syncMaitre = @{ rocade = 'DESKTOP-K6P91AR'; metairie = 'HOTELMETAIRIE' }
+function Date-Com($v) { $d = [DateTime]::MinValue; [void][DateTime]::TryParseExact([string]$v.d, 'dd/MM/yyyy HH:mm', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$d); return $d }
+function Fusion-Commentaires($h, $autre, [bool]$autreMaitre, [bool]$moiMaitre) {
+  $n = 0
+  foreach ($p in $autre.PSObject.Properties) {
+    $dr = Date-Com $p.Value; $tr = [string]$p.Value.t
+    if (-not $autreMaitre -and $dr -lt $syncDebut) { continue }
+    if ($dr -gt (Get-Date).AddMinutes(10)) { continue }   # horloge fausse sur l'autre ordinateur
+    if ($h.ContainsKey($p.Name)) {
+      $l = $h[$p.Name]; $tl = [string]$l.t; $dl = Date-Com $l
+      if ($tr -ceq $tl) { continue }
+      if (-not $moiMaitre -and $dl -lt $syncDebut) { $dl = [DateTime]::MinValue }
+      if ($dr -lt $dl -or ($dr -eq $dl -and [string]::CompareOrdinal($tr, $tl) -le 0)) { continue }
+    }
+    $h[$p.Name] = @{ t = $tr; d = [string]$p.Value.d }; $n++
+  }
+  return $n
+}
+function Sync-Commentaires {
+  $bureau = [Environment]::GetFolderPath('Desktop')
+  $partage = @((Join-Path $bureau 'Partage hotels'), "$env:USERPROFILE\Desktop\Partage hotels", "$env:USERPROFILE\OneDrive\Desktop\Partage hotels", "$env:USERPROFILE\OneDrive\Bureau\Partage hotels") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if (-not $partage) { return }
+  $dos = Join-Path $partage '_commentaires'
+  if (-not (Test-Path $dos)) { New-Item -ItemType Directory -Path $dos | Out-Null }
+  foreach ($k in @('rocade', 'metairie')) {
+    Use-Hotel $k
+    $h = Get-Comments
+    if ($h.Count -eq 0 -and (Test-Path $comFile) -and (Get-Item $comFile).Length -gt 20) { continue }   # fichier illisible : on ne touche à rien
+    $n = 0
+    foreach ($f in @(Get-ChildItem $dos -Filter ($k + '-*.json') -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'sync-conflict' })) {
+      $pc = $f.BaseName.Substring($k.Length + 1)
+      if ($pc -eq $env:COMPUTERNAME) { continue }
+      try { $a = Get-Content $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
+      if ($a) { $n += Fusion-Commentaires $h $a ($pc -eq $syncMaitre[$k]) ($env:COMPUTERNAME -eq $syncMaitre[$k]) }
+    }
+    if ($n -gt 0) {
+      if (Test-Path $comFile) { Copy-Item $comFile ($comFile + '.sauvegarde') -Force }
+      [IO.File]::WriteAllText($comFile, ($h | ConvertTo-Json -Depth 4), $utf8)
+      Log ('Commentaires ' + $k + ' : ' + $n + ' repris des autres ordinateurs')
+    }
+    $moi = Join-Path $dos ($k + '-' + $env:COMPUTERNAME + '.json')
+    if ($h.Count -gt 0 -and (Test-Path $comFile) -and (-not (Test-Path $moi) -or (Get-FileHash $moi).Hash -ne (Get-FileHash $comFile).Hash)) { Copy-Item $comFile $moi -Force }
+  }
+  Use-Hotel 'rocade'
+}
+
 # ---------- Réservations manuelles (téléphone) faites sur cette page ----------
 function Load-ManRaw {
   if (-not (Test-Path $manFile)) { return @() }
@@ -803,6 +853,8 @@ while ($listener.IsListening) {
   try { Check-PdfQueue } catch {}
   # Attribution automatique des chambres (fichier attribution.ps1, rechargé toutes les minutes) - installée le 10/12/2026
   if (((Get-Date) - $script:lastAttrib).TotalSeconds -ge 60) { $script:lastAttrib = Get-Date; try { $ap = Join-Path $root 'attribution.ps1'; if (Test-Path $ap) { . $ap; Attribuer-Chambres } } catch { Log ('ERREUR attribution : ' + $_.Exception.Message) } }
+  # Commentaires partagés entre les ordinateurs (toutes les 30 secondes)
+  if (-not $script:lastSync -or ((Get-Date) - $script:lastSync).TotalSeconds -ge 30) { $script:lastSync = Get-Date; try { Sync-Commentaires } catch { Log ('ERREUR partage des commentaires : ' + $_.Exception.Message) }; Use-Hotel 'rocade' }
   try { Check-Envois } catch {}
   try { $ox = Join-Path $dataDir 'ouvrir-extensions.txt'; if (Test-Path $ox) { Remove-Item $ox -Force; $cx = Find-Chrome; if ($cx) { Start-Process -FilePath $cx -ArgumentList @('chrome://extensions/') } } } catch {}
   if ($script:vfLoaded) { try { Check-VosFactures } catch { Log ('ERREUR VosFactures : ' + $_.Exception.Message) } }

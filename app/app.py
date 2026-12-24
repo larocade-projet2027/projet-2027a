@@ -535,7 +535,7 @@ class App(BaseHTTPRequestHandler):
             chs["codes_portes"] = {"fait_le": cc.get("fait_le"), "robot": (cc.get("robot") or {}).get("etat"), "journal": (cc.get("robot") or {}).get("journal", [])[-3:],
                                    "ordre_en_attente": (lire(os.path.join(DATA, "codes-ordre.json"), {}).get("en_attente") or {}).get("id")}
             return self.envoyer(200, json.dumps({"ok": True, "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", [])), "departs_claude": lire(os.path.join(DATA, "pec", "departs-claude.json"), {})}, "problemes": e.get("problemes", []), "version": e.get("version"), "recherche_gmx": __import__("recherche_gmx").etat(), "fichier_pamiers": __import__("recherche_fichier").etat(),
-                                                 "imprimantes_metairie": __import__("impressions").resume(),
+                                                 "imprimantes_metairie": __import__("impressions").resume(), "sms_clients": __import__("sms_auto").resume(),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
         if ch.startswith("/bras/"): return self.route_bras(ch)
@@ -784,7 +784,10 @@ class App(BaseHTTPRequestHandler):
         if ch == "/api/pont/resas" and m == "POST":
             # 10/12/2026 : Pamiers envoie ses reservations, le Coeur decide les chambres (attribution + lignes du planning)
             import chambres as C
-            return J(C.recevoir(json.loads(self.corps_brut(8000000) or b"{}")))
+            f = json.loads(self.corps_brut(8000000) or b"{}")
+            try: __import__("sms_auto").garder([x for x in f.get("resas", []) if isinstance(x, dict)])
+            except Exception as x: print("sms_auto.garder :", x, flush=True)
+            return J(C.recevoir(f))
         if ch == "/api/pont/gmx" and m == "POST":
             # En-tetes des e-mails de la boite GMX de l'hotel, lus par le pont de Pamiers (le mot de passe reste sur l'ordinateur)
             import taches as T
@@ -1267,7 +1270,11 @@ class App(BaseHTTPRequestHandler):
             num = f.get("numero", "").strip(); txt = f.get("texte", "").strip()
             if f.get("essai"): num = "+33660898417"; txt = "Bonjour Ivo, ceci est un SMS d'essai envoyé par le serveur Projet 2027."
             try:
-                envoyer_sms(r, num, txt); msg = f"<p class=ok>✅ SMS envoyé au {html.escape(num)}.</p>"
+                if f.get("codes"):
+                    err = __import__("sms_auto").enregistrer_codes(f)
+                    msg = f"<p class=ko>❌ {html.escape(err)}</p>" if err else "<p class=ok>✅ Codes enregistrés. Les SMS partent tout seuls à partir de 14 h.</p>"
+                else:
+                    envoyer_sms(r, num, txt); msg = f"<p class=ok>✅ SMS envoyé au {html.escape(num)}.</p>"
             except Exception as e: msg = f"<p class=ko>❌ SMS pas envoyé : {html.escape(str(e))[:200]}</p>"
         etat = ("<p class=ok>✅ httpSMS relié (téléphone " + html.escape(r.get("httpsms_de") or "?") + ")</p>") if r.get("httpsms_cle") else ("<p class=ok>✅ Application reliée</p><p><small>" + sms_diagnostic(r) + "</small></p>") if r.get("sms_login") and r.get("sms_mdp") else "<p class=ko>Application pas encore reliée : voir les Réglages (case 3).</p>"
         if r.get("httpsms_cle"):
@@ -1276,7 +1283,9 @@ class App(BaseHTTPRequestHandler):
                 tel = "".join(f"<li>{html.escape(str(t.get('phone_number','')))} — dernière activité {html.escape(str(t.get('updated_at',''))[:16].replace('T',' '))} — appli {html.escape(str(t.get('fcm_token') and 'reliée' or 'PAS reliée'))}</li>" for t in etat_telephone_httpsms(r))
                 etat += f"<p><small>Téléphones vus par httpSMS :</small></p><ul>{tel or '<li>aucun</li>'}</ul><p><small>Derniers SMS vers ce numéro (Ivo par défaut, sinon ?contact=06…) :</small></p><ul>{lignes or '<li>aucun</li>'}</ul>"
             except Exception as e: etat += f"<p class=ko>État httpSMS illisible : {html.escape(str(e))[:150]}</p>"
-        corps = (f'<div class=carte>{msg}{etat}<form method=post><input type=hidden name=essai value=1><button class="gros vert">📱 Envoyer un SMS d\'essai à Ivo</button></form></div>'
+        try: auto = __import__("sms_auto").cartes()
+        except Exception as e: auto = f"<div class=carte><p class=ko>Clients du jour illisibles : {html.escape(str(e))[:150]}</p></div>"
+        corps = ((f"<div class=carte>{msg}</div>" if msg else "") + auto + f'<div class=carte>{etat}<form method=post><input type=hidden name=essai value=1><button class="gros vert">📱 Envoyer un SMS d\'essai à Ivo</button></form></div>'
                  '<div class=carte><h2>Envoyer un SMS</h2><form method=post><label>Numéro</label><input name=numero placeholder="06 12 34 56 78">'
                  '<label>Message</label><textarea name=texte rows=8 style="width:100%;font-size:18px;padding:12px;border:2px solid #ccc;border-radius:12px"></textarea>'
                  '<button class="gros">Envoyer</button></form></div>')

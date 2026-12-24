@@ -1,0 +1,161 @@
+# Envoi automatique des 2 SMS aux clients de La Rocade (24/12/2026, demande d'Ivo : « que tout fonctionne avec envoi SMS »).
+# Regles d'Ivo : app/sms_clients.py (tous les clients du jour a partir de 14 h ; manuelle seulement si « payé »/« PEJE »).
+# Les codes des portes sont tapes par Ivo sur la page /sms du Coeur et gardes dans /data : JAMAIS dans ce depot public.
+# Sans code sur : rien ne part, Ivo est prevenu par e-mail. Jamais deux fois le meme SMS.
+import html, json, os, re, socket, threading, time, urllib.error
+from datetime import date, datetime, timedelta
+import sms_clients as S
+
+DATA = "/data/sms"
+VERROU = threading.Lock()
+LIMITE_MOIS = 200  # httpSMS gratuit
+
+def ch(n): return os.path.join(DATA, n)
+def lire(n, d):
+    try:
+        with open(ch(n)) as h: return json.load(h)
+    except Exception: return d
+def ecrire(n, v):
+    os.makedirs(DATA, exist_ok=True); t = ch(n) + ".tmp"
+    with open(t, "w") as h: json.dump(v, h, ensure_ascii=False, indent=1)
+    os.chmod(t, 0o600); os.replace(t, ch(n))
+
+def garder(resas):
+    """Appele a chaque envoi de Pamiers : garde les arrivees d'hier a dans 2 jours (le SMS part meme si Pamiers s'arrete ensuite)."""
+    a, b = (date.today() - timedelta(days=1)).isoformat(), (date.today() + timedelta(days=2)).isoformat()
+    champs = ("id", "nom", "entreprise", "ci", "co", "commentaire", "statut", "source", "tel")
+    ecrire("arrivees.json", {"recu": time.time(), "resas": [{k: str(r.get(k) or "") for k in champs} for r in resas if a <= str(r.get("ci", ""))[:10] <= b]})
+
+def telephone(t):
+    """Numero international sur, ou "" si douteux (les codes ne doivent jamais partir chez un inconnu)."""
+    t = str(t or "").replace("(0)", ""); plus = t.strip().startswith("+")
+    n = re.sub(r"\D", "", t)
+    if not plus and n.startswith("00"): n, plus = n[2:], True
+    if n.startswith("330") and len(n) == 12: n = "33" + n[3:]
+    if n.startswith("0") and len(n) == 10 and not plus: n = "33" + n[1:]
+    if n.startswith("33"): return "+" + n if re.fullmatch(r"33[67]\d{8}", n) else ""
+    return "+" + n if plus and re.fullmatch(r"[1-9]\d{8,14}", n) else ""
+
+def prenom(nom):
+    m = re.sub(r"(?i)^\s*(m\.|mr\.?|mme\.?|mlle|monsieur|madame|m)\s+", "", nom or "").split()
+    p = m[0] if len(m) >= 2 else ""
+    return p.capitalize() if re.fullmatch(r"[^\W\d_][^\W\d_'’-]+", p) else ""
+
+def code_de(codes, chambre, co):
+    """Code valable jusqu'au depart du client, sinon ""."""
+    if not (codes.get("jusqu") and co <= codes["jusqu"] and codes.get("portail")): return ""
+    return (codes.get("chambres") or {}).get(str(chambre)) or codes.get("toutes") or ""
+
+def texte(nom, chambre, code, portail, wifi, source):
+    t = S.texte_sms(prenom(nom), chambre, code, wifi, source).replace("Bonsoir", "Bonjour", 1)
+    if portail == code: return t
+    # deux codes : portail / porte du haut d'un cote, chambre de l'autre (texte envoye le 19/12/2026)
+    if re.fullmatch(r"10[1-6]", str(chambre)):
+        return t.replace(f"Votre code : {code} puis V. Il ouvre le portail et votre chambre.", f"Code du portail : {portail} puis V.\nCode de votre chambre : {code} puis V.")
+    t = t.replace(f"Votre code : {code} puis V. Il ouvre le portail, la porte en haut de l'escalier et votre chambre.",
+                  f"Code du portail et de la porte en haut de l'escalier : {portail} puis V.\nCode de votre chambre : {code} puis V.")
+    return t.replace("tapez votre code + V pour ouvrir", f"tapez {portail} + V pour ouvrir")
+
+def clients(auj=None):
+    """[(resa, etat, detail, chambres)] ; etat : pret, attente (il manque quelque chose), non (regle d'Ivo : pas de SMS)."""
+    import chambres as C
+    auj = (auj or date.today()).isoformat(); d = lire("arrivees.json", {}); codes = lire("codes.json", {}); out = []
+    for r in d.get("resas", []):
+        if r["ci"][:10] != auj or re.search(r"cancel|annul", r["statut"].lower()): continue
+        if C.organisme_social(r["nom"], r["entreprise"], r["commentaire"]): out.append((r, "non", "115 / Département", [])); continue
+        if not S.doit_envoyer(r["source"], r["commentaire"]): out.append((r, "non", "réservation manuelle pas payée", [])); continue
+        nums = C.numeros(r["commentaire"])
+        if any(n in C.BUNG for n in nums): out.append((r, "non", "bungalow (clé)", nums)); continue
+        manque = []
+        if not nums: manque.append("pas de numéro de chambre")
+        if not telephone(r["tel"]): manque.append("numéro de téléphone absent ou faux")
+        sans = [str(n) for n in nums if not code_de(codes, n, r["co"][:10])]
+        if sans: manque.append("code de la porte pas connu (chambre " + ", ".join(sans) + ")")
+        out.append((r, "attente" if manque else "pret", " ; ".join(manque), nums))
+    return out
+
+def _envoyer_un(env, cle, num, txt, reglages_, envoi):
+    x = env.get(cle) or {}
+    if x.get("ok") or x.get("incertain") or x.get("essais", 0) >= 3: return False
+    x["quand"] = datetime.now().isoformat(timespec="minutes"); x["num"] = num
+    try:
+        envoi(reglages_, num, txt); x["ok"] = True
+    except (TimeoutError, socket.timeout, ConnectionError, urllib.error.URLError) as e:
+        x["incertain"] = True; x["erreur"] = str(e)[:150]   # peut-etre parti : jamais renvoye tout seul
+    except Exception as e:
+        x["essais"] = x.get("essais", 0) + 1; x["erreur"] = str(e)[:150]
+    env[cle] = x; ecrire("envoyes.json", dict(list(env.items())[-2000:])); return bool(x.get("ok"))
+
+def tache(r, mode, envoyer_mail, pour_ivo, signaler):
+    import app as A
+    with VERROU:
+        maint = datetime.now(); d = lire("arrivees.json", {}); pb, partis = [], []
+        age = (time.time() - d.get("recu", 0)) / 3600
+        env = lire("envoyes.json", {}); liste = clients()
+        for x, etat, detail, nums in liste:
+            qui = (x["nom"] or x["entreprise"] or "?").strip()
+            if etat == "attente":
+                if not all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums or [0]): pb.append(f"{qui} : {detail}")
+                continue
+            if etat != "pret" or maint.hour < S.HEURE_ENVOI: continue
+            if age > 12: continue
+            codes = lire("codes.json", {}); num = telephone(x["tel"])
+            for n in nums:
+                t = texte(x["nom"], n, code_de(codes, n, x["co"][:10]), codes["portail"], r.get("wifi_code", ""), x["source"])
+                if _envoyer_un(env, f"{x['id']}-{n}", num, t, r, A.envoyer_sms): partis.append(f"{qui}, chambre {n}, {num}")
+            if all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums):
+                _envoyer_un(env, f"{x['id']}-infos", num, S.texte_infos(x["source"]), r, A.envoyer_sms)
+            for k in [f"{x['id']}-{n}" for n in nums] + [f"{x['id']}-infos"]:
+                e = env.get(k) or {}
+                if e.get("incertain") or e.get("essais", 0) >= 3: pb.append(f"{qui} : SMS peut-être pas parti ({e.get('erreur', '')})")
+        # Les SMS confies au telephone sont-ils vraiment partis ? (lecture seule)
+        auj = date.today().isoformat(); aver = {}
+        for k, e in env.items():
+            if e.get("ok") and e.get("quand", "").startswith(auj) and not e.get("vu"): aver.setdefault(e["num"], []).append(k)
+        for num, cles in list(aver.items())[:10]:
+            try: etats = [str(m.get("status")) for m in A.etat_httpsms(r, num, len(cles))]
+            except Exception: continue
+            if "failed" in etats or "expired" in etats: pb.append(f"SMS refusé ou bloqué pour le {num}")
+            elif len(etats) >= len(cles) and all(s in ("sent", "delivered") for s in etats):
+                for k in cles: env[k]["vu"] = True
+            elif all((maint - datetime.fromisoformat(env[k]["quand"])).total_seconds() > 1800 for k in cles): pb.append(f"SMS pas encore parti du téléphone de l'hôtel pour le {num}")
+        ecrire("envoyes.json", env)
+        mois = sum(1 for e in env.values() if e.get("ok") and e.get("quand", "")[:7] == auj[:7])
+        if mois >= LIMITE_MOIS - 20: pb.append(f"{'bientôt ' if mois < LIMITE_MOIS else ''}{LIMITE_MOIS} SMS ce mois-ci : c'est la limite gratuite de httpSMS")
+        if age > 3 and 8 <= maint.hour < 22: pb.append("l'ordinateur de La Rocade n'envoie plus les réservations depuis plus de 3 heures")
+        if partis:
+            envoyer_mail(r, pour_ivo, f"✅ SMS envoyés à {len(partis)} client(s)", "Bonjour Ivo,\n\nLe Cœur a envoyé les SMS (chambre, code et infos) à :\n\n" + "\n".join("- " + p for p in partis) + "\n\nLe serveur Projet 2027")
+        signaler("smsclients", pb, r, "SMS aux clients : quelque chose manque",
+                 "Pour donner les codes des portes, ouvrez cette page et remplissez la case « Codes des portes » :\nhttps://200-234-73-222.sslip.io/sms\n\nLes SMS partent tout seuls à partir de 14 h dès que tout est complet.")
+        ecrire("etat.json", {"quand": maint.strftime("%d/%m/%Y %H:%M"), "arrivees": len(liste), "prets": sum(1 for x in liste if x[1] == "pret"),
+                             "en_attente": sum(1 for x in liste if x[1] == "attente"), "sms_du_mois": mois, "codes_jusqu": lire("codes.json", {}).get("jusqu"), "problemes": len(pb)})
+        return ("⚠️ " + " ; ".join(pb) if pb else f"✅ {len(liste)} arrivée(s) aujourd'hui") + (f" — {len(partis)} SMS partis" if partis else "")
+
+def resume(): return lire("etat.json", {})
+
+def enregistrer_codes(f):
+    """Formulaire de la page /sms. Renvoie un message d'erreur ou ""."""
+    c = {"portail": re.sub(r"\D", "", f.get("portail", "")), "toutes": re.sub(r"\D", "", f.get("toutes", "")), "jusqu": f.get("jusqu", "").strip(), "chambres": {}}
+    for m in re.findall(r"(\d{3})\s*[=:]\s*(\d{4,8})", f.get("chambres", "")): c["chambres"][m[0]] = m[1]
+    try: date.fromisoformat(c["jusqu"])
+    except Exception: return "La date de fin manque."
+    if not 4 <= len(c["portail"]) <= 8: return "Le code du portail doit avoir 4 à 8 chiffres."
+    if c["toutes"] and not 4 <= len(c["toutes"]) <= 8: return "Le code des chambres doit avoir 4 à 8 chiffres."
+    if not c["toutes"] and not c["chambres"]: return "Il manque le code des chambres."
+    ecrire("codes.json", c); return ""
+
+def cartes():
+    """Morceau de la page /sms (protegee par le code a 6 chiffres)."""
+    c = lire("codes.json", {}); env = lire("envoyes.json", {}); e = html.escape; li = ""
+    for x, etat, detail, nums in clients():
+        faits = [k for k in env if k.startswith(x["id"] + "-") and env[k].get("ok")]
+        s = f"✅ {len(faits)} SMS envoyé(s)" if faits else {"pret": "🕑 prêt, part à partir de 14 h", "attente": "⚠️ " + detail, "non": "— pas de SMS : " + detail}[etat]
+        li += f"<li><b>{e(x['nom'] or x['entreprise'])}</b> {e(', '.join(map(str, nums)))}<br>{e(s)}</li>"
+    ok = bool(c.get("portail")) and c.get("jusqu", "") >= date.today().isoformat()
+    par = " ".join(f"{k}={v}" for k, v in (c.get("chambres") or {}).items())
+    return (f"<div class=carte><h2>Clients d'aujourd'hui</h2><ul>{li or '<li>aucune arrivée</li>'}</ul></div>"
+            f"<div class=carte><h2>🔑 Codes des portes</h2><p class={'ok' if ok else 'ko'}>{'✅ Codes enregistrés jusqu’au ' + e(c['jusqu'][8:] + '/' + c['jusqu'][5:7]) if ok else 'Codes à remplir'}</p>"
+            f"<form method=post><input type=hidden name=codes value=1><label>Portail et porte du haut</label><input name=portail inputmode=numeric value=\"{e(c.get('portail', ''))}\">"
+            f"<label>Toutes les chambres (même code)</label><input name=toutes inputmode=numeric value=\"{e(c.get('toutes', ''))}\">"
+            f"<label>Ou un code par chambre (ex. 149=1234 155=5678)</label><input name=chambres value=\"{e(par)}\">"
+            f"<label>Ces codes marchent jusqu'au</label><input name=jusqu type=date value=\"{e(c.get('jusqu', ''))}\"><button class=\"gros vert\">Enregistrer les codes</button></form></div>")

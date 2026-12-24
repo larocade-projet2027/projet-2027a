@@ -43,6 +43,7 @@ TACHES = [
     ("prospection", "Prospection entreprises La Rocade : 1er e-mail, relances du 11/01 et du 02/02/2027, réponses surveillées", lambda d: True, ["09:35", "14:35"], "reel"),
     ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi (robot relancé si besoin)", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20", "16:20"], "reel"),
     ("telsms", "Téléphone SMS de l'hôtel (httpSMS) : relié, allumé, SMS bien partis — contrôle 4 fois par jour", lambda d: True, ["08:57", "12:57", "17:57", "19:42"], "reel"),
+    ("smsclients", "SMS aux clients du jour (chambre, code, infos) : envoi à partir de 14 h, contrôle dès 9 h", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(9, 23) for m in (4, 14, 24, 34, 44, 54)], "reel"),
     ("impressions", "Imprimante Rocade : e-mails « IMPRIMANTE ROCADE » lus et PDF imprimés sur la Brother de Pamiers (toutes les 2 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in range(1, 60, 2)], "reel"),
 ]
 
@@ -611,6 +612,7 @@ def tache_telsms(r, mode):
     return "⚠️ " + " ; ".join(pb) if pb else "✅ Téléphone SMS relié"
 
 FONCTIONS["telsms"] = tache_telsms
+FONCTIONS["smsclients"] = lambda r, mode: __import__("sms_auto").tache(r, mode, envoyer_mail, POUR_IVO, signaler)
 
 def lancer(cle, r):
     e = etat(); t = e.setdefault(cle, {}); mode = MODES_FORCES.get(cle) or t.get("mode") or next(x[4] for x in TACHES if x[0] == cle)
