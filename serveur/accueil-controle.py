@@ -26,6 +26,7 @@ maintenant = time.time(); h = datetime.now(PARIS).hour; journee = 6 <= h < 23  #
 DIRECT = "/var/lib/projet2027/bras-rapports"  # 13/12/2026 : rapports envoyes directement au Coeur (sans dossier partage)
 rapports = {}
 for f in glob.glob(os.path.join(DOSSIER, "*.json")) + glob.glob(os.path.join(DIRECT, "*.json")):
+    if os.path.basename(f) == "LMEXPLORE.json": continue  # resultat d'une exploration, pas un ordinateur (24/12/2026)
     r = lire(f, None)
     if not isinstance(r, dict): continue
     pc = str(r.get("ordinateur") or os.path.basename(f)[:-5]).upper()
