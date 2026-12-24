@@ -821,6 +821,10 @@ class App(BaseHTTPRequestHandler):
         if ch == "/api/pont/codes" and m == "POST":
             import taches as T
             T.recevoir_codes(json.loads(self.corps_brut() or b"{}")); return J({"ok": True})
+        if ch == "/api/pont/codes-lus" and m == "POST":
+            # 24/12/2026 : codes lus dans Lock Manager par le robot (« LIRE »), gardes seulement sur le serveur pour les SMS
+            import sms_auto as SA
+            SA.recevoir_lecture(json.loads(self.corps_brut() or b"{}")); return J({"ok": True})
         if ch == "/api/pont/codes-ordre":
             # 11/12/2026 : ordres du Coeur au robot des codes de La Rocade (GET = ordre a faire, POST {"id"} = ordre pris)
             import taches as T

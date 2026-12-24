@@ -77,8 +77,13 @@
 - Pages reliées en direct : `app/bras/lien-coeur.ps1` (chaque seconde) ↔ `app/partage_pages.py` (`/api/page/echange`, clé de chaque ordinateur) : commentaires et réservations manuelles des 2 hôtels, visibles partout en environ 5 s. Seul `accueil.ps1` écrit les fichiers de la page (`Lien-Reprendre`). Numéros des réservations manuelles par ordinateur : Pamiers M0001…, étage M100001…, réception M200001…, 4e ordinateur M300001…. État : `/sante` → `lien_pages`. Données dans `/data/partage-pages`. Les réservations Amenitiz arrivent toujours par Chrome (30 s).
 - `accueil-rapport.ps1` répare le gardien s'il ne reçoit plus les mises à jour depuis 45 min (réception de La Métairie, 24/12).
 - 4e ordinateur : ajouter son nom Windows dans `liste.json`, `POSTES` (impressions.py) et `NOMS` (accueil-controle.py).
-- Reste à faire : lecture des codes des portes de Lock Manager par le robot vers la page `/sms`.
 
 ## Règle d'Ivo (24/12/2026) : prolongation = MÊME chambre, on ne déménage jamais un client
 - Nouvelle réservation qui suit directement un séjour du même client (115, Département, ou autre) → même chambre que le séjour en cours (`chambres.precedent`, `chambres.chambre_prolongation`, utilisée par `pec.creations`). Noms gardés seulement sur le serveur (`/data/chambres/sejours.json`).
 - Si un client PAS ENCORE ARRIVÉ est prévu dans cette chambre, c'est lui que le Cœur met ailleurs (même type ou plus grand) ; Ivo est prévenu (`deplacements.json` → `chambres.problemes`). Jamais un client déjà là.
+
+## 24/12/2026 : le robot lit tout seul les codes dans Lock Manager, même faits à la main (demande d'Ivo)
+- Ordre `LIRE 142 147` au robot des codes (`app/bras/codes-robot.ps1`, `Lire-Codes`) : LECTURE SEULE. Date de fin lue sur le planning (« ==> »), code lu sur la fiche jaune par la forme EXACTE de chaque chiffre (empreintes `FORMES_CODE` / `FORMES_NUM`, valables pour l'écran 1920x1080 de Pamiers) ; au moindre doute → erreur, jamais de code deviné. N'agit qu'après 45 s sans souris ni clavier.
+- Résultat `data\codes-lus.json` → pont (`Codes-Lus`) → `/api/pont/codes-lus` → `/data/sms/codes-robot.json` (jamais dans ce dépôt ni dans les journaux), puis effacé de l'ordinateur.
+- `app/sms_auto.py` (`demander_lecture`) : dès 13 h 40, pour les clients du jour sans code ; une lecture sert 90 min ; 4 essais puis un par heure ; Ivo est prévenu après 2 essais ratés, avec la raison. État : `/sante` → `sms_clients.lecture`.
+- Limite : le planning ne montre que 5 jours ; un client qui reste plus de 5 nuits → Ivo est prévenu, code à taper sur `/sms`.

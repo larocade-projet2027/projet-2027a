@@ -1,13 +1,14 @@
 ﻿# Robot des codes des chambres - Hôtel La Rocade (Lock Manager 6.1)
 # Lancé par le gardien (accueil-gardien.ps1) chaque LUNDI et VENDREDI à partir de 13 h 17, ou à la demande
 # (fichier data\codes-robot-maintenant.txt : vide = toutes les chambres ; "139 142" = seulement ces chambres ;
+#  "LIRE 142 147" = LECTURE SEULE des codes de ces chambres, meme faits a la main (24/12/2026), pour les SMS du Coeur ;
 #  "ESSAI 100" = essai sur la chambre 100, du jour au lendemain, sans impression).
 # Il crée les codes dans Lock Manager (fenêtre Temporary Guest Code, JAMAIS agrandie), vérifie chaque chambre
 # et les dates avant de valider, imprime les feuilles, envoie les codes par e-mail à Ivo et écrit
 # data\codes-chambres.json (lu par le pont -> alerte du serveur).
 # Ne tape jamais de mot de passe, n'annule jamais un code, ne touche jamais aux bungalows.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-11m'
+$VERSION = '2026-12-24a'
 $root = 'C:\CommandeQR'
 $data = Join-Path $root 'data'
 $logFile = Join-Path $data 'codes-robot.log'
@@ -58,6 +59,10 @@ public class W32 {
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte sc, uint f, IntPtr e);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+  [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO l);
+  public static int SecondesSansSouris() { LASTINPUTINFO l = new LASTINPUTINFO(); l.cbSize = 8; if (!GetLastInputInfo(ref l)) return 0; return (int)((uint)(unchecked((uint)Environment.TickCount) - l.dwTime) / 1000); }
+
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int SendMessage(IntPtr h, uint m, int w, StringBuilder l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
@@ -78,6 +83,45 @@ public class W32 {
 }
 "@
 [void][W32]::SetProcessDPIAware()
+# ---------- Lecture EXACTE des chiffres (24/12/2026) ----------
+# Lock Manager dessine toujours chaque chiffre avec les memes points : on compare la forme exacte (empreinte), jamais d'a-peu-pres.
+Add-Type @"
+using System;
+using System.Text;
+using System.Collections.Generic;
+using System.Security.Cryptography;
+public class Formes {
+  static bool Sombre(int c) { return ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) < 384; }
+  public static string[] Lire(int[] px, int w, int x0, int x1, int y0, int y1, int hautMin) {
+    List<string> res = new List<string>(); int debut = -1;
+    for (int x = x0; x <= x1; x++) {
+      bool noir = false;
+      if (x < x1) for (int y = y0; y < y1 && !noir; y++) noir = Sombre(px[y * w + x]);
+      if (noir && debut < 0) debut = x;
+      if (!noir && debut >= 0) {
+        int haut = -1, bas = -1;
+        for (int y = y0; y < y1; y++) for (int i = debut; i < x; i++) if (Sombre(px[y * w + i])) { if (haut < 0) haut = y; bas = y; }
+        if (bas - haut + 1 >= hautMin) {
+          StringBuilder sb = new StringBuilder();
+          for (int y = haut; y <= bas; y++) { if (y > haut) sb.Append('|'); for (int i = debut; i < x; i++) sb.Append(Sombre(px[y * w + i]) ? '1' : '0'); }
+          byte[] h = MD5.Create().ComputeHash(Encoding.ASCII.GetBytes(sb.ToString()));
+          res.Add(BitConverter.ToString(h).Replace("-", "").ToLowerInvariant().Substring(0, 12));
+        }
+        debut = -1;
+      }
+    }
+    return res.ToArray();
+  }
+}
+"@
+$FORMES_CODE = @{ '264fe7c659e1' = '0'; 'ee19ac11dc64' = '1'; '92c919763207' = '2'; 'f10c58cf7eaa' = '3'; '1a3da0f62bc4' = '4'; '7262d9b644a8' = '5'; 'a4c44ed702a1' = '6'; 'b023e51c7570' = '7'; 'bb63dc5bb878' = '8'; 'e7bb7316e225' = '9' }
+$FORMES_NUM = @{ 'c62c901ced77' = '0'; 'f7ee97cb73a8' = '1'; 'f383d6041e9b' = '2'; '3f84fd006c6d' = '3'; 'bfb96ae2d01f' = '4'; 'd57f42f9668d' = '5'; '9ee0c31235a5' = '6'; 'ef07f997d75f' = '7'; '239330a97512' = '8'; 'dbe0299509c3' = '9' }
+function Traduire($formes, $table, [int]$n) {
+  # Exactement n chiffres, tous reconnus, sinon rien
+  if (@($formes).Count -ne $n) { return '' }
+  $t = ''; foreach ($f in @($formes)) { if (-not $table.ContainsKey($f)) { return '' }; $t += $table[$f] }
+  return $t
+}
 
 # ---------- Outils ----------
 $script:S = 1.0   # échelle : pixels réels / pixels de la capture de référence (1456 de large)
@@ -183,12 +227,13 @@ function Lire-Image([Drawing.Bitmap]$bmp) {
     return [string]$res.Text
   } catch { Log ('OCR erreur : ' + $_.Exception.Message); return '' }
 }
+$script:zoomOcr = 3
 function Lire-Lignes([Drawing.Bitmap]$bmp, [switch]$Mots) {
   # Renvoie les lignes lues avec leur position verticale (en pixels de l'image d'origine)
   $out = @()
   if (-not $script:ocrOk) { return $out }
   try {
-    $big = New-Object Drawing.Bitmap(($bmp.Width * 3), ($bmp.Height * 3))
+    $big = New-Object Drawing.Bitmap(($bmp.Width * $script:zoomOcr), ($bmp.Height * $script:zoomOcr))
     $g = [Drawing.Graphics]::FromImage($big); $g.InterpolationMode = 'HighQualityBicubic'; $g.DrawImage($bmp, 0, 0, $big.Width, $big.Height); $g.Dispose()
     $f = Join-Path $env:TEMP ('ocr-' + [guid]::NewGuid().ToString('N') + '.png'); $big.Save($f, [Drawing.Imaging.ImageFormat]::Png); $big.Dispose()
     $sf = Attendre-WinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync($f)) ([Windows.Storage.StorageFile])
@@ -200,15 +245,27 @@ function Lire-Lignes([Drawing.Bitmap]$bmp, [switch]$Mots) {
     foreach ($l in @($res.Lines)) {
       $mm = @($l.Words); if (-not $mm.Count) { continue }
       if ($Mots) {
-        foreach ($w in $mm) { $br = $w.BoundingRect; $out += [pscustomobject]@{ texte = [string]$w.Text; y = [int](([double]$br.Y + [double]$br.Height / 2.0) / 3.0) } }
+        foreach ($w in $mm) { $br = $w.BoundingRect; $out += [pscustomobject]@{ texte = [string]$w.Text; y = [int](([double]$br.Y + [double]$br.Height / 2.0) / $script:zoomOcr) } }
       } else {
         $br = $mm[0].BoundingRect; $yy = [double]$br.Y; $hh = [double]$br.Height
-        $out += [pscustomobject]@{ texte = [string]$l.Text; y = [int](($yy + $hh / 2.0) / 3.0) }
+        $out += [pscustomobject]@{ texte = [string]$l.Text; y = [int](($yy + $hh / 2.0) / $script:zoomOcr) }
       }
     }
     $st.Dispose(); Remove-Item $f -Force -ErrorAction SilentlyContinue
   } catch { Log ('OCR lignes erreur : ' + $_.Exception.Message) }
   return $out
+}
+function Lire-Fiche {
+  # Fiche jaune ouverte -> numero de chambre et code, lus par la forme exacte des chiffres ('' si un seul doute)
+  $b = Capture (TX 130) (TY 65) (P 390) (P 250)
+  try {
+    $w = $b.Width; $h = $b.Height; $px = New-Object 'int[]' ($w * $h)
+    $d = $b.LockBits((New-Object Drawing.Rectangle(0, 0, $w, $h)), [Drawing.Imaging.ImageLockMode]::ReadOnly, [Drawing.Imaging.PixelFormat]::Format32bppRgb)
+    [Runtime.InteropServices.Marshal]::Copy($d.Scan0, $px, 0, $px.Length); $b.UnlockBits($d)
+    $k = $script:S / 1.3187
+    $f = { param($x0, $x1, $y0, $y1) return [Formes]::Lire($px, $w, [int]($x0 * $k), [Math]::Min($w, [int]($x1 * $k)), [int]($y0 * $k), [Math]::Min($h, [int]($y1 * $k)), [int](14 * $k)) }
+    return @{ code = (Traduire (& $f 316 452 192 232) $FORMES_CODE 4); chambre = (Traduire (& $f 415 478 36 72) $FORMES_NUM 3) }
+  } finally { $b.Dispose() }
 }
 function Chiffres([string]$t) { return (($t.ToCharArray() | Where-Object { $_ -match '[0-9]' }) -join '') }
 
@@ -415,6 +472,7 @@ function Creer-Code([string]$cle, [string]$chambre, [int]$n, [int]$copies, [Date
       $nb = Capture (TX 435) (TY 92) (P 55) (P 26); $num = Chiffres (Lire-Image $nb); $nb.Dispose()
       if ($num -and $num -ne ($chambre -replace 'BAS', '')) { Log ($chambre + ' : ATTENTION la fenetre jaune affiche la chambre ' + $num) }
     } catch { Log ($chambre + ' : lecture du code impossible : ' + $_.Exception.Message) }
+    try { $fx = Lire-Fiche; if ($fx.code -and $fx.chambre -eq ($chambre -replace 'BAS', '')) { $code = $fx.code } } catch { Log ($chambre + ' : lecture exacte impossible : ' + $_.Exception.Message) }
     if ($code.Length -ne 4) { Log ($chambre + ' : code lu = "' + $code + '" (pas 4 chiffres, voir la feuille imprimee)'); $code = '' }
     for ($c = 1; $c -le $copies; $c++) { Clic (TX $OFF_IMPRIMER[0]) (TY $OFF_IMPRIMER[1]); Start-Sleep -Seconds 4 }
     Clic (TX $OFF_FERMER_JAUNE[0]) (TY $OFF_FERMER_JAUNE[1]); Start-Sleep -Seconds 2
@@ -505,6 +563,117 @@ function Ouvrir-Liste-Haut {
   return $true
 }
 
+# ---------- LIRE les codes deja faits, meme a la main (Ivo, 24/12/2026) : LECTURE SEULE ----------
+function Fin-Du-Code([string]$ch) {
+  # Planning : jours restants du code valable aujourd'hui (1 = finit demain midi ... 5 ; 5 = au moins 5 jours). Fin = « ==> », suite = « ==== ».
+  $y = Position-Ligne $ch
+  if ((Pixels-Sombres (TX ($OFF_AUJ_X + 13.6)) $y (P 9) (P 5)) -lt 4) { throw 'pas de code en ce moment' }
+  for ($d = 1; $d -le 5; $d++) {
+    $x = TX ($OFF_AUJ_X + $LARG_JOUR * $d - 13.6)
+    if ((Pixels-Sombres $x $y (P 9) (P 5)) -lt 4) { throw 'fin du code pas claire sur le planning' }
+    if ((Pixels-Sombres (TX ($OFF_AUJ_X + $LARG_JOUR * $d - 4.35)) $y 2 (P 5)) -lt 4) { return $d }
+  }
+  return 5
+}
+function Date-Liste([string]$t) {
+  # « 22.12.2026 11 » -> date ; $null si la lecture n'est pas sure
+  $c = $t -replace '[^0-9]', ''
+  if ($c -match '^(\d{2})(\d{2})(20\d{2})') { try { return (New-Object DateTime([int]$Matches[3], [int]$Matches[2], [int]$Matches[1])) } catch {} }
+  return $null
+}
+function Lire-Liste-Sure {
+  # Lignes visibles de la liste Check-INFO, dans l'ordre. Renvoie $null si une seule ligne visible n'a pas ete lue (pour ne jamais prendre un ancien code).
+  Move-To (TX 300) (TY 11); Pause 500
+  $y0 = TY $OFF_LISTE_Y0; $h = P $OFF_LISTE_H; $pas = P 19.7
+  $b1 = Capture (TX 322) $y0 (P 68) $h; $c1 = @(Lire-Lignes $b1 | Sort-Object y); $b1.Dispose()
+  $b2 = Capture (TX 421) $y0 (P 86) $h; $c2 = @(Lire-Lignes $b2); $b2.Dispose()
+  $b3 = Capture (TX 507) $y0 (P 67) $h; $c3 = @(Lire-Lignes $b3); $b3.Dispose()
+  $out = @(); $prec = -1
+  foreach ($c in $c1) {
+    if ($prec -lt 0) { if ($c.y -gt $pas) { return $null } } elseif (($c.y - $prec) -gt ($pas * 1.5)) { return $null }
+    if ($prec -ge 0 -and ($c.y - $prec) -lt ($pas * 0.5)) { continue }
+    $prec = $c.y
+    $t = ($c.texte -replace '\s+', ''); $num = ''
+    if ($t -match '^\d{3}$') { $num = $t } elseif ($t -notmatch '^[A-Za-z]{2}') { return $null }
+    $r = @($c2 | Sort-Object { [Math]::Abs($_.y - $c.y) }) | Select-Object -First 1; $v = @($c3 | Sort-Object { [Math]::Abs($_.y - $c.y) }) | Select-Object -First 1
+    $res = $null; if ($r -and [Math]::Abs($r.y - $c.y) -le (P 8)) { $res = Date-Liste $r.texte }
+    $deb = $null; if ($v -and [Math]::Abs($v.y - $c.y) -le (P 8)) { $deb = Date-Liste $v.texte }
+    $out += [pscustomobject]@{ chambre = $num; reserve = $res; debut = $deb; y = ($y0 + $c.y) }
+  }
+  if ($out.Count -lt 5) { return $null }
+  return $out
+}
+function Lire-Liste-Essais {
+  foreach ($z in 3, 4, 2) { $script:zoomOcr = $z; $l = Lire-Liste-Sure; if ($l) { $script:zoomOcr = 3; return $l } }
+  $script:zoomOcr = 3; return $null
+}
+function Trier-Recents {
+  # Clique l'en-tete « Reserve » jusqu'a avoir les codes les plus recents en haut
+  for ($t = 0; $t -lt 4; $t++) {
+    Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Start-Sleep -Seconds 2
+    $dates = @(Lire-Liste-Essais | Where-Object { $_ -and $_.reserve } | ForEach-Object { $_.reserve })
+    if ($dates.Count -ge 3 -and $dates[0] -ge $dates[-1] -and $dates[0] -ge (Get-Date).Date.AddDays(-10)) { return $true }
+  }
+  return $false
+}
+function Code-De-La-Liste([string]$ch) {
+  if (-not (Trier-Recents)) { throw 'liste des codes : tri par date impossible' }
+  $limite = (TY ($OFF_LISTE_Y0 + $OFF_LISTE_H)) - (P 45)
+  for ($defil = 0; $defil -le 70; $defil++) {
+    $vis = @(Lire-Liste-Essais); if (-not $vis.Count -or -not $vis[0]) { throw 'liste des codes : une ligne n''est pas lisible' }
+    foreach ($l in @($vis | Where-Object { $_.chambre -eq $ch })) {
+      if (-not $l.debut) { throw 'liste des codes : date de debut pas lisible' }
+      if ($l.debut -gt (Get-Date).Date) { continue }   # code prevu pour plus tard
+      if ($l.y -ge $limite) { break }                   # trop bas pour le clic droit : on descend encore
+      ClicDroit (TX $OFF_NOM_X) $l.y; Start-Sleep -Seconds 2; Move-To (TX 300) (TY 11)
+      # la bulle d'aide peut cacher les chiffres une dizaine de secondes : on attend une lecture exacte, 2 fois la meme
+      $avant = ''
+      for ($w = 0; $w -lt 16; $w++) {
+        Start-Sleep -Seconds 1; $f = Lire-Fiche
+        if ($f.code -and $f.chambre -and $f.code -eq $avant) { break }
+        $avant = $f.code
+      }
+      Clic (TX $OFF_FERMER_JAUNE[0]) (TY $OFF_FERMER_JAUNE[1]); Start-Sleep -Seconds 1
+      if (-not $f.code -or $f.code -ne $avant) { throw 'chiffres du code pas reconnus' }
+      if ($f.chambre -ne $ch) { throw 'la fiche ouverte n''est pas celle de cette chambre' }
+      return $f.code
+    }
+    for ($k = 0; $k -lt 3; $k++) { Clic (TX $OFF_LISTE_FLECHE_BAS[0]) (TY $OFF_LISTE_FLECHE_BAS[1]) }
+    Pause 500
+  }
+  throw 'code pas trouve dans la liste'
+}
+function Lire-Codes([string[]]$chs) {
+  $lus = @(); $err = @(); $reduite = $false; $main = [IntPtr]::Zero
+  try {
+    # On ne derange pas quelqu'un qui travaille sur l'ordinateur : 45 s sans souris ni clavier (on attend 8 min au plus)
+    $lim = (Get-Date).AddMinutes(8); while ([W32]::SecondesSansSouris() -lt 45) { if ((Get-Date) -gt $lim) { throw 'quelqu''un utilise l''ordinateur' }; Start-Sleep -Seconds 5 }
+    Init-Echelle
+    $main = Trouver 'Lock Manager 6' 500; if ($main -ne [IntPtr]::Zero) { $reduite = [W32]::IsIconic($main) }
+    Ouvrir-TGC
+    $fins = @{}
+    foreach ($ch in $chs) { try { $fins[$ch] = Fin-Du-Code $ch } catch { $err += ($ch + ' : ' + $_.Exception.Message) } }
+    if ($fins.Count) {
+      Clic (TX $OFF_SELECTION[0]) (TY $OFF_SELECTION[1]); Start-Sleep -Seconds 2
+      Clic (TX $OFF_CHECKINFO[0]) (TY $OFF_CHECKINFO[1]); Start-Sleep -Seconds 4
+      foreach ($ch in @($fins.Keys)) {
+        try { $c = Code-De-La-Liste $ch; $lus += [ordered]@{ chambre = $ch; code = $c; jusqu = (Get-Date).Date.AddDays($fins[$ch]).ToString('yyyy-MM-dd') } }
+        catch {
+          $err += ($ch + ' : ' + $_.Exception.Message)
+          try { $im = Capture $script:RectTGC.Left $script:RectTGC.Top ($script:RectTGC.Right - $script:RectTGC.Left) ($script:RectTGC.Bottom - $script:RectTGC.Top); $im.Save((Join-Path $imgDir ('lire-' + $ch + '.png')), [Drawing.Imaging.ImageFormat]::Png); $im.Dispose() } catch {}
+        }
+      }
+      Clic (TX $OFF_SELECTION[0]) (TY $OFF_SELECTION[1]); Start-Sleep -Seconds 2
+    }
+    Clic (TX $OFF_OK[0]) (TY $OFF_OK[1])
+    if ($reduite) { [void][W32]::ShowWindow($main, 6) }
+  } catch { $err += ('general : ' + $_.Exception.Message) }
+  # Resultat lu par le pont, envoye au Coeur puis efface (jamais les chiffres dans le journal)
+  $j = [ordered]@{ quand = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); demandes = @($chs); codes = @($lus); erreurs = @($err) }
+  $tmp = Join-Path $data 'codes-lus.tmp'; [IO.File]::WriteAllText($tmp, ($j | ConvertTo-Json -Depth 4), $utf8); Move-Item $tmp (Join-Path $data 'codes-lus.json') -Force
+  Log ('==== LIRE termine : ' + @($lus).Count + ' code(s) lu(s) sur ' + $chs.Count + $(if ($err.Count) { ' ; ' + ($err -join ' ; ') } else { '' }))
+}
+
 function Envoyer-Mail($objet, $texte) {
   try {
     $ed = Join-Path $data 'envois'; if (-not (Test-Path $ed)) { New-Item -ItemType Directory -Path $ed | Out-Null }
@@ -520,6 +689,12 @@ $essaiNum = 1
 try { $ancien = ([IO.File]::ReadAllText($etatFile)).Trim().Split(' '); if ($ancien[0] -eq $jour.ToString('yyyy-MM-dd')) { $essaiNum = [int]$ancien[3] + 1 } } catch {}
 $demande = $null; $demFile = Join-Path $data 'codes-robot-maintenant.txt'
 if (Test-Path $demFile) { $demande = ([IO.File]::ReadAllText($demFile)).Trim(); Remove-Item $demFile -Force }
+if ($demande -match '^LIRE') {
+  $aLire = @($demande -split '[\s,;]+' | Where-Object { $CHAMBRES -contains $_ } | Select-Object -Unique)
+  Log ('==== Robot des codes : lecture seule (version ' + $VERSION + ') des chambres ' + ($aLire -join ' '))
+  if ($aLire.Count) { Lire-Codes $aLire }
+  $mutex.ReleaseMutex(); exit 0
+}
 $essaiMode = ($demande -match '^(ESSAI|IMPRIMER)')
 $imprMode = ($demande -match '^IMPRIMER')
 if (-not $essaiMode) { Ecrire-Etat 'ENCOURS' $essaiNum }

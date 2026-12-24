@@ -5,7 +5,7 @@
 #  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
 # Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-24a'
+$VERSION = '2026-12-24b'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $LOCAL = 'http://localhost:8765'
 $root = 'C:\CommandeQR'
@@ -392,6 +392,15 @@ function Codes-Ordre() {
   Log ('Ordre du Coeur pour le robot des codes : "' + [string]$o.ordre + '" (' + [string]$o.id + ')')
 }
 
+# Codes lus dans Lock Manager par le robot (24/12/2026, 'LIRE') : envoyes au Coeur pour les SMS, puis effaces de l'ordinateur
+function Codes-Lus() {
+  $f = Join-Path $data 'codes-lus.json'
+  if (-not (Test-Path $f)) { return }
+  $null = Serveur-Post '/api/pont/codes-lus' ([IO.File]::ReadAllBytes($f))
+  Remove-Item $f -Force
+  Log 'Codes lus dans Lock Manager envoyes au Coeur'
+}
+
 function Diag-LM() {
   $dem = Join-Path $data 'diag-lm.txt'
   if (-not (Test-Path $dem)) { return }
@@ -574,6 +583,7 @@ while ($true) {
     if ($tour % 720 -eq 6) { $script:codesEnvoye = '' }   # nouvelles au Coeur au moins une fois par heure
     if ($tour % 10 -eq 7) { try { Codes-Rapport } catch { Log ('ERREUR codes chambres : ' + $_.Exception.Message) } }
     if ($tour % 12 -eq 1) { try { Codes-Ordre } catch { Log ('ERREUR ordre robot des codes : ' + $_.Exception.Message) } }
+    if ($tour % 6 -eq 1) { try { Codes-Lus } catch { Log ('ERREUR codes lus : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 5) { try { Diag-LM } catch { Log ('ERREUR diagnostic LM : ' + $_.Exception.Message) } }
     if ($tour % 120 -eq 11) { try { Extras-Page } catch { Log ('ERREUR nuits en plus : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 3) { try { Impressions } catch { Log ('ERREUR imprimante Rocade : ' + $_.Exception.Message) } }

@@ -1,6 +1,6 @@
 # Envoi automatique des 2 SMS aux clients de La Rocade (24/12/2026, demande d'Ivo : « que tout fonctionne avec envoi SMS »).
 # Regles d'Ivo : app/sms_clients.py (tous les clients du jour a partir de 14 h ; manuelle seulement si « payé »/« PEJE »).
-# Les codes des portes sont tapes par Ivo sur la page /sms du Coeur et gardes dans /data : JAMAIS dans ce depot public.
+# Les codes des portes sont lus tout seuls dans Lock Manager par le robot de La Rocade (24/12/2026), ou tapes par Ivo sur la page /sms du Coeur et gardes dans /data : JAMAIS dans ce depot public.
 # Sans code sur : rien ne part, Ivo est prevenu par e-mail. Jamais deux fois le meme SMS.
 import html, json, os, re, socket, threading, time, urllib.error
 from datetime import date, datetime, timedelta
@@ -41,8 +41,51 @@ def prenom(nom):
     p = m[0] if len(m) >= 2 else ""
     return p.capitalize() if re.fullmatch(r"[^\W\d_][^\W\d_'’-]+", p) else ""
 
+# ----- Codes lus tout seuls dans Lock Manager par le robot de La Rocade (Ivo, 24/12/2026), meme faits a la main -----
+# Le Coeur demande la lecture (« LIRE 142 147 ») a partir de 13 h 40, seulement pour les chambres des clients du jour pas encore prevenus.
+# Une lecture sert pendant FRAIS minutes (les codes peuvent etre refaits a la main dans la journee), puis le Coeur redemande.
+FRAIS = 90; ESSAIS_MAX = 4
+def _min(quand):
+    try: return (datetime.now() - datetime.fromisoformat(quand)).total_seconds() / 60
+    except Exception: return 1e9
+def recevoir_lecture(f):
+    with VERROU:
+        l = lire("codes-robot.json", {}); mnt = datetime.now().isoformat(timespec="seconds")
+        dem = [str(x) for x in f.get("demandes") or []]
+        for n in dem: l.pop(n, None)
+        for c in (f.get("codes") or [])[:40]:
+            n, code, j = str(c.get("chambre", "")), str(c.get("code", "")), str(c.get("jusqu", ""))
+            if re.fullmatch(r"\d{3}", n) and re.fullmatch(r"\d{4}", code) and re.fullmatch(r"\d{4}-\d\d-\d\d", j): l[n] = {"code": code, "jusqu": j, "lu": mnt}
+        ecrire("codes-robot.json", l)
+        d = lire("lecture.json", {}); d.update({"recu": mnt, "lus": len(f.get("codes") or []), "erreurs": [str(x)[:120] for x in (f.get("erreurs") or [])[:20]]}); ecrire("lecture.json", d)
+def code_robot(chambre, co):
+    x = lire("codes-robot.json", {}).get(str(chambre)) or {}
+    return x["code"] if x and _min(x["lu"]) <= FRAIS and co <= x["jusqu"] else ""
+def pourquoi(n):
+    """Pourquoi le robot n'a pas donne le code de cette chambre (pour prevenir Ivo clairement)."""
+    x = lire("codes-robot.json", {}).get(str(n))
+    if x and _min(x["lu"]) <= FRAIS: return f"le code de la {n} s'arrête le {x['jusqu'][8:]}/{x['jusqu'][5:7]}, avant le départ du client : refaire un code plus long dans Lock Manager"
+    e = [y for y in lire("lecture.json", {}).get("erreurs", []) if y.startswith(str(n)) or y.startswith("general")]
+    return f"le robot n'a pas pu lire le code de la {n}" + (f" ({e[0].split(' : ', 1)[-1]})" if e else "")
+def demander_lecture(chambres):
+    """Donne l'ordre au robot. Renvoie True tant qu'il faut encore attendre (pas la peine de prevenir Ivo)."""
+    import taches as T
+    mnt = datetime.now(); d = lire("lecture.json", {}); auj = date.today().isoformat(); cle = ",".join(sorted(chambres))
+    if d.get("jour") != auj or d.get("cle") != cle: d.update({"jour": auj, "cle": cle, "essais": 0, "demande": ""})
+    if mnt.hour * 60 + mnt.minute < 13 * 60 + 40: return True
+    if _min(d.get("demande") or "") < 18 and (d.get("recu") or "") < d["demande"]: return True   # le robot travaille
+    if d["essais"] >= ESSAIS_MAX:
+        if _min(d.get("demande") or "") < 60: return False
+        d["essais"] = ESSAIS_MAX - 1   # ensuite un essai par heure
+    if T.lire(T.CODES_ORDRE, {}).get("en_attente"): return True   # un autre ordre attend deja
+    T.donner_ordre_codes("LIRE " + " ".join(sorted(chambres)))
+    d["essais"] += 1; d["demande"] = mnt.isoformat(timespec="seconds"); ecrire("lecture.json", d)
+    return d["essais"] <= 2
+
 def code_de(codes, chambre, co):
-    """Code valable jusqu'au depart du client, sinon ""."""
+    """Code valable jusqu'au depart du client, sinon "". D'abord celui lu par le robot, sinon celui tape par Ivo."""
+    x = code_robot(chambre, co)
+    if x: return x
     if not (codes.get("jusqu") and co <= codes["jusqu"] and codes.get("portail")): return ""
     return (codes.get("chambres") or {}).get(str(chambre)) or codes.get("toutes") or ""
 
@@ -92,16 +135,24 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
         maint = datetime.now(); d = lire("arrivees.json", {}); pb, partis = [], []
         age = (time.time() - d.get("recu", 0)) / 3600
         env = lire("envoyes.json", {}); liste = clients()
+        # Codes a lire : clients du jour dont le SMS n'est pas parti et dont il ne manque QUE le code
+        a_lire = sorted({str(n) for x, etat, detail, nums in liste if etat == "attente" and detail.startswith("code de la porte") for n in nums if not (env.get(f"{x['id']}-{n}") or {}).get("ok")})
+        patience = demander_lecture(a_lire) if a_lire else False
         for x, etat, detail, nums in liste:
             qui = (x["nom"] or x["entreprise"] or "?").strip()
             if etat == "attente":
-                if not all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums or [0]): pb.append(f"{qui} : {detail}")
+                if not all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums or [0]):
+                    if not detail.startswith("code de la porte"): pb.append(f"{qui} : {detail}")
+                    elif not patience: pb.append(f"{qui} : " + " ; ".join(pourquoi(n) for n in nums if not code_de(lire("codes.json", {}), n, x["co"][:10])))
                 continue
             if etat != "pret" or maint.hour < S.HEURE_ENVOI: continue
             if age > 12: continue
             codes = lire("codes.json", {}); num = telephone(x["tel"])
             for n in nums:
-                t = texte(x["nom"], n, code_de(codes, n, x["co"][:10]), codes["portail"], r.get("wifi_code", ""), x["source"])
+                cd = code_de(codes, n, x["co"][:10])
+                if not cd: continue
+                # le code d'une chambre ouvre aussi le portail et la porte du haut (code lu par le robot = un seul code)
+                t = texte(x["nom"], n, cd, cd if code_robot(n, x["co"][:10]) else codes.get("portail") or cd, r.get("wifi_code", ""), x["source"])
                 if _envoyer_un(env, f"{x['id']}-{n}", num, t, r, A.envoyer_sms): partis.append(f"{qui}, chambre {n}, {num}")
             if all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums):
                 _envoyer_un(env, f"{x['id']}-infos", num, S.texte_infos(x["source"]), r, A.envoyer_sms)
@@ -126,9 +177,10 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
         if partis:
             envoyer_mail(r, pour_ivo, f"✅ SMS envoyés à {len(partis)} client(s)", "Bonjour Ivo,\n\nLe Cœur a envoyé les SMS (chambre, code et infos) à :\n\n" + "\n".join("- " + p for p in partis) + "\n\nLe serveur Projet 2027")
         signaler("smsclients", pb, r, "SMS aux clients : quelque chose manque",
-                 "Pour donner les codes des portes, ouvrez cette page et remplissez la case « Codes des portes » :\nhttps://200-234-73-222.sslip.io/sms\n\nLes SMS partent tout seuls à partir de 14 h dès que tout est complet.")
+                 "Le robot de La Rocade lit les codes tout seul dans Lock Manager et réessaie. L'ordinateur de La Rocade doit être allumé, écran pas verrouillé. "
+                 "Si c'est urgent, vous pouvez taper les codes vous-même ici :\nhttps://200-234-73-222.sslip.io/sms\n\nLes SMS partent tout seuls à partir de 14 h dès que tout est complet.")
         ecrire("etat.json", {"quand": maint.strftime("%d/%m/%Y %H:%M"), "arrivees": len(liste), "prets": sum(1 for x in liste if x[1] == "pret"),
-                             "en_attente": sum(1 for x in liste if x[1] == "attente"), "sms_du_mois": mois, "codes_jusqu": lire("codes.json", {}).get("jusqu"), "problemes": len(pb)})
+                             "en_attente": sum(1 for x in liste if x[1] == "attente"), "sms_du_mois": mois, "codes_jusqu": lire("codes.json", {}).get("jusqu"), "lecture": {k: lire("lecture.json", {}).get(k) for k in ("demande", "essais", "recu", "lus", "erreurs")}, "problemes": len(pb)})
         return ("⚠️ " + " ; ".join(pb) if pb else f"✅ {len(liste)} arrivée(s) aujourd'hui") + (f" — {len(partis)} SMS partis" if partis else "")
 
 def resume(): return lire("etat.json", {})
