@@ -5,7 +5,7 @@
 #  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
 # Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-21a'
+$VERSION = '2026-12-24a'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $LOCAL = 'http://localhost:8765'
 $root = 'C:\CommandeQR'
@@ -512,6 +512,8 @@ function Impression-Etat($id, $etat) {
 function Impressions() {
   $jobs = @((Serveur-Get '/api/pont/impressions' | ConvertFrom-Json) | ForEach-Object { $_ })
   if ($jobs.Count -eq 0) { return }
+  # Sans session Windows ouverte, Adobe n'imprime pas : on attend au lieu de dire 'imprime' a tort
+  if ($env:COEUR_FOND -eq '1') { foreach ($j in $jobs) { if ($j) { Impression-Etat ([string]$j.id) 'ATTENTE : Windows est ferme a Pamiers (il faut ouvrir la session)' } }; return }
   $dir = Join-Path $data 'impressions'
   if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
   $pn = Pont-Brother
@@ -564,7 +566,7 @@ while ($true) {
       if ($ok) { Carte }
       Etat $ok
     }
-    if ($tour % 60 -eq 3) { try { Arrivees } catch { Log ('ERREUR arrivees : ' + $_.Exception.Message) } }
+    if ($tour % 60 -eq 3 -and $env:COEUR_FOND -ne '1') { try { Arrivees } catch { Log ('ERREUR arrivees : ' + $_.Exception.Message) } }
     if ($tour % 1440 -eq 9) { try { Gmx } catch { Log ('ERREUR GMX : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 2) { try { Gmx-Chercher } catch { Log ('ERREUR recherche GMX : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 3) { try { Fichier-Envoyer } catch { Log ('ERREUR fichier demande : ' + $_.Exception.Message) } }

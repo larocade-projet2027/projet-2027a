@@ -833,7 +833,9 @@ function Start-Gardien {
     }
   } catch { Log ('ERREUR lancement gardien : ' + $_.Exception.Message) }
 }
-Start-Gardien
+# Mode « derrière » (coeur-fond.ps1, aucune session Windows ouverte) : ni gardien, ni Chrome, ni impression, ni attribution
+$enFond = ($env:COEUR_FOND -eq '1')
+if (-not $enFond) { Start-Gardien }
 
 $lastAuto = [DateTime]::MinValue
 $script:lastExt = [DateTime]::MinValue
@@ -849,15 +851,17 @@ while ($listener.IsListening) {
   Use-Hotel 'rocade'
   try { Collect-Downloads } catch {}
   try { Process-Factures } catch {}
-  try { Check-RecouchesPrint } catch {}
-  try { Check-PdfQueue } catch {}
+  if (-not $enFond) {
+    try { Check-RecouchesPrint } catch {}
+    try { Check-PdfQueue } catch {}
+  }
   # Attribution automatique des chambres (fichier attribution.ps1, rechargé toutes les minutes) - installée le 10/12/2026
-  if (((Get-Date) - $script:lastAttrib).TotalSeconds -ge 60) { $script:lastAttrib = Get-Date; try { $ap = Join-Path $root 'attribution.ps1'; if (Test-Path $ap) { . $ap; Attribuer-Chambres } } catch { Log ('ERREUR attribution : ' + $_.Exception.Message) } }
+  if (-not $enFond -and ((Get-Date) - $script:lastAttrib).TotalSeconds -ge 60) { $script:lastAttrib = Get-Date; try { $ap = Join-Path $root 'attribution.ps1'; if (Test-Path $ap) { . $ap; Attribuer-Chambres } } catch { Log ('ERREUR attribution : ' + $_.Exception.Message) } }
   # Commentaires partagés entre les ordinateurs (toutes les 30 secondes)
   if (-not $script:lastSync -or ((Get-Date) - $script:lastSync).TotalSeconds -ge 30) { $script:lastSync = Get-Date; try { Sync-Commentaires } catch { Log ('ERREUR partage des commentaires : ' + $_.Exception.Message) }; Use-Hotel 'rocade' }
   try { Check-Envois } catch {}
-  try { $ox = Join-Path $dataDir 'ouvrir-extensions.txt'; if (Test-Path $ox) { Remove-Item $ox -Force; $cx = Find-Chrome; if ($cx) { Start-Process -FilePath $cx -ArgumentList @('chrome://extensions/') } } } catch {}
-  if ($script:vfLoaded) { try { Check-VosFactures } catch { Log ('ERREUR VosFactures : ' + $_.Exception.Message) } }
+  try { $ox = Join-Path $dataDir 'ouvrir-extensions.txt'; if (-not $enFond -and (Test-Path $ox)) { Remove-Item $ox -Force; $cx = Find-Chrome; if ($cx) { Start-Process -FilePath $cx -ArgumentList @('chrome://extensions/') } } } catch {}
+  if ($script:vfLoaded -and -not $enFond) { try { Check-VosFactures } catch { Log ('ERREUR VosFactures : ' + $_.Exception.Message) } }
   # Nouvelle version du logiciel installée : on redémarre tout seul
   try {
     if ((Get-Item $selfPath).LastWriteTime -ne $selfStamp -or ((Test-Path $vfPath) -and (Get-Item $vfPath).LastWriteTime -ne $vfStamp)) {
@@ -868,7 +872,7 @@ while ($listener.IsListening) {
   } catch {}
   # Mise à jour automatique : chaque matin à l'ouverture puis toutes les 30 minutes de 7 h à 22 h
   $now = Get-Date
-  if ($now.Hour -ge 7 -and $now.Hour -lt 22 -and ($now - $lastAuto).TotalMinutes -ge 30 -and ($now - $script:lastExt).TotalMinutes -ge 30 -and $script:defHotel -eq 'rocade') { $lastAuto = $now; Ask-Export }
+  if (-not $enFond -and $now.Hour -ge 7 -and $now.Hour -lt 22 -and ($now - $lastAuto).TotalMinutes -ge 30 -and ($now - $script:lastExt).TotalMinutes -ge 30 -and $script:defHotel -eq 'rocade') { $lastAuto = $now; Ask-Export }
   if ($null -eq $ctx) { continue }
   try {
     $req = $ctx.Request

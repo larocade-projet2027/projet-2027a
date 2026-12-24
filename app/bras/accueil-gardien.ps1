@@ -233,6 +233,14 @@ while ($true) {
       }
     } catch { Log ('ERREUR robot des codes : ' + $_.Exception.Message) }
   }
+  # Icône du Bureau « Cœur toujours actif » (24/12/2026, Pamiers) : posée une seule fois, tant que ce n'est pas installé
+  try {
+    $fb = Join-Path $root 'installer-fond.bat'; $fm = Join-Path $dataDir 'coeur-fond-icone.txt'
+    if (($env:COMPUTERNAME -eq 'DESKTOP-K6P91AR') -and (Test-Path $fb) -and (Test-Path (Join-Path $root 'installer-fond.ps1')) -and (Test-Path (Join-Path $root 'coeur-fond.ps1')) -and -not (Test-Path $fm)) {
+      Copy-Item $fb (Join-Path ([Environment]::GetFolderPath('Desktop')) '3 - Coeur toujours actif.bat') -Force
+      [IO.File]::WriteAllText($fm, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8); Log 'Icône « Coeur toujours actif » posée sur le Bureau'
+    }
+  } catch { Log ('ERREUR icône Coeur en fond : ' + $_.Exception.Message) }
   # ---------- Mise à jour automatique par le Cœur (Ivo, 12/12/2026) ----------
   # Toutes les 10 minutes : liste des programmes sur https://200-234-73-222.sslip.io/bras/liste.json ;
   # ce qui a changé est téléchargé, vérifié (empreinte + syntaxe des .ps1), l'ancienne version gardée (.avant-maj),

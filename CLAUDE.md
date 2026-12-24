@@ -68,3 +68,10 @@
 - Le robot des codes ne connaît pas les chiffres des codes « long déjà en place » : il ne peut pas remplir ces cases.
 - `Sync-Commentaires` dans `accueil.ps1` : commentaires des 3 ordinateurs partagés par « Partage hotels\_commentaires » (le plus récent gagne ; avant le 24/12 09:30, l'ordinateur de l'hôtel fait foi).
 - `attribution.ps1` : attentes courtes (8 à 10 s) et pause de 3 min si internet est coupé. Avant, la page Accueil se figeait et redémarrait en boucle (22 et 23/12).
+
+## 24/12/2026 : « Cœur en fond » à Pamiers (Ivo : accès par derrière, même Windows fermé, une seule autorisation)
+- `app/bras/coeur-fond.ps1` : tâche Windows « Projet 2027 - Coeur en fond », lancée au démarrage sans session ouverte. Session fermée → fait tourner le pont (GMX, fichiers, envois 115, menu) et la page Accueil avec `COEUR_FOND=1` ; session ouverte → s'efface, le gardien reprend.
+- Installation UNE fois par Ivo : icône « 3 - Coeur toujours actif » (posée par le gardien) → Oui → mot de passe Windows (tapé par lui, gardé chiffré par Windows). Elle propose aussi l'ouverture automatique de Windows.
+- Ne marche PAS sans session : Chrome (Amenitiz, VosFactures), Lock Manager, PDF sur la Brother (l'impression attend). Ordinateur éteint : rien ne marche.
+- État : `/sante` → `accueil.fond_pamiers`. Si le mot de passe Windows change, relancer l'icône (`C:\CommandeQR\installer-fond.bat`).
+- Reste à faire : lecture des codes des portes de Lock Manager par le robot vers la page `/sms`.

@@ -11,6 +11,9 @@
   {"nom": "accueil-rapport.ps1", "chemin": "accueil-rapport.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": true},
   {"nom": "imprimante.ps1", "chemin": "imprimante.ps1", "ordinateurs": ["HOTELMETAIRIE", "DESKTOP-TKO2OLM"], "si_present": false},
   {"nom": "explorer-lm.ps1", "chemin": "explorer-lm.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": false},
+  {"nom": "coeur-fond.ps1", "chemin": "coeur-fond.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": false},
+  {"nom": "installer-fond.ps1", "chemin": "installer-fond.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": false},
+  {"nom": "installer-fond.bat", "chemin": "installer-fond.bat", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": false},
   {"nom": "ext-bg.js", "chemin": "extension-amenitiz\\bg.js", "ordinateurs": ["*"], "si_present": true},
   {"nom": "ext-manifest.json", "chemin": "extension-amenitiz\\manifest.json", "ordinateurs": ["*"], "si_present": true},
   {"nom": "installer-bras.bat", "chemin": "Installations\\installer-bras.bat", "ordinateurs": [], "si_present": true}
