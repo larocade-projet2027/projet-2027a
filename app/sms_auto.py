@@ -120,6 +120,8 @@ def clients(auj=None):
 def _envoyer_un(env, cle, num, txt, reglages_, envoi):
     x = env.get(cle) or {}
     if x.get("ok") or x.get("incertain") or x.get("essais", 0) >= 3: return False
+    # refuse par le telephone (ex. droit d'envoyer des SMS enleve) : pas parti, donc renvoye toutes les 30 min, 6 fois au plus
+    if x.get("refus") and (x["refus"] >= 6 or (datetime.now() - datetime.fromisoformat(x["quand"])).total_seconds() < 1800): return False
     x["quand"] = datetime.now().isoformat(timespec="minutes"); x["num"] = num
     try:
         envoi(reglages_, num, txt); x["ok"] = True
@@ -166,7 +168,10 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
         for num, cles in list(aver.items())[:10]:
             try: etats = [str(m.get("status")) for m in A.etat_httpsms(r, num, len(cles))]
             except Exception: continue
-            if "failed" in etats or "expired" in etats: pb.append(f"SMS refusé ou bloqué pour le {num}")
+            if "failed" in etats or "expired" in etats:
+                pb.append(f"SMS PAS REÇU par le {num} : refusé par le téléphone de l'hôtel. Donnez le code au client par téléphone")
+                if len(etats) >= len(cles) and all(s == "failed" for s in etats):
+                    for k in cles: env[k].update(ok=False, refus=env[k].get("refus", 0) + 1)
             elif len(etats) >= len(cles) and all(s in ("sent", "delivered") for s in etats):
                 for k in cles: env[k]["vu"] = True
             elif all((maint - datetime.fromisoformat(env[k]["quand"])).total_seconds() > 1800 for k in cles): pb.append(f"SMS pas encore parti du téléphone de l'hôtel pour le {num}")
@@ -201,7 +206,9 @@ def cartes():
     c = lire("codes.json", {}); env = lire("envoyes.json", {}); e = html.escape; li = ""
     for x, etat, detail, nums in clients():
         faits = [k for k in env if k.startswith(x["id"] + "-") and env[k].get("ok")]
-        s = f"✅ {len(faits)} SMS envoyé(s)" if faits else {"pret": "🕑 prêt, part à partir de 14 h", "attente": "⚠️ " + detail, "non": "— pas de SMS : " + detail}[etat]
+        rates = [k for k in env if k.startswith(x["id"] + "-") and env[k].get("refus") and not env[k].get("ok")]
+        vus = [k for k in faits if env[k].get("vu")]
+        s = "❌ SMS PAS REÇU : refusé par le téléphone de l'hôtel, donnez le code au client" if rates else f"✅ {len(faits)} SMS bien parti(s)" if faits and len(vus) == len(faits) else f"🕑 {len(faits)} SMS confié(s) au téléphone, départ pas encore confirmé" if faits else {"pret": "🕑 prêt, part à partir de 14 h", "attente": "⚠️ " + detail, "non": "— pas de SMS : " + detail}[etat]
         li += f"<li><b>{e(x['nom'] or x['entreprise'])}</b> {e(', '.join(map(str, nums)))}<br>{e(s)}</li>"
     ok = bool(c.get("portail")) and c.get("jusqu", "") >= date.today().isoformat()
     par = " ".join(f"{k}={v}" for k, v in (c.get("chambres") or {}).items())
