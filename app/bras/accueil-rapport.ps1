@@ -8,7 +8,7 @@
 # 4. Se met a jour tout seul depuis GitHub (toutes les 30 min), seulement si la nouvelle version est sans faute.
 # 0. Gardien : pas de veille, ecran allume, demarrage automatique, Chrome rouvert s'il est ferme, diagnostic pour le Coeur.
 $ErrorActionPreference = 'SilentlyContinue'
-$Version = '2026-12-13a'
+$Version = '2026-12-24a'
 $Base = 'http://localhost:8767'
 $Ici = 'C:\CommandeQR'
 $Moi = $env:COMPUTERNAME
@@ -78,6 +78,7 @@ if (-not $chromeOuvert -and $chromeExe) {
 # d) Connexion automatique de Windows apres un redemarrage (sinon tout reste bloque sur l'ecran de connexion)
 try { $diag['connexion_auto'] = ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction Stop).AutoAdminLogon -eq '1') } catch {}
 try { $diag['redemarrage_en_attente'] = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') } catch {}
+try { $diag['maj_programmes'] = [string](Get-Content (Join-Path $Ici 'data\maj-derniere.txt') -Raw).Trim() } catch {}
 try { $d = Get-PSDrive C; $diag['disque_libre_go'] = [math]::Round($d.Free / 1GB, 1) } catch {}
 # f) Factures automatiques VosFactures : file d'attente et factures retirees (le Coeur previent si une facture est bloquee)
 try {
@@ -243,6 +244,28 @@ try {
   $corps = [Text.Encoding]::UTF8.GetBytes(($rapport | ConvertTo-Json -Depth 6))
   Invoke-WebRequest -Uri 'https://200-234-73-222.sslip.io/bras/rapport' -Method Post -Body $corps -ContentType 'application/json; charset=utf-8' -TimeoutSec 30 -UseBasicParsing | Out-Null
 } catch { Log ('Resume non recu par le Coeur : ' + $_.Exception.Message) }
+
+# ---- 4. Le gardien recoit-il les mises a jour du Coeur ? (24/12/2026 : bloque a la reception de La Metairie)
+# Sans mise a jour depuis 45 min : on reprend le gardien du Coeur (verifie) et on le relance, une fois par heure au plus.
+try {
+  $fMaj = Join-Path $Ici 'data\maj-derniere.txt'
+  $ageMaj = $(if (Test-Path $fMaj) { ($maintenant - (Get-Item $fMaj).LastWriteTime).TotalMinutes } else { 9999 })
+  $essaiG = $null; try { $essaiG = [datetime]::Parse($etat['gardien_repare']) } catch {}
+  if ($ageMaj -gt 45 -and (-not $essaiG -or ($maintenant - $essaiG).TotalMinutes -ge 60)) {
+    $etat['gardien_repare'] = $maintenant.ToString('o')
+    $gNeuf = Join-Path $env:TEMP 'gardien-neuf.ps1'; $gIci = Join-Path $Ici 'accueil-gardien.ps1'
+    Invoke-WebRequest -Uri 'https://200-234-73-222.sslip.io/bras/f/accueil-gardien.ps1' -OutFile $gNeuf -TimeoutSec 30 -UseBasicParsing -ErrorAction Stop
+    $eg = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($gNeuf, [ref]$null, [ref]$eg)
+    if ((Get-Item $gNeuf).Length -gt 5000 -and (Get-Content $gNeuf -Raw) -match 'AccueilLaRocadeGardien' -and @($eg).Count -eq 0) {
+      if (Test-Path $gIci) { Copy-Item $gIci ($gIci + '.avant-maj') -Force }
+      Copy-Item $gNeuf $gIci -Force -ErrorAction Stop
+      Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*accueil-gardien.ps1*' } | ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate | Out-Null }
+      Start-Sleep -Seconds 2
+      Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $gIci + '"'))
+      Log 'Le gardien ne recevait plus les mises a jour du Coeur : remplace et relance.'
+    }
+  }
+} catch { Log ('Reparation du gardien impossible : ' + $_.Exception.Message) }
 
 # ---- 5. Mise a jour automatique (une fois par heure) ----
 $derniere = $null; try { $derniere = [datetime]::Parse($etat['maj']) } catch {}

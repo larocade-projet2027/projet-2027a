@@ -3,7 +3,7 @@
 # au Coeur -> depose dans data\lien-recu.json, repris par accueil.ps1 (seul programme qui ecrit les fichiers de la page).
 # Programme a part : si internet coupe, la page ne se fige pas. Lance par le gardien, ou par coeur-fond si la session est fermee.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-24a'
+$VERSION = '2026-12-24b'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $data = Join-Path $root 'data'
@@ -35,6 +35,19 @@ function Entetes {
   elseif (Test-Path $i) { $h['X-Cle'] = ([IO.File]::ReadAllText($i)).Trim() }
   else { return $null }
   return $h
+}
+# Ordinateur jamais inscrit : il cree sa cle (la meme que pour l'imprimante) et s'inscrit une fois aupres du Coeur
+function Inscrire {
+  if ($pc -eq 'DESKTOP-K6P91AR') { return }
+  $i = Join-Path $data 'imprimante-cle.txt'
+  if (-not (Test-Path $i)) {
+    $o = New-Object byte[] 32; ([Security.Cryptography.RandomNumberGenerator]::Create()).GetBytes($o)
+    [IO.File]::WriteAllText($i, (($o | ForEach-Object { $_.ToString('x2') }) -join ''), $utf8)
+  }
+  try {
+    $w = New-Object Net.WebClient; $w.Headers.Add('X-Poste', $pc); $w.Headers.Add('X-Cle', ([IO.File]::ReadAllText($i)).Trim()); $w.Headers.Add('Content-Type', 'application/json')
+    Log ('Inscription aupres du Coeur : ' + $utf8.GetString($w.UploadData($SERVEUR + '/api/imprimante/inscription', 'POST', $utf8.GetBytes('{}'))))
+  } catch { Log ('ERREUR inscription : ' + $_.Exception.Message) }
 }
 function Date-De($v) {
   if ([string]$v.m -match '^\d{18}$') { return (New-Object DateTime([long]$v.m)) }
@@ -73,6 +86,7 @@ function Contenu {
   return $r
 }
 Log ('Lien demarre (version ' + $VERSION + ')')
+Inscrire
 $v = 0; $envoye = ''; $err = 0
 while ($true) {
   $attente = 1

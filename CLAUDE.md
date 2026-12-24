@@ -75,5 +75,6 @@
 - Ne marche PAS sans session : Chrome (Amenitiz, VosFactures), Lock Manager, PDF sur la Brother (l'impression attend). Ordinateur éteint : rien ne marche.
 - État : `/sante` → `accueil.fond`. Si le mot de passe Windows change, relancer l'icône (`C:\CommandeQR\installer-fond.bat`).
 - Pages reliées en direct : `app/bras/lien-coeur.ps1` (chaque seconde) ↔ `app/partage_pages.py` (`/api/page/echange`, clé de chaque ordinateur) : commentaires et réservations manuelles des 2 hôtels, visibles partout en environ 5 s. Seul `accueil.ps1` écrit les fichiers de la page (`Lien-Reprendre`). Numéros des réservations manuelles par ordinateur : Pamiers M0001…, étage M100001…, réception M200001…, 4e ordinateur M300001…. État : `/sante` → `lien_pages`. Données dans `/data/partage-pages`. Les réservations Amenitiz arrivent toujours par Chrome (30 s).
+- `accueil-rapport.ps1` répare le gardien s'il ne reçoit plus les mises à jour depuis 45 min (réception de La Métairie, 24/12).
 - 4e ordinateur : ajouter son nom Windows dans `liste.json`, `POSTES` (impressions.py) et `NOMS` (accueil-controle.py).
 - Reste à faire : lecture des codes des portes de Lock Manager par le robot vers la page `/sms`.
