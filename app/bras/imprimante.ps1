@@ -4,7 +4,7 @@
 # Premiere fois : il cree sa cle secrete (data\imprimante-cle.txt, jamais dans le depot) et s'inscrit aupres du Coeur.
 # Lance et surveille par le gardien (accueil-gardien.ps1) ; une seule copie a la fois. Journal : data\imprimante.log
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-20a'
+$VERSION = '2026-12-25a'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $data = Join-Path $root 'data'
@@ -285,6 +285,8 @@ while ($true) {
   } catch {
     $erreurs++
     if ($erreurs -eq 1 -or $erreurs % 90 -eq 0) { Log ('ERREUR : ' + $_.Exception.Message); Signe ('ERREUR ' + $_.Exception.Message) }
+    # 25/12/2026 : le Coeur ne reconnait plus la cle de cet ordinateur (403) : on se reinscrit au prochain tour
+    if ([string]$_.Exception.Message -match '403') { if ($inscrit) { Log 'Cle refusee (403) : nouvelle inscription'; Signe 'cle refusee, reinscription' }; $inscrit = $false }
   }
   Start-Sleep -Seconds 20
   try { if ((Get-Item $moi).LastWriteTime -ne $maDate) { Log 'Nouvelle version : redemarrage'; $mutex.ReleaseMutex(); exit 0 } } catch {}

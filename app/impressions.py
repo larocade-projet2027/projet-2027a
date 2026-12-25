@@ -12,7 +12,7 @@
 #   Ces ordinateurs n'ont pas le pont : c'est le petit programme app/bras/imprimante.ps1 (lance par le gardien) qui vient
 #   chercher ses documents et imprime sur l'imprimante par defaut de l'ordinateur. Il s'inscrit une seule fois avec une cle
 #   qu'il cree lui-meme (jamais dans le depot) ; ensuite le Coeur refuse toute autre cle pour cet ordinateur.
-import email, email.header, email.utils, hashlib, imaplib, json, os, re, secrets, time, unicodedata
+import email, email.header, email.utils, hashlib, imaplib, json, os, re, secrets, threading, time, unicodedata
 from datetime import date, datetime, timedelta
 
 DOSSIER = "/data/impressions"
@@ -27,6 +27,7 @@ EXPEDITEURS = {"pic09100@gmail.com", "cordes81170@gmail.com", "81170cordes@gmail
 MAX_PDF = 20                 # par e-mail
 MAX_OCTETS = 15 * 1024 * 1024
 ATTENTE_ALERTE = 15 * 60     # secondes : au-dela, Ivo est prevenu
+VERROU = threading.RLock()   # 25/12/2026 : lectures/ecritures de postes.json et travaux.json une par une (sinon une cle d'ordinateur pouvait se perdre)
 
 
 def lire(f, d):
@@ -89,7 +90,7 @@ def travaux(): return lire(os.path.join(DOSSIER, "travaux.json"), [])
 def releve(r):
     """Lit la boite du Coeur, garde les PDF des e-mails « IMPRIMANTE ROCADE » d'Ivo. Renvoie un petit resume."""
     os.makedirs(DOSSIER, exist_ok=True)
-    vus = lire(VUS, []); tr = travaux(); nouveaux = refuses = 0
+    vus = lire(VUS, []); tr = []; nouveaux = refuses = 0
     with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30) as M:
         M.login(r["gmail_adresse"], r["gmail_code"])
         tous = next((l.decode().split(' "/" ')[-1] for l in M.list()[1] if b"\\All" in l), "INBOX")
@@ -132,7 +133,8 @@ def releve(r):
                 tr.append({"id": f"{lot}-0", "lot": lot, "nom": "(aucun PDF)", "sha": "", "copies": 0, "etat": "erreur", "recu": time.time(),
                            "de": de, "objet": objet[:150], "poste": poste, "info": "Aucun PDF en pièce jointe dans l'e-mail"})
             nouveaux += n
-    ecrire(VUS, vus[-2000:]); ecrire(os.path.join(DOSSIER, "travaux.json"), tr[-500:])
+    ecrire(VUS, vus[-2000:])
+    with VERROU: ecrire(os.path.join(DOSSIER, "travaux.json"), (travaux() + tr)[-500:])
     return nouveaux, refuses
 
 
@@ -155,7 +157,7 @@ def pdf(jid, poste=PAMIERS):
 def postes(): return lire(POSTES_F, {})
 
 
-def inscrire(pc, cle):
+def _inscrire(pc, cle):
     """Premiere visite d'un ordinateur de La Metairie : il donne sa cle (creee par lui). Ensuite on n'accepte plus qu'elle."""
     pc = str(pc or "").upper()
     if pc not in POSTES or pc == PAMIERS or not re.fullmatch(r"[A-Za-z0-9]{32,80}", cle or ""): return False
@@ -169,14 +171,14 @@ def cle_ok(pc, cle):
     return bool(cle) and bool(e.get("cle_sha")) and secrets.compare_digest(e["cle_sha"], hashlib.sha256(str(cle).encode()).hexdigest())
 
 
-def contact(pc, imprimante="", imprimantes=None, version=""):
+def _contact(pc, imprimante="", imprimantes=None, version=""):
     ps = postes(); e = ps.setdefault(str(pc).upper(), {})
     e.update(vu=time.time(), vu_txt=datetime.now().strftime("%d/%m %H:%M"), imprimante=str(imprimante)[:80], version=str(version)[:20],
              imprimantes=[str(x)[:80] for x in (imprimantes or [])][:15])
     ecrire(POSTES_F, ps)
 
 
-def signe(pc, msg):
+def _signe(pc, msg):
     """Signe de vie sans cle (diagnostic seulement, aucune donnee) : ou en est le programme d'impression de cet ordinateur."""
     pc = str(pc or "").upper()
     if pc not in POSTES or pc == PAMIERS: return
@@ -193,7 +195,7 @@ def resume():
                          "en_attente": sum(1 for t in tr if t["etat"] == "a_imprimer" and poste_de(t) == pc)} for pc in POSTES if pc != PAMIERS}
 
 
-def etat_du_pont(jid, etat, poste=PAMIERS):
+def _etat_du_pont(jid, etat, poste=PAMIERS):
     """etat : « IMPRIME … », « ATTENTE … » (reessai plus tard, ex. Brother eteinte) ou un message d'erreur."""
     tr = travaux(); t = next((x for x in tr if x["id"] == jid and poste_de(x) == poste), None)
     if not t: return False
@@ -228,7 +230,13 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
             for t in ts: t["annonce"] = True
             change = True
         except Exception: pass
-    if change: ecrire(os.path.join(DOSSIER, "travaux.json"), tr)
+    if change:
+        faits = {t["id"] for t in tr if t.get("annonce")}
+        with VERROU:
+            tr2 = travaux()
+            for t in tr2:
+                if t["id"] in faits: t["annonce"] = True
+            ecrire(os.path.join(DOSSIER, "travaux.json"), tr2)
     # Controle automatique : un document qui attend trop longtemps
     vieux = [t for t in tr if t["etat"] == "a_imprimer" and time.time() - t["recu"] > ATTENTE_ALERTE]
     ps = postes()
@@ -246,3 +254,27 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
             except Exception: pass
     attente = sum(1 for t in tr if t["etat"] == "a_imprimer")
     return f"{nouveaux} nouveau(x) document(s) reçu(s), {attente} en attente d'impression" + (f", {refuses} e-mail(s) refusé(s) (pas d'Ivo)" if refuses else "")
+
+
+# 25/12/2026 : versions protegees par le verrou (appelees par app.py)
+def inscrire(*a, **k):
+    with VERROU: return _inscrire(*a, **k)
+def contact(*a, **k):
+    with VERROU: return _contact(*a, **k)
+def signe(*a, **k):
+    with VERROU: return _signe(*a, **k)
+def etat_du_pont(*a, **k):
+    with VERROU: return _etat_du_pont(*a, **k)
+
+
+def ajouter_pdf(poste, nom, octets, objet=""):
+    """Met un PDF du Coeur lui-meme (ex. demonstration du menu QR) dans la file d'une imprimante."""
+    if not octets.startswith(b"%PDF"): return None
+    with VERROU:
+        os.makedirs(DOSSIER, exist_ok=True); tr = travaux()
+        jid = datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3) + "-1"
+        with open(os.path.join(DOSSIER, jid + ".pdf"), "wb") as h: h.write(octets)
+        tr.append({"id": jid, "lot": jid[:-2], "nom": nom_propre(nom), "sha": hashlib.sha256(octets).hexdigest(), "copies": 1,
+                   "etat": "a_imprimer", "recu": time.time(), "de": "coeur", "objet": objet[:150], "poste": poste, "info": ""})
+        ecrire(os.path.join(DOSSIER, "travaux.json"), tr[-500:])
+    return jid

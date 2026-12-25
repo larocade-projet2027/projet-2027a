@@ -3,7 +3,7 @@
 # au Coeur -> depose dans data\lien-recu.json, repris par accueil.ps1 (seul programme qui ecrit les fichiers de la page).
 # Programme a part : si internet coupe, la page ne se fige pas. Lance par le gardien, ou par coeur-fond si la session est fermee.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-24b'
+$VERSION = '2026-12-25a'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $data = Join-Path $root 'data'
@@ -117,6 +117,8 @@ while ($true) {
   } catch {
     $err++
     if ($err -eq 5 -or $err % 600 -eq 0) { Log ('ERREUR : ' + $_.Exception.Message) }
+    # 25/12/2026 : le Coeur ne reconnait plus la cle (403) : on se reinscrit (toutes les 10 min au plus)
+    if ([string]$_.Exception.Message -match '403' -and ((-not $script:reinscrit) -or ((Get-Date) - $script:reinscrit).TotalMinutes -ge 10)) { $script:reinscrit = Get-Date; Inscrire }
     if ($err -ge 5 -and $attente -lt 10) { $attente = 10 }
   }
   Start-Sleep -Seconds $attente

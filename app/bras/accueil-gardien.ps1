@@ -248,6 +248,15 @@ while ($true) {
       [IO.File]::WriteAllText($fm, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8); Log 'Icône « Coeur toujours actif » posée sur le Bureau'
     }
   } catch { Log ('ERREUR icône Coeur en fond : ' + $_.Exception.Message) }
+  # Démonstration du menu QR (25/12/2026, Ivo) : icône sur le Bureau du 1er étage de La Métairie, ouverte une fois toute seule
+  try {
+    if (([string]$env:COMPUTERNAME).ToUpper() -eq 'DESKTOP-TKO2OLM') {
+      $demoUrl = 'https://menu.200-234-73-222.sslip.io/demo/qr'; $dm = Join-Path $dataDir 'demo-qr-icone.txt'
+      $demoLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Demo restaurant - QR code.url'
+      if (-not (Test-Path $demoLnk)) { [IO.File]::WriteAllText($demoLnk, "[InternetShortcut]`r`nURL=$demoUrl`r`n", $utf8); Log 'Icône « Demo restaurant - QR code » posée sur le Bureau' }
+      if (-not (Test-Path $dm)) { [IO.File]::WriteAllText($dm, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8); Start-Process $demoUrl; Log 'Page de démonstration du menu QR ouverte' }
+    }
+  } catch { Log ('ERREUR icône démonstration : ' + $_.Exception.Message) }
   # ---------- Mise à jour automatique par le Cœur (Ivo, 12/12/2026) ----------
   # Toutes les 10 minutes : liste des programmes sur https://200-234-73-222.sslip.io/bras/liste.json ;
   # ce qui a changé est téléchargé, vérifié (empreinte + syntaxe des .ps1), l'ancienne version gardée (.avant-maj),

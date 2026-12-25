@@ -238,3 +238,115 @@ def boucle_alertes():
             os.replace(chemin("alerte.txt") + ".tmp", chemin("alerte.txt"))
         except Exception: pass
         time.sleep(30)
+
+
+# ---------------- Demonstration (25/12/2026, demande d'Ivo) ----------------
+# Pour montrer le logiciel (ex. a la Maison du Haut Salat, Seix) sans toucher au vrai restaurant de La Rocade :
+# https://menu.200-234-73-222.sslip.io/demo?tablette=1 (meme carte, meme page client). Les commandes de la demo
+# ne vont PAS dans les vraies commandes ni a Pamiers : les 3 tickets (cuisine, reception, facture de demonstration
+# sans valeur comptable) sont mis en PDF et imprimes sur l'imprimante du 1er etage de La Metairie (impressions.py).
+DEMO_POSTE = "DESKTOP-TKO2OLM"
+DEMO_NOM = "DÉMONSTRATION"
+DEMO_SCRIPT = ("<script>(function(){function m(u){try{return String(u).indexOf('api/order')>=0}catch(e){return false}}"
+               "var f=window.fetch;if(f){window.fetch=function(u,o){if(m(u&&u.url?u.url:u)){o=o||{};var h=o.headers;"
+               "if(h&&typeof Headers!=='undefined'&&h instanceof Headers){h.set('X-Demo','1')}else{o.headers=Object.assign({},h||{},{'X-Demo':'1'})}}"
+               "return f.call(this,u,o)}}var op=XMLHttpRequest.prototype.open,se=XMLHttpRequest.prototype.send;"
+               "XMLHttpRequest.prototype.open=function(a,u){this._d=m(u);return op.apply(this,arguments)};"
+               "XMLHttpRequest.prototype.send=function(){if(this._d){try{this.setRequestHeader('X-Demo','1')}catch(e){}}return se.apply(this,arguments)}})();</script>")
+
+
+def page_demo():
+    with open(chemin("index.html"), "rb") as h: t = h.read().decode("utf-8", "replace")
+    t = t.replace("Hôtel La Rocade", "Restaurant – démonstration").replace("Hotel La Rocade", "Restaurant – démonstration")
+    if "<head>" in t: t = t.replace("<head>", "<head>" + DEMO_SCRIPT, 1)
+    else: t = DEMO_SCRIPT + t
+    return t.encode("utf-8")
+
+
+def _pdf_texte(pages):
+    """PDF A4 tres simple (Helvetica). pages = liste de listes de (taille, gras, texte)."""
+    def enc(s):
+        b = str(s).encode("cp1252", "replace")
+        return b.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+    objs = [None, None, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"]
+    kids = []
+    for lignes in pages:
+        y = 800; flux = b"BT\n"
+        for taille, gras, texte in lignes:
+            y -= int(taille * 1.45)
+            if y < 40: break
+            flux += b"/F%d %d Tf 1 0 0 1 50 %d Tm (" % (2 if gras else 1, taille, y) + enc(texte) + b") Tj\n"
+        flux += b"ET"
+        objs.append(b"<< /Length %d >>\nstream\n" % len(flux) + flux + b"\nendstream")
+        objs.append(None); kids.append(len(objs))
+        objs[-1] = (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents %d 0 R >>" % (len(objs) - 1))
+    objs[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objs[1] = b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % k for k in kids) + b"] /Count %d >>" % len(kids)
+    out = b"%PDF-1.4\n"; pos = []
+    for i, o in enumerate(objs, 1):
+        pos.append(len(out)); out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % p for p in pos)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+    return out
+
+
+def _coupe(t, n=52):
+    mots, l, out = str(t).split(), "", []
+    for w in mots:
+        if len(l) + len(w) + 1 > n and l: out.append(l); l = w
+        else: l = (l + " " + w).strip()
+    return out + ([l] if l else [])
+
+
+def commande_demo(corps):
+    """Commande de la demonstration : 3 tickets en PDF vers l'imprimante du 1er etage de La Metairie."""
+    m, par_id = carte(); lignes = []
+    for it in corps.get("items", [])[:80]:
+        p = par_id.get(it.get("id"))
+        if not p: continue
+        q = max(1, min(int(it.get("qty") or 1), 50))
+        lignes.append({"nom": p["name"] + (f" ({p['size']})" if p.get("size") else ""), "qte": q, "prix": float(p["price"]),
+                       "note": str(it.get("note") or "")[:300], "g": p.get("g"), "alcool": bool(p.get("alcool"))})
+    if not lignes: return None
+    table = int(corps.get("table") or 0); com = str(corps.get("comment") or "")[:300]
+    with VERROU:
+        d = lire(chemin("demo.json"), {"n": 0, "liste": []}); oid = str(corps.get("orderId") or "")[:60]
+        for c in d["liste"]:
+            if oid and c.get("orderId") == oid: return c
+        d["n"] += 1; n = d["n"]
+        c = {"numero": n, "orderId": oid, "table": table, "heure": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(lignes)}
+        d["liste"] = (d["liste"] + [c])[-200:]; ecrire(chemin("demo.json"), d)
+    tete = [(16, True, DEMO_NOM), (22, True, nom_table(table)), (12, False, f"{c['heure']} · commande n° {n}"), (10, False, " ")]
+    cuis = [(20, True, "BON DE CUISINE")] + tete
+    for l in sorted(lignes, key=lambda l: l["g"] == "boisson"):
+        cuis.append((16, l["g"] != "boisson", f"{l['qte']} × {l['nom']}"))
+        cuis += [(12, False, "     " + x) for x in _coupe(l["note"])]
+    if com: cuis += [(12, True, "Remarque :")] + [(12, False, x) for x in _coupe(com)]
+    tot = sum(l["qte"] * l["prix"] for l in lignes)
+    rec = [(20, True, "TICKET RÉCEPTION")] + tete + [(13, False, f"{l['qte']} × {l['nom']}  ....  {eur(l['qte'] * l['prix'])}") for l in lignes]
+    rec += [(10, False, " "), (16, True, f"TOTAL : {eur(tot)}")]
+    taux = {}
+    for l in lignes:
+        tx = 20 if l["alcool"] else 10; taux[tx] = taux.get(tx, 0) + l["qte"] * l["prix"]
+    fac = [(20, True, "FACTURE (DÉMONSTRATION)"), (11, False, "Exemple sans valeur comptable - aucune vente réelle")] + tete
+    fac += [(13, False, f"{l['qte']} × {l['nom']}  ....  {eur(l['qte'] * l['prix'])}") for l in lignes] + [(10, False, " ")]
+    for tx, ttc in sorted(taux.items()):
+        fac.append((12, False, f"TVA {tx} % : HT {eur(ttc / (1 + tx / 100))} · TVA {eur(ttc - ttc / (1 + tx / 100))} · TTC {eur(ttc)}"))
+    fac += [(14, True, f"Total HT : {eur(sum(t / (1 + x / 100) for x, t in taux.items()))}"), (16, True, f"Total TTC : {eur(tot)}")]
+    import impressions as I
+    I.ajouter_pdf(DEMO_POSTE, f"Demo commande {n} - {nom_table(table)}.pdf", _pdf_texte([cuis, rec, fac]), "Démonstration du menu QR")
+    return c
+
+
+def page_qr_demo(hote):
+    url = f"https://{hote}/demo?tablette=1"
+    return ("<!doctype html><html lang=fr><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            "<title>Démonstration menu QR</title><style>body{font-family:system-ui,sans-serif;text-align:center;background:#1b1b1b;color:#fff;margin:0;padding:30px}"
+            "h1{font-size:40px;margin:10px}p{font-size:22px}#qr{background:#fff;display:inline-block;padding:22px;border-radius:16px;margin:20px}"
+            "a{color:#ffd54f;font-size:18px}</style><h1>Commandez au restaurant</h1>"
+            "<p>1. Scannez ce code avec l'appareil photo du téléphone<br>2. Choisissez la table, puis les plats<br>3. Validez : les tickets s'impriment ici</p>"
+            "<div id=qr></div><p><a href='" + url + "'>" + url + "</a></p>"
+            "<script src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'></script>"
+            "<script>new QRCode(document.getElementById('qr'),{text:'" + url + "',width:380,height:380,correctLevel:QRCode.CorrectLevel.M})</script></html>").encode("utf-8")

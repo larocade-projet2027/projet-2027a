@@ -680,6 +680,11 @@ class App(BaseHTTPRequestHandler):
         # Site public du restaurant (QR codes des tables) : pas de code d'entree.
         import restaurant as R
         if ch == "/sante": return self.envoyer(200, "ok", "text/plain")
+        # 25/12/2026 : demonstration (Seix) : meme carte, tickets imprimes au 1er etage de La Metairie, rien dans les vraies commandes
+        if ch in ("/demo", "/demo/"):
+            try: return self.envoyer(200, R.page_demo(), "text/html; charset=utf-8")
+            except Exception: return self.envoyer(503, "La carte arrive, réessayez dans une minute.", "text/plain; charset=utf-8")
+        if ch == "/demo/qr": return self.envoyer(200, R.page_qr_demo(self.headers.get("Host") or "menu.200-234-73-222.sslip.io"), "text/html; charset=utf-8")
         if ch in ("/", "/index.html") or ch.startswith("/fonts"):
             f = "index.html" if ch in ("/", "/index.html") else ch.lstrip("/")
             if ".." in f: return self.envoyer(404, "")
@@ -694,8 +699,10 @@ class App(BaseHTTPRequestHandler):
             return self.envoyer(200, json.dumps({"restaurant": "Restaurant - Hôtel La Rocade", "tables": 20, "url": "https://" + (self.headers.get("Host") or "")}), "application/json; charset=utf-8")
         if ch == "/api/order" and m == "POST":
             n = int(self.headers.get("Content-Length") or 0)
+            demo = self.headers.get("X-Demo") == "1" or "/demo" in urllib.parse.urlparse(self.headers.get("Referer") or "").path
             try:
-                c = R.nouvelle_commande(json.loads(self.rfile.read(min(n, 100000)).decode()))
+                corps = json.loads(self.rfile.read(min(n, 100000)).decode())
+                c = R.commande_demo(corps) if demo else R.nouvelle_commande(corps)
                 if c: return self.envoyer(200, json.dumps({"ok": True, "number": c["numero"]}), "application/json")
             except ValueError as e:
                 if str(e).startswith("INDISPO:"):
