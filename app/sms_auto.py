@@ -290,7 +290,7 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
                 if tous:
                     for k in cles: env[k].update(ok=False, refus=env[k].get("refus", 0) + 1)
                     if not num.startswith("+33") and "SEND_SMS" not in raisons:   # le telephone marche, c'est le numero etranger qui ne passe pas : on n'insiste pas
-                        for k in cles: env[k].update(essais=3, erreur="numéro étranger : le téléphone de l'hôtel ne peut pas lui écrire, donnez le code au client autrement")
+                        for k in cles: env[k].update(essais=3, erreur="numéro étranger : le téléphone de l'hôtel ne peut pas lui écrire. Message déjà prêt (WhatsApp ou SMS de votre téléphone) : https://200-234-73-222.sslip.io/sms")
             elif len(etats) >= len(cles) and all(s in ("sent", "delivered") for s in etats):
                 for k in cles: env[k]["vu"] = True
             elif all((maint - datetime.fromisoformat(env[k]["quand"])).total_seconds() > 1800 for k in cles): pb.append(f"SMS pas encore parti du téléphone de l'hôtel pour le {num}")
@@ -364,6 +364,36 @@ def cartes():
 
 # ----- Envoi demande par Ivo (en dehors des heures normales) : une demande = une date d'arrivee, jusqu'a 3 h du matin -----
 DEMANDES = {"2026-12-25"}   # Ivo, 25/12/2026 23 h 43 : SMS a tous les clients arrives aujourd'hui, codes ecrits dans la page
+def _codes_client(x, nums):
+    c = lire("codes.json", {}); return [(str(n), code_pour(c, x, n)) for n in nums]
+def texte_court(x, nums):
+    """Un seul petit SMS sans accents (160 signes) : dernier essai quand le grand SMS est refuse vers l'etranger."""
+    es = S.langue(x["commentaire"], telephone(x["tel"])) == "es"; l = ", ".join(f"{n}: {c}V" for n, c in _codes_client(x, nums))
+    return f"Hotel La Rocade. Habitacion {l}. El codigo abre portal, puerta y habitacion. Ayuda +33660898417" if es else f"Hotel La Rocade. Chambre {l}. Le code ouvre le portail, la porte et la chambre. Aide +33660898417"
+def texte_long(x, nums, r):
+    """Un seul message pour toutes les chambres du client (WhatsApp)."""
+    es = S.langue(x["commentaire"], telephone(x["tel"])) == "es"; t = [m for _, m in messages(x, nums, r)]
+    if len(nums) == 1: return t[0] + "\n\n" + infos(x)
+    acces = {}
+    for (n, c), m in zip(_codes_client(x, nums), t): acces.setdefault(next((l for l in m.split("\n") if l.startswith(("Después", "Après"))), ""), []).append((n, c))
+    out = ["Hotel La Rocade – Pamiers", "Hola, bienvenidos. Sus habitaciones y sus códigos:" if es else "Bonjour, bienvenue. Vos chambres et vos codes :"] + [f"{'Habitación' if es else 'Chambre'} {n} : {c}V" for v in acces.values() for n, c in v]
+    for a, v in acces.items():
+        if v[0][1]: a = a.replace(v[0][1] + "V", "su código" if es else "votre code") if len(v) > 1 else a
+        out += ["", ("Habitación " if es else "Chambre ") + ", ".join(n for n, _ in v) + " :", a]
+    l0 = t[0].split("\n"); fin = l0[next((i for i, l in enumerate(l0) if l.startswith(("Después", "Après"))), len(l0)) + 1:]
+    return "\n".join(out + [""] + fin) + "\n\n" + infos(x)
+def cartes_etranger(r):
+    """Clients au numero etranger : le telephone de l'hotel ne sait pas leur ecrire, Ivo envoie de son telephone en un appui."""
+    from urllib.parse import quote
+    e = html.escape; li = ""; m = datetime.now(); jours = [m.date()] + ([m.date() - timedelta(1)] if m.hour < 12 else [])
+    for j in jours:
+        for x, etat, detail, nums in clients(j):
+            num = telephone(x["tel"])
+            if etat == "non" or not num or num.startswith("+33"): continue
+            if etat != "pret": li += f"<li><b>Chambre {e(', '.join(map(str, nums)))}</b> – {e(x['nom'])}<br>⚠️ {e(detail)}. Écrivez le code dans le commentaire (ex. 153 code 1234V), puis rouvrez cette page.</li>"; continue
+            li += (f"<li><b>Chambre {e(', '.join(map(str, nums)))}</b> – {e(x['nom'])}<br><a class='gros vert' style='display:block;text-align:center;padding:18px;margin:10px 0;border-radius:10px;background:#157347;color:#fff;text-decoration:none' href='https://wa.me/{num[1:]}?text={quote(texte_long(x, nums, r))}'>Envoyer par WhatsApp</a>"
+                   f"<a style='display:block;text-align:center;padding:18px;margin:10px 0;border-radius:10px;background:#1f3a5f;color:#fff;text-decoration:none' href='sms:{num}?body={quote(texte_court(x, nums))}'>Envoyer par SMS de mon téléphone</a></li>")
+    return f"<div class=carte id=etranger><h2>Numéros étrangers : à envoyer de votre téléphone</h2><p>Le message est déjà écrit, dans la bonne langue. Appuyez sur un bouton, puis sur envoyer.</p><ul>{li}</ul></div>" if li else ""
 def envoi_demande(jour, r):
     """Envoie ce qui n'est pas encore parti ; note l'etat par chambre, sans nom ni numero, dans demandes.json (lu par /sante)."""
     import app as A
@@ -383,6 +413,9 @@ def envoi_demande(jour, r):
                 try:
                     dep = datetime.fromisoformat(d["debut"]).timestamp()
                     v["telephone"] = [str(q.get("status")) + (" " + str(q.get("failure_reason"))[:80] if q.get("failure_reason") else "") for q in A.etat_httpsms(r, num, 8) if datetime.fromisoformat(str(q["created_at"])[:19] + "+00:00").timestamp() >= dep - 60]
+                    if num[:3] != "+33" and (v["erreurs"] or "failed" in " ".join(v["telephone"])) and not (env.get(f"{x['id']}-court") or {}).get("quand"):
+                        _envoyer_un(env, f"{x['id']}-court", num, texte_court(x, nums), r, A.envoyer_sms)   # une seule fois
+                    if env.get(f"{x['id']}-court"): v["court"] = env[f"{x['id']}-court"].get("quand", "")[5:16]
                 except Exception as e: v["telephone"] = [f"illisible ({type(e).__name__})"]
             ch_["-".join(map(str, nums)) or "?" + str(len(ch_))] = v
         d.update(chambres=ch_, vu=datetime.now().strftime("%d/%m %H:%M:%S")); ecrire("demandes.json", tout)

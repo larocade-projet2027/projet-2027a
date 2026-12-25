@@ -1334,7 +1334,7 @@ class App(BaseHTTPRequestHandler):
                 tel = "".join(f"<li>{html.escape(str(t.get('phone_number','')))} — dernière activité {html.escape(str(t.get('updated_at',''))[:16].replace('T',' '))} — appli {html.escape(str(t.get('fcm_token') and 'reliée' or 'PAS reliée'))}</li>" for t in etat_telephone_httpsms(r))
                 etat += f"<p><small>Téléphones vus par httpSMS :</small></p><ul>{tel or '<li>aucun</li>'}</ul><p><small>Derniers SMS vers ce numéro (Ivo par défaut, sinon ?contact=06…) :</small></p><ul>{lignes or '<li>aucun</li>'}</ul>"
             except Exception as e: etat += f"<p class=ko>État httpSMS illisible : {html.escape(str(e))[:150]}</p>"
-        try: auto = __import__("sms_auto").cartes()
+        try: auto = __import__("sms_auto").cartes_etranger(r) + __import__("sms_auto").cartes()
         except Exception as e: auto = f"<div class=carte><p class=ko>Clients du jour illisibles : {html.escape(str(e))[:150]}</p></div>"
         corps = ((f"<div class=carte>{msg}</div>" if msg else "") + auto + f'<div class=carte>{etat}<form method=post><input type=hidden name=essai value=1><button class="gros vert">📱 Envoyer un SMS d\'essai à Ivo</button></form></div>'
                  '<div class=carte><h2>Envoyer un SMS</h2><form method=post><label>Numéro</label><input name=numero placeholder="06 12 34 56 78">'
