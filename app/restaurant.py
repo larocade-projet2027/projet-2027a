@@ -347,13 +347,6 @@ def commande_demo(corps):
         d["n"] += 1; n = d["n"]
         c = {"numero": n, "orderId": oid, "table": table, "heure": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(lignes), "h": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "lignes": lignes, "commentaire": com}
         d["liste"] = (d["liste"] + [c])[-200:]; ecrire(chemin("demo.json"), d)
-    imprimer_demo(c)
-    return c
-
-
-def imprimer_demo(c):
-    """3 feuilles separees, comme a Pamiers (Ivo, 25/12/2026) : cuisine, bar (boissons d'abord, puis le reste et le total), facture."""
-    lignes, com, table, n = c["lignes"], c.get("commentaire") or "", c["table"], c["numero"]
     tete = [(16, True, DEMO_NOM), (22, True, nom_table(table)), (12, False, f"{c['heure']} · commande n° {n}"), (10, False, " ")]
     cuis = [(20, True, "BON DE CUISINE")] + tete
     for l in sorted(lignes, key=lambda l: l["g"] == "boisson"):
@@ -361,11 +354,8 @@ def imprimer_demo(c):
         cuis += [(12, False, "     " + x) for x in _coupe(l["note"])]
     if com: cuis += [(12, True, "Remarque :")] + [(12, False, x) for x in _coupe(com)]
     tot = sum(l["qte"] * l["prix"] for l in lignes)
-    boire = [l for l in lignes if l["g"] == "boisson"]
-    bar = [(20, True, "TICKET BAR")] + tete + [(18, True, f"{l['qte']} × {l['nom']}" + (f"  ({l['note'][:40]})" if l["note"] else "")) for l in boire]
-    bar += ([] if boire else [(14, False, "Aucune boisson dans cette commande")]) + [(10, False, " "), (12, True, "Toute la commande :")]
-    bar += [(13, False, f"{l['qte']} × {l['nom']}  ....  {eur(l['qte'] * l['prix'])}") for l in lignes]
-    bar += [(10, False, " "), (16, True, f"TOTAL : {eur(tot)}")]
+    rec = [(20, True, "TICKET RÉCEPTION")] + tete + [(13, False, f"{l['qte']} × {l['nom']}  ....  {eur(l['qte'] * l['prix'])}") for l in lignes]
+    rec += [(10, False, " "), (16, True, f"TOTAL : {eur(tot)}")]
     taux = {}
     for l in lignes:
         tx = 20 if l["alcool"] else 10; taux[tx] = taux.get(tx, 0) + l["qte"] * l["prix"]
@@ -375,8 +365,8 @@ def imprimer_demo(c):
         fac.append((12, False, f"TVA {tx} % : HT {eur(ttc / (1 + tx / 100))} · TVA {eur(ttc - ttc / (1 + tx / 100))} · TTC {eur(ttc)}"))
     fac += [(14, True, f"Total HT : {eur(sum(t / (1 + x / 100) for x, t in taux.items()))}"), (16, True, f"Total TTC : {eur(tot)}")]
     import impressions as I
-    for nom, page in (("cuisine", cuis), ("bar", bar), ("facture", fac)):
-        I.ajouter_pdf(DEMO_POSTE, f"Demo commande {n} - {nom_table(table)} - {nom}.pdf", _pdf_texte([page]), "Démonstration du menu QR")
+    I.ajouter_pdf(DEMO_POSTE, f"Demo commande {n} - {nom_table(table)}.pdf", _pdf_texte([cuis, rec, fac]), "Démonstration du menu QR")
+    return c
 
 
 def page_qr_demo(hote):
@@ -402,8 +392,6 @@ def demo_reimprimer():
     fait = lire(chemin("demo-fait.json"), [])
     if d["id"] in fait: return
     n = 0
-    for c in lire(chemin("demo.json"), {}).get("liste", []):   # commandes de la demonstration deja recues : seulement reimprimees
-        if c.get("lignes") and c.get("h", "")[:16] >= str(d.get("depuis", "9999")): imprimer_demo(c); n += 1
     for c in commandes():
         if c.get("brut") and c["heure"][:16] >= str(d.get("depuis", "9999")):
             corps = dict(c["brut"]); corps["orderId"] = f"reimp-{d['id']}-{c['numero']}"
