@@ -269,7 +269,21 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
                              "bien_partis": sorted(str(n) for x, _, _, nums in liste for n in nums if all((env.get(k) or {}).get("vu") for k in (f"{x['id']}-{n}", f"{x['id']}-infos")))})
         return ("⚠️ " + " ; ".join(pb) if pb else f"✅ {len(liste)} arrivée(s) aujourd'hui") + (f" — {len(partis)} SMS partis" if partis else "")
 
-def resume(): return lire("etat.json", {})
+_DIAG = {"t": 0, "v": {}}
+def diagnostic():
+    """Etat des derniers SMS par chambre + raison du refus, sans nom, numero ni texte (pour /sante). Au plus une fois par minute."""
+    if time.time() - _DIAG["t"] < 60: return _DIAG["v"]
+    import app as A
+    r = A.reglages(); v = {}
+    def court(ms): return [{"heure": str(m.get("created_at"))[11:16] + " UTC", "etat": str(m.get("status")), "raison": re.sub(r"\d{4,}", "…", str(m.get("failure_reason") or ""))[:160]} for m in ms]
+    try:
+        v["ivo"] = court(A.etat_httpsms(r, IVO, 4))
+        for x, etat, _, nums in clients():
+            num = telephone(x["tel"])
+            if etat != "non" and num: v["-".join(map(str, nums)) or "?"] = court(A.etat_httpsms(r, num, 6)) + [{"type_numero": "mobile France" if re.match(r"\+33[67]", num) else "étranger +" + num[1:3]}]
+    except Exception as e: v["erreur"] = re.sub(r"\d{4,}", "…", str(e))[:120]
+    _DIAG.update(t=time.time(), v=v); return v
+def resume(): return dict(lire("etat.json", {}), derniers_sms=diagnostic())
 
 def enregistrer_codes(f):
     """Formulaire de la page /sms. Renvoie un message d'erreur ou ""."""
