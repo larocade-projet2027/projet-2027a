@@ -106,3 +106,5 @@
 - `app/sms_auto.py` : le code écrit dans le commentaire de notre page (« 142 OK code 2275V », n'importe lequel des 3 ordinateurs) passe AVANT Lock Manager et la page `/sms` (`codes_ecrits` ; au moindre doute, aucun code). Si Ivo écrit un autre code que celui déjà envoyé, le client reçoit le nouveau.
 - SMS en espagnol (`langue` dans `sms_clients.py`) si le commentaire dit espagnol / español / Espagne / ESP, ou si le numéro commence par +34.
 - `DEMANDES` : date d'arrivée à envoyer tout de suite, même la nuit (jusqu'à 3 h). Résultat sans données clients : `/sante` → `sms_clients.demandes`.
+- Code donné par Ivo dans la conversation : ne JAMAIS l'écrire dans ce dépôt. Envoyer un e-mail (connecteur Gmail, boîte cordes81170) à comptabilite.larocade@gmail.com, objet « CODE PORTE », texte : une ligne `jour AAAA-MM-JJ` (date d'arrivée) puis `153 1234V`. Le Cœur le prend en 2 minutes (`releve_codes`).
+- Le téléphone de l'hôtel ne sait PAS écrire aux numéros étrangers (GENERIC_FAILURE, vu avec +34 et +1) : page `/sms`, en haut, boutons « WhatsApp » et « SMS de mon téléphone » avec le message déjà écrit (`cartes_etranger`).

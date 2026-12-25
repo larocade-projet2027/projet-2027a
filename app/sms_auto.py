@@ -129,6 +129,28 @@ def codes_ecrits(t, nums):
     if set(out) == set(ns): return out
     if len(pos) == len(ns) and all(t.find(n) < pos[0] for n in ns): return dict(zip(ns, (vus[p] for p in pos)))   # « 101 148 : 1111V 2222V »
     return {}
+# Codes donnes par Ivo a Claude dans la conversation : e-mail « CODE PORTE » de sa boite Gmail (verifiee) vers celle du Coeur. Texte : « jour 2026-12-25 » puis « 153 1234V ».
+def releve_codes(r):
+    import email, imaplib, impressions as I
+    vus = lire("codes-mail-vus.json", []); l = lire("codes-ivo.json", {}); n0 = len(vus)
+    with imaplib.IMAP4_SSL("imap.gmail.com", timeout=30) as M:
+        M.login(r["gmail_adresse"], r["gmail_code"])
+        M.select(next((q.decode().split(' "/" ')[-1] for q in M.list()[1] if b"\\All" in q), "INBOX"), readonly=True)
+        ids = M.search(None, f'(SINCE {(date.today() - timedelta(days=1)).strftime("%d-%b-%Y")} SUBJECT "CODE PORTE")')[1]
+        for i in (ids[0].split() if ids and ids[0] else []):
+            msg = email.message_from_bytes(M.fetch(i, "(BODY.PEEK[])")[1][0][1]); mid = msg.get("Message-ID", "").strip()
+            if not mid or mid in vus: continue
+            vus.append(mid)
+            if not I.expediteur_sur(msg): continue
+            t = "\n".join(q.get_payload(decode=True).decode("utf-8", "replace") for q in msg.walk() if q.get_content_type() == "text/plain")
+            lire_codes_mail(t, l)
+    if len(vus) != n0: ecrire("codes-ivo.json", l); ecrire("codes-mail-vus.json", vus[-200:])
+def lire_codes_mail(t, l):
+    j = re.search(r"jour (\d{4}-\d\d-\d\d)", t)
+    for n, c in re.findall(r"(?m)^\s*(\d{3}) (\d{4})V\s*$", t) if j else []: l[f"{j[1]}-{n}"] = c
+def avec_codes_ivo(x, nums):
+    l = lire("codes-ivo.json", {}); c = {str(n): l.get(f"{x['ci'][:10]}-{n}") for n in nums}
+    return x["commentaire"] if not nums or codes_ecrits(x["commentaire"], nums) or not all(c.values()) else x["commentaire"] + " // " + " ".join(f"{n} {v}V" for n, v in c.items())
 def code_pour(codes, x, n): return codes_ecrits(x["commentaire"], x.get("nums") or [n]).get(str(n)) or code_de(codes, n, x["co"][:10])
 def forme(t):
     """Forme du commentaire sans aucune donnee : chiffres -> 9, mots inconnus -> x (pour le controle)."""
@@ -144,7 +166,7 @@ def clients(auj=None):
         if r["ci"][:10] != auj or re.search(r"cancel|annul", r["statut"].lower()): continue
         if C.organisme_social(r["nom"], r["entreprise"], r["commentaire"]): out.append((r, "non", "115 / Département", [])); continue
         if not S.doit_envoyer(r["source"], r["commentaire"]): out.append((r, "non", "réservation manuelle pas payée", [])); continue
-        nums = C.numeros(r["commentaire"]); r["nums"] = nums
+        nums = C.numeros(r["commentaire"]); r["nums"] = nums; r["commentaire"] = avec_codes_ivo(r, nums)
         if any(n in C.BUNG for n in nums): out.append((r, "non", "bungalow (clé)", nums)); continue
         manque = []
         if not nums: manque.append("pas de numéro de chambre")
@@ -420,7 +442,11 @@ def envoi_demande(jour, r):
             ch_["-".join(map(str, nums)) or "?" + str(len(ch_))] = v
         d.update(chambres=ch_, vu=datetime.now().strftime("%d/%m %H:%M:%S")); ecrire("demandes.json", tout)
 def boucle_demandes(reglages):
+    tour = 0
     while True:
+        try: tour % 2 or releve_codes(reglages())
+        except Exception as e: print("codes par e-mail :", type(e).__name__, flush=True)
+        tour += 1
         try:
             m = datetime.now()
             for j in DEMANDES:
