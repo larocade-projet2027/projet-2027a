@@ -241,19 +241,23 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
         for k, e in env.items():
             if e.get("ok") and e.get("quand", "").startswith(auj) and not e.get("vu"): aver.setdefault(e["num"], []).append(k)
         for num, cles in list(aver.items())[:10]:
-            try: etats = [str(m.get("status")) for m in A.etat_httpsms(r, num, len(cles))]
+            try:
+                ms = A.etat_httpsms(r, num, len(cles)); etats = [str(m.get("status")) for m in ms]
+                raisons = " ".join(str(m.get("failure_reason") or "") for m in ms)
             except Exception: continue
             if "failed" in etats or "expired" in etats:
                 tous = len(etats) >= len(cles) and all(s == "failed" for s in etats)
                 if not tous: pb.append(f"SMS PAS REÇU par le {num} : refusé par le téléphone de l'hôtel. Le Cœur le renvoie tout seul dès que le téléphone remarche ; en attendant, donnez le code au client")
                 if tous:
                     for k in cles: env[k].update(ok=False, refus=env[k].get("refus", 0) + 1)
+                    if not num.startswith("+33") and "SEND_SMS" not in raisons:   # le telephone marche, c'est le numero etranger qui ne passe pas : on n'insiste pas
+                        for k in cles: env[k].update(essais=3, erreur="numéro étranger : le téléphone de l'hôtel ne peut pas lui écrire, donnez le code au client autrement")
             elif len(etats) >= len(cles) and all(s in ("sent", "delivered") for s in etats):
                 for k in cles: env[k]["vu"] = True
             elif all((maint - datetime.fromisoformat(env[k]["quand"])).total_seconds() > 1800 for k in cles): pb.append(f"SMS pas encore parti du téléphone de l'hôtel pour le {num}")
         # texte toujours pareil tant que le SMS n'est pas bien parti (sinon un e-mail a Ivo a chaque renvoi)
         for x, etat, detail, nums in liste:
-            if any((env.get(k) or {}).get("refus") and not env[k].get("vu") for k in [f"{x['id']}-{n}" for n in nums] + [f"{x['id']}-infos"]) and not retenu(x, nums):
+            if any((env.get(k) or {}).get("refus") and not env[k].get("vu") and env[k].get("essais", 0) < 3 for k in [f"{x['id']}-{n}" for n in nums] + [f"{x['id']}-infos"]) and not retenu(x, nums):
                 pb.append(f"{(x['nom'] or x['entreprise'] or '?').strip()} : SMS refusé par le téléphone de l'hôtel. Le Cœur le renvoie tout seul dès que le téléphone remarche ; en attendant, donnez le code au client")
         ecrire("envoyes.json", env)
         mois = sum(1 for e in env.values() if e.get("ok") and e.get("quand", "")[:7] == auj[:7])
@@ -303,7 +307,7 @@ def cartes():
         faits = [k for k in env if k.startswith(x["id"] + "-") and env[k].get("ok")]
         rates = [k for k in env if k.startswith(x["id"] + "-") and env[k].get("refus") and not env[k].get("ok")]
         vus = [k for k in faits if env[k].get("vu")]
-        s = "✋ retenu : part seulement avec le bouton vert" if etat == "pret" and retenu(x, nums) else "❌ SMS PAS REÇU : refusé par le téléphone de l'hôtel. Renvoi automatique dès qu'il remarche ; en attendant, donnez le code au client" if rates else f"✅ {len(faits)} SMS bien parti(s)" if faits and len(vus) == len(faits) else f"🕑 {len(faits)} SMS confié(s) au téléphone, départ pas encore confirmé" if faits else {"pret": "🕑 prêt, part à partir de 14 h", "attente": "⚠️ " + detail, "non": "— pas de SMS : " + detail}[etat]
+        s = "✋ retenu : part seulement avec le bouton vert" if etat == "pret" and retenu(x, nums) else "❌ NUMÉRO ÉTRANGER : le SMS ne passe pas, donnez le code au client autrement" if any(env[k].get("essais", 0) >= 3 for k in rates) else "❌ SMS PAS REÇU : refusé par le téléphone de l'hôtel. Renvoi automatique dès qu'il remarche ; en attendant, donnez le code au client" if rates else f"✅ {len(faits)} SMS bien parti(s)" if faits and len(vus) == len(faits) else f"🕑 {len(faits)} SMS confié(s) au téléphone, départ pas encore confirmé" if faits else {"pret": "🕑 prêt, part à partir de 14 h", "attente": "⚠️ " + detail, "non": "— pas de SMS : " + detail}[etat]
         li += f"<li><b>{e(x['nom'] or x['entreprise'])}</b> {e(', '.join(map(str, nums)))}<br>{e(s)}"
         if etat != "non" and nums:
             ch_ = e(', '.join(map(str, nums)))
