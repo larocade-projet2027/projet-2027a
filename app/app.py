@@ -555,6 +555,12 @@ class App(BaseHTTPRequestHandler):
         if ch == "/reglages": return self.page_reglages(m)
         if ch == "/secretaire": return self.page_secretaire(m)
         if ch == "/restaurant": return self.page_restaurant(m)
+        if ch in ("/commandes", "/commandes.json"):
+            import restaurant as R
+            if m == "POST":
+                f = self.formulaire(); R.marquer_fait(f.get("numero") or "", f.get("fait")); return self.envoyer(200, "{}", "application/json")
+            if ch.endswith(".json"): return self.envoyer(200, json.dumps(R.direct(), ensure_ascii=False), "application/json; charset=utf-8")
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "commandes.html"), "rb") as h: return self.envoyer(200, h.read())
         if ch in ("/carte", "/menu.json", "/api/admin/menu", "/api/admin/stock"): return self.route_carte(m, ch)
         if ch == "/taches": return self.page_taches(m)
         if ch == "/coeur": return self.page_coeur()
@@ -1022,7 +1028,7 @@ class App(BaseHTTPRequestHandler):
                  f'<div class=carte><h2>🍽️ Menu des clients</h2>{etat_c}<a class="gros gris" href="{menu}/?table=1" target=_blank>Voir le menu (table 1)</a>'
                  f'<a class="gros gris" href="{menu}/?tablette=1" target=_blank>Mode tablette (choix de la table)</a>'
                  f'<form method=post><input type=hidden name=copier value=1><button class="gros">🔄 Recopier la carte de Pamiers maintenant</button></form></div>'
-                 f'<div class=carte><h2>Commandes</h2><p>{len(att)} commande(s) en attente de regroupement (90 s par table).</p>'
+                 f'<div class=carte><h2>Commandes</h2><a class="gros vert" href="/commandes">📺 Voir les commandes en direct</a><p>{len(att)} commande(s) en attente de regroupement (90 s par table).</p>'
                  f'<table><tr><th>Bon</th><th>Table</th><th>Heure</th><th>Total</th><th>Pamiers</th></tr>{lst or "<tr><td colspan=5>Aucune commande pour l’instant.</td></tr>"}</table></div>')
         self.envoyer(200, page("🍽️ Restaurant La Rocade", corps))
 

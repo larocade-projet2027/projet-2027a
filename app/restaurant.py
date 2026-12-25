@@ -88,6 +88,31 @@ def nouvelle_commande(corps):
         liste.append(c); ecrire(chemin("commandes.json"), liste[-3000:])
     return c
 
+def direct(heures=12):
+    """Commandes des dernieres heures pour l'ecran /commandes (a servir d'abord, la plus ancienne en premier)."""
+    lim = datetime.fromtimestamp(time.time() - heures * 3600).strftime("%Y-%m-%d %H:%M:%S")
+    l = [{"numero": c["numero"], "table": nom_table(c["table"]), "heure": c["heure"][11:16], "fait": bool(c.get("fait")), "commentaire": c.get("commentaire") or "",
+          "lignes": [{"qte": x["qte"], "nom": x["nom"], "note": x["note"]} for x in c["lignes"]], "total": round(sum(x["qte"] * x["prix"] for x in c["lignes"]), 2)}
+         for c in commandes() if c["heure"] >= lim]
+    # commandes de la demonstration (/demo) : numero D1, D2...
+    l += [{"numero": f"D{c['numero']}", "table": "DÉMO – " + nom_table(c["table"]), "heure": c["h"][11:16], "fait": bool(c.get("fait")), "commentaire": c.get("commentaire") or "",
+           "lignes": [{"qte": x["qte"], "nom": x["nom"], "note": x["note"]} for x in c["lignes"]], "total": round(sum(x["qte"] * x["prix"] for x in c["lignes"]), 2)}
+          for c in lire(chemin("demo.json"), {}).get("liste", []) if c.get("h", "") >= lim]
+    return sorted(l, key=lambda c: (c["fait"], c["heure"], str(c["numero"])))
+
+def marquer_fait(numero, fait):
+    numero = str(numero)
+    with VERROU:
+        if numero.startswith("D"):
+            d = lire(chemin("demo.json"), {"n": 0, "liste": []})
+            for c in d["liste"]:
+                if f"D{c['numero']}" == numero: c["fait"] = bool(fait)
+            ecrire(chemin("demo.json"), d); return
+        liste = commandes()
+        for c in liste:
+            if str(c["numero"]) == numero: c["fait"] = bool(fait)
+        ecrire(chemin("commandes.json"), liste)
+
 def regrouper():
     """Regroupe les commandes d'une meme table arrivees a moins de 90 s : un seul bon, un seul ticket, une seule facture."""
     with VERROU:
@@ -225,6 +250,10 @@ def alertes():
     """Ce qui ne va pas cote restaurant (lu par le controle automatique et la page)."""
     a = []
     maintenant = time.time()
+    try:
+        direct()
+        if not os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "commandes.html")): raise RuntimeError("page absente")
+    except Exception as x: a.append(f"L'écran des commandes en direct ne marche plus ({str(x)[:60]})")
     for c in commandes():
         if c.get("brut") and not c.get("pamiers"):
             if maintenant - time.mktime(time.strptime(c["heure"], "%Y-%m-%d %H:%M:%S")) > ATTENTE_ALERTE:
@@ -316,7 +345,7 @@ def commande_demo(corps):
         for c in d["liste"]:
             if oid and c.get("orderId") == oid: return c
         d["n"] += 1; n = d["n"]
-        c = {"numero": n, "orderId": oid, "table": table, "heure": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(lignes)}
+        c = {"numero": n, "orderId": oid, "table": table, "heure": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(lignes), "h": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "lignes": lignes, "commentaire": com}
         d["liste"] = (d["liste"] + [c])[-200:]; ecrire(chemin("demo.json"), d)
     tete = [(16, True, DEMO_NOM), (22, True, nom_table(table)), (12, False, f"{c['heure']} · commande n° {n}"), (10, False, " ")]
     cuis = [(20, True, "BON DE CUISINE")] + tete

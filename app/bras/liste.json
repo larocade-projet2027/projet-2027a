@@ -15,6 +15,7 @@
   {"nom": "installer-fond.ps1", "chemin": "installer-fond.ps1", "ordinateurs": ["DESKTOP-K6P91AR", "DESKTOP-TKO2OLM", "HOTELMETAIRIE"], "si_present": false},
   {"nom": "installer-fond.bat", "chemin": "installer-fond.bat", "ordinateurs": ["DESKTOP-K6P91AR", "DESKTOP-TKO2OLM", "HOTELMETAIRIE"], "si_present": false},
   {"nom": "lien-coeur.ps1", "chemin": "lien-coeur.ps1", "ordinateurs": ["DESKTOP-K6P91AR", "DESKTOP-TKO2OLM", "HOTELMETAIRIE"], "si_present": false},
+  {"nom": "commandes-restaurant.url", "chemin": "commandes-restaurant.url", "ordinateurs": ["DESKTOP-TKO2OLM"], "si_present": false},
   {"nom": "ext-bg.js", "chemin": "extension-amenitiz\\bg.js", "ordinateurs": ["*"], "si_present": true},
   {"nom": "ext-manifest.json", "chemin": "extension-amenitiz\\manifest.json", "ordinateurs": ["*"], "si_present": true},
   {"nom": "installer-bras.bat", "chemin": "Installations\\installer-bras.bat", "ordinateurs": [], "si_present": true}

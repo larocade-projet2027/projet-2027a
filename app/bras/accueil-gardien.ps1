@@ -257,6 +257,14 @@ while ($true) {
       if (-not (Test-Path $dm)) { [IO.File]::WriteAllText($dm, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8); Start-Process $demoUrl; Log 'Page de démonstration du menu QR ouverte' }
     }
   } catch { Log ('ERREUR icône démonstration : ' + $_.Exception.Message) }
+  # Icône du Bureau « Commandes restaurant » (25/12/2026) : posée une seule fois
+  try {
+    $cu = Join-Path $root 'commandes-restaurant.url'; $cm = Join-Path $dataDir 'commandes-icone.txt'
+    if ((Test-Path $cu) -and -not (Test-Path $cm)) {
+      Copy-Item $cu (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Commandes restaurant.url') -Force
+      [IO.File]::WriteAllText($cm, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8); Log 'Icône « Commandes restaurant » posée sur le Bureau'
+    }
+  } catch { Log ('ERREUR icône Commandes restaurant : ' + $_.Exception.Message) }
   # ---------- Mise à jour automatique par le Cœur (Ivo, 12/12/2026) ----------
   # Toutes les 10 minutes : liste des programmes sur https://200-234-73-222.sslip.io/bras/liste.json ;
   # ce qui a changé est téléchargé, vérifié (empreinte + syntaxe des .ps1), l'ancienne version gardée (.avant-maj),
