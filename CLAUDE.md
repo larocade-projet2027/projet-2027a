@@ -89,7 +89,7 @@
 - Limite : le planning ne montre que 5 jours ; un client qui reste plus de 5 nuits → Ivo est prévenu, code à taper sur `/sms`.
 
 ## 25/12/2026 : écran « Commandes en direct » (Ivo : voir les commandes à l'étage de La Métairie, puis même logiciel pour l'hôtel de Seix)
-- `/commandes` (`app/commandes.html`, code à 6 chiffres) : commandes du menu du Cœur, toutes les 4 s, sonnerie, bouton « C'est servi ». Les commandes de la démonstration (`/demo`) y apparaissent aussi (« DÉMO – TABLE 3 », n° D1…) ; elles s'impriment sur l'imprimante du 1er étage de La Métairie, jamais à Pamiers.
+- `/commandes` (`app/commandes.html`, code à 6 chiffres) : commandes du menu du Cœur, toutes les 4 s, sonnerie, bouton « C'est servi ». Les commandes de la démonstration (`/demo`) y apparaissent aussi (« DÉMO – TABLE 3 », n° D1…) ; elles s'impriment sur l'imprimante du 1er étage de La Métairie, jamais à Pamiers. 3 feuilles séparées : CUISINE, BAR, FACTURE (Ivo, 25/12 : « comme à Pamiers »). Réimprimer : `app/recherches/demo.json` (`id`, `depuis`), résultat `/sante` → `restaurant_demo`.
 - Icône « Commandes restaurant » posée par le gardien sur DESKTOP-TKO2OLM (`commandes-restaurant.url`).
 - Les anciens QR codes de Pamiers (adresse Tailscale) vont directement au logiciel de Pamiers : ces commandes n'apparaissent PAS sur `/commandes`.
 - Étape suivante, après accord d'Ivo : le même logiciel pour Seix (carte, tables, imprimante et société à demander).
