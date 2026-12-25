@@ -688,7 +688,7 @@ class App(BaseHTTPRequestHandler):
         if ch == "/sante": return self.envoyer(200, "ok", "text/plain")
         # 25/12/2026 : demonstration (Seix) : meme carte, tickets imprimes au 1er etage de La Metairie, rien dans les vraies commandes
         if ch in ("/demo", "/demo/"):
-            try: return self.envoyer(200, R.page_demo(), "text/html; charset=utf-8")
+            try: return self.envoyer(200, R.page_demo(), "text/html; charset=utf-8", (("Set-Cookie", "demo=1; Max-Age=3600; Path=/; Secure; SameSite=Lax"),))
             except Exception: return self.envoyer(503, "La carte arrive, réessayez dans une minute.", "text/plain; charset=utf-8")
         if ch == "/demo/qr": return self.envoyer(200, R.page_qr_demo(self.headers.get("Host") or "menu.200-234-73-222.sslip.io"), "text/html; charset=utf-8")
         if ch in ("/", "/index.html") or ch.startswith("/fonts"):
@@ -705,7 +705,8 @@ class App(BaseHTTPRequestHandler):
             return self.envoyer(200, json.dumps({"restaurant": "Restaurant - Hôtel La Rocade", "tables": 20, "url": "https://" + (self.headers.get("Host") or "")}), "application/json; charset=utf-8")
         if ch == "/api/order" and m == "POST":
             n = int(self.headers.get("Content-Length") or 0)
-            demo = self.headers.get("X-Demo") == "1" or "/demo" in urllib.parse.urlparse(self.headers.get("Referer") or "").path
+            # le choix de la table (tablette) peut quitter /demo : le temoin « demo » (1 h) garde la commande hors de Pamiers
+            demo = self.headers.get("X-Demo") == "1" or re.search(r"(^|;\s*)demo=1(;|$)", self.headers.get("Cookie") or "") is not None or "/demo" in urllib.parse.urlparse(self.headers.get("Referer") or "").path
             try:
                 corps = json.loads(self.rfile.read(min(n, 100000)).decode())
                 c = R.commande_demo(corps) if demo else R.nouvelle_commande(corps)
