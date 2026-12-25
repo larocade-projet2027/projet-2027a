@@ -18,3 +18,9 @@ menu.200-234-73-222.sslip.io {
 	encode gzip
 	reverse_proxy app:8000
 }
+
+# Nouveau site de l'Hotel La Rocade (adresse d'essai, 25/12/2026)
+rocade.200-234-73-222.sslip.io {
+	encode gzip
+	reverse_proxy app:8000
+}

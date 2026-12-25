@@ -94,3 +94,10 @@
 - Les anciens QR codes de Pamiers (adresse Tailscale) vont directement au logiciel de Pamiers : ces commandes n'apparaissent PAS sur `/commandes`.
 - Étape suivante, après accord d'Ivo : le même logiciel pour Seix (carte, tables, imprimante et société à demander).
 - Stock de la démonstration (Ivo, 25/12) : `app/recherches/demo-stock.json` (`id` nouveau = remise à ces nombres), décompté à chaque commande `/demo`, plat enlevé de la carte à 0, visible sur `/commandes` et `/sante` → `restaurant_demo.stock_demo`. Séparé du vrai stock de Pamiers.
+
+## 25/12/2026 : se passer d'Amenitiz (Ivo a choisi Channex ; Beds24 reste en secours)
+- `app/passerelle.py` + page `/tarifs` : prix, disponibilités, restrictions et réservations par Channex. Pour l'instant : espace d'essai (`staging.channex.io`) et hôtel d'essai (Twin / Double, USD) demandé par Channex pour la validation. Rien ne touche Amenitiz ni les vraies chambres. Clé `channex_cle` dans Réglages n° 6 (jamais ici). État : `/sante` → `channex`.
+- Validation Channex (docs.channex.io, « PMS certification tests ») : faire les 14 essais DANS la page `/tarifs` (jamais par un script), noter les numéros d'envoi (journal de la page), remplir leur formulaire, puis démonstration en partage d'écran. Ensuite seulement : clé réelle, vraies chambres et abonnement (130 $ + 7 $ par hôtel et par mois).
+- Règles tenues : changements regroupés en 1 appel, 10 appels par minute au plus, `Retry-After`, envoi complet 1 fois par 24 h au plus, réservation gardée AVANT l'accusé, jamais de carte bancaire gardée.
+- `app/site_rocade.py` + `app/site/` : nouveau site de La Rocade (français, espagnol, anglais), adresse d'essai https://rocade.200-234-73-222.sslip.io. `ESSAI = True` : bandeau jaune et invisible pour Google. « Réserver » ouvre le moteur Amenitiz actuel aux bonnes dates. Photos de l'hôtel recopiées par le serveur dans `/data/site/photos`, contrôle toutes les heures, réparation toute seule. État : `/sante` → `site_rocade`.
+- Ne jamais mettre `ESSAI = False` ni changer l'adresse hotelrocade.com sans l'accord d'Ivo.
