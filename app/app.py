@@ -555,6 +555,9 @@ class App(BaseHTTPRequestHandler):
         if ch == "/reglages": return self.page_reglages(m)
         if ch == "/secretaire": return self.page_secretaire(m)
         if ch == "/restaurant": return self.page_restaurant(m)
+        if ch == "/commandes-stock.json":
+            import restaurant as R
+            return self.envoyer(200, json.dumps(R.lire(R.chemin("demo-stock.json"), {}).get("reste", {}), ensure_ascii=False), "application/json; charset=utf-8")
         if ch in ("/commandes", "/commandes.json"):
             import restaurant as R
             if m == "POST":
@@ -698,6 +701,9 @@ class App(BaseHTTPRequestHandler):
             try:
                 with open(R.chemin(f), "rb") as h: return self.envoyer(200, h.read(), typ, (("Cache-Control", "public, max-age=3600"),) if "font" in typ else ())
             except Exception: return self.envoyer(503, "La carte arrive, réessayez dans une minute.", "text/plain; charset=utf-8")
+        demo = self.headers.get("X-Demo") == "1" or re.search(r"(^|;\s*)demo=1(;|$)", self.headers.get("Cookie") or "") is not None or "/demo" in urllib.parse.urlparse(self.headers.get("Referer") or "").path
+        if ch == "/menu.json" and demo: return self.envoyer(200, R.carte_demo(), "application/json; charset=utf-8")
+        if ch == "/api/epuises" and demo: return self.envoyer(200, json.dumps(R.epuises_demo()), "application/json")
         if ch == "/menu.json":
             with open(R.chemin("menu.json"), "rb") as h: return self.envoyer(200, h.read(), "application/json; charset=utf-8")
         if ch == "/api/epuises": return self.envoyer(200, json.dumps(R.lire(R.chemin("epuises.json"), [])), "application/json")
@@ -706,7 +712,6 @@ class App(BaseHTTPRequestHandler):
         if ch == "/api/order" and m == "POST":
             n = int(self.headers.get("Content-Length") or 0)
             # le choix de la table (tablette) peut quitter /demo : le temoin « demo » (1 h) garde la commande hors de Pamiers
-            demo = self.headers.get("X-Demo") == "1" or re.search(r"(^|;\s*)demo=1(;|$)", self.headers.get("Cookie") or "") is not None or "/demo" in urllib.parse.urlparse(self.headers.get("Referer") or "").path
             try:
                 corps = json.loads(self.rfile.read(min(n, 100000)).decode())
                 c = R.commande_demo(corps) if demo else R.nouvelle_commande(corps)

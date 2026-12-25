@@ -93,3 +93,4 @@
 - Icône « Commandes restaurant » posée par le gardien sur DESKTOP-TKO2OLM (`commandes-restaurant.url`).
 - Les anciens QR codes de Pamiers (adresse Tailscale) vont directement au logiciel de Pamiers : ces commandes n'apparaissent PAS sur `/commandes`.
 - Étape suivante, après accord d'Ivo : le même logiciel pour Seix (carte, tables, imprimante et société à demander).
+- Stock de la démonstration (Ivo, 25/12) : `app/recherches/demo-stock.json` (`id` nouveau = remise à ces nombres), décompté à chaque commande `/demo`, plat enlevé de la carte à 0, visible sur `/commandes` et `/sante` → `restaurant_demo.stock_demo`. Séparé du vrai stock de Pamiers.

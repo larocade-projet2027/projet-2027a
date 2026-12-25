@@ -8,7 +8,7 @@ h1{margin:0;font-size:26px}#etat{font-size:17px}button,.b{border:0;border-radius
 .t{border-top:2px solid #222;padding-top:10px;margin:0 0 12px;font-size:20px;font-weight:700;display:flex;justify-content:space-between}.c button{width:100%;background:#2e7d32;color:#fff}.c.fait button{background:#ddd;color:#222}
 .vide{font-size:22px;text-align:center;padding:50px 10px;color:#555}</style></head><body>
 <header><h1>Commandes du restaurant</h1><span id="etat" role="status">Connexion…</span><span><button class="clair" id="son">Activer la sonnerie</button> <a class="b clair" id="essai" target="_blank" rel="noopener">Commande de démonstration</a></span></header>
-<main><div id="liste"></div><p class="vide" id="vide" hidden>Aucune commande pour l'instant. Elles s'affichent ici toutes seules.</p></main>
+<main><p id="stock" style="font-size:20px;margin:0 0 16px" hidden></p><div id="liste"></div><p class="vide" id="vide" hidden>Aucune commande pour l'instant. Elles s'affichent ici toutes seules.</p></main>
 <script>
 const $=i=>document.getElementById(i);let vus=null,audio=null,dernier='';
 $('essai').href='https://menu.'+location.host+'/demo?tablette=1';
@@ -22,7 +22,8 @@ function dessine(l){const z=$('liste');z.replaceChildren();$('vide').hidden=l.le
   for(const x of c.lignes){const p=E('div','l');p.append(E('b','',x.qte+' × '+x.nom));if(x.note)p.append(E('div','n',x.note));d.append(p)}
   if(c.commentaire)d.append(E('p','r','Remarque : '+c.commentaire));
   const t=E('p','t');t.append(E('span','','Total'),E('span','',eur(c.total)));const b=E('button','',c.fait?'Remettre à faire':'C\'est servi');b.onclick=()=>fait(c.numero,!c.fait);d.append(t,b);z.append(d)}}
-async function lire(){try{const r=await fetch('/commandes.json',{cache:'no-store'});if(r.redirected){location='/entrer';return}
+async function stock(){try{const s=await(await fetch('/commandes-stock.json',{cache:'no-store'})).json(),k=Object.keys(s);$('stock').hidden=!k.length;$('stock').textContent='Stock de la démonstration : '+k.map(x=>x+' '+(s[x]>0?s[x]:'fini')).join(' · ')}catch(e){}}
+async function lire(){stock();try{const r=await fetch('/commandes.json',{cache:'no-store'});if(r.redirected){location='/entrer';return}
  const l=await r.json(),s=JSON.stringify(l);if(s!==dernier){dernier=s;dessine(l)}
  if(vus&&l.some(c=>!vus.has(c.numero)))sonne();vus=new Set(l.map(c=>c.numero));
  $('etat').textContent='✅ En direct · '+new Date().toLocaleTimeString('fr-FR')}catch(e){$('etat').textContent='⚠️ Connexion coupée, nouvel essai…'}}

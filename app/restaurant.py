@@ -329,6 +329,46 @@ def _coupe(t, n=52):
     return out + ([l] if l else [])
 
 
+# ----- Stock de la demonstration (Ivo, 25/12/2026) : decompte a chaque commande, le plat disparait de la carte a 0 -----
+# Separe du vrai stock de Pamiers (gere par le logiciel de Pamiers, page « Changer la carte »).
+STOCK_DEMANDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recherches", "demo-stock.json")
+
+def _simple(t):
+    import unicodedata
+    return " ".join("".join(c for c in unicodedata.normalize("NFD", str(t or "").replace("œ", "oe")) if unicodedata.category(c) != "Mn").lower().split())
+
+def stock_demo_charger():
+    """app/recherches/demo-stock.json {"id", "stock": {"debut du nom": nombre}} : une seule fois par id. Toutes les tailles d'un plat partagent le meme stock."""
+    d = lire(STOCK_DEMANDE, {})
+    with VERROU:
+        if d.get("id") and lire(chemin("demo-stock.json"), {}).get("id") != d["id"]:
+            ecrire(chemin("demo-stock.json"), {"id": d["id"], "depart": d["stock"], "reste": dict(d["stock"])})
+
+def _groupe(nom, reste): return next((k for k in reste if _simple(nom).startswith(_simple(k))), None)
+
+def epuises_demo():
+    r = lire(chemin("demo-stock.json"), {}).get("reste", {}); _, par_id = carte(); vrais = set(lire(chemin("epuises.json"), []))
+    g = {i: _groupe(p["name"], r) for i, p in par_id.items()}
+    return sorted([i for i in par_id if (r[g[i]] <= 0 if g[i] else i in vrais)])
+
+def carte_demo():
+    """La carte sans les plats finis."""
+    m, _ = carte(); fini = set(epuises_demo())
+    m["categories"] = [dict(c, items=[i for i in c.get("items", []) if i["id"] not in fini]) for c in m.get("categories", [])]
+    return json.dumps(m, ensure_ascii=False).encode("utf-8")
+
+def _decompter_demo(lignes):
+    """Sous VERROU. Refuse la commande s'il n'y en a plus assez, sinon enleve du stock."""
+    s = lire(chemin("demo-stock.json"), {}); r = s.get("reste", {}); voulu = {}
+    for l in lignes:
+        k = _groupe(l["nom"], r)
+        if k: voulu[k] = voulu.get(k, 0) + l["qte"]
+    for k, q in voulu.items():
+        if q > r[k]: raise ValueError(f"INDISPO:{k}" + (f" (il en reste {r[k]})" if r[k] > 0 else ""))
+    if voulu:
+        for k, q in voulu.items(): r[k] -= q
+        ecrire(chemin("demo-stock.json"), s)
+
 def commande_demo(corps):
     """Commande de la demonstration : 3 tickets en PDF vers l'imprimante du 1er etage de La Metairie."""
     m, par_id = carte(); lignes = []
@@ -344,6 +384,7 @@ def commande_demo(corps):
         d = lire(chemin("demo.json"), {"n": 0, "liste": []}); oid = str(corps.get("orderId") or "")[:60]
         for c in d["liste"]:
             if oid and c.get("orderId") == oid: return c
+        if not oid.startswith("reimp-"): _decompter_demo(lignes)
         d["n"] += 1; n = d["n"]
         c = {"numero": n, "orderId": oid, "table": table, "heure": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(lignes), "h": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "lignes": lignes, "commentaire": com}
         d["liste"] = (d["liste"] + [c])[-200:]; ecrire(chemin("demo.json"), d)
@@ -403,11 +444,14 @@ def demo_reimprimer():
 def etat_demo():
     """Pour /sante (aucune donnee client) : commandes de la demonstration et derniere vraie commande."""
     d = lire(chemin("demo.json"), {"n": 0, "liste": []}); cs = commandes(); der = cs[-1] if cs else {}
-    return {"demo_nb": d.get("n", 0), "demo_derniere": (d.get("liste") or [{}])[-1].get("heure"), "reimpression": d.get("reimpression"),
+    s = lire(chemin("demo-stock.json"), {}); r = s.get("reste", {}); _, par_id = carte()
+    return {"stock_demo": {k: {"reste": v, "plats": [p["name"] for p in par_id.values() if _groupe(p["name"], r) == k]} for k, v in r.items()}, "demo_nb": d.get("n", 0), "demo_derniere": (d.get("liste") or [{}])[-1].get("heure"), "reimpression": d.get("reimpression"),
             "reelle_derniere": {"numero": der.get("numero"), "heure": der.get("heure"), "table": der.get("table"), "pamiers": (der.get("pamiers") or {}).get("heure")}}
 
 def boucle_demo():
     while True:
+        try: stock_demo_charger()
+        except Exception: pass
         try: demo_reimprimer()
         except Exception: pass
         time.sleep(20)
