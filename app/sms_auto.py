@@ -130,7 +130,9 @@ def renvoi_permis(env, cle, bon, essai):
     essai["libre"] = False; return True
 
 # SMS retenus a la demande d'Ivo (« d'abord a moi ») : partent seulement avec le bouton vert de la page /sms.
-RETENUS = {"2026-12-25-140"}
+RETENUS = set()   # ex. {"2026-12-25-140"}
+# Apercus demandes par Claude sans navigateur : « date-chambre-numero », SMS exacts envoyes UNE fois a Ivo seulement.
+APERCUS = {"2026-12-25-140-2"}
 def retenu(x, nums):
     return any(f"{x['ci'][:10]}-{n}" in RETENUS for n in nums) and x["id"] not in lire("liberes.json", [])
 
@@ -188,6 +190,15 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
         patience = demander_lecture(a_lire) if a_lire else False
         bon = dernier_bon(r, env) if any(e.get("refus") and not e.get("ok") for e in env.values()) else datetime.min
         refuses = [datetime.fromisoformat(e["quand"]) for e in env.values() if e.get("refus") and e.get("quand")]
+        vus_ivo = lire("apercus.json", [])
+        for a in sorted(APERCUS - set(vus_ivo)):
+            for x, etat, detail, nums in liste:
+                m = messages(x, nums, r, apercu=True) if etat != "non" and any(a.startswith(f"{x['ci'][:10]}-{n}-") for n in nums) else []
+                if not m: continue
+                vus_ivo = (vus_ivo + [a])[-50:]; ecrire("apercus.json", vus_ivo)   # note avant l'envoi : jamais en double
+                try:
+                    for _, t in m + [("", S.texte_infos(x["source"], x["nom"]))]: A.envoyer_sms(r, IVO, t)
+                except Exception as err: pb.append(f"aperçu pour Ivo pas envoyé ({str(err)[:80]})")
         essai = {"libre": not refuses or (maint - max(refuses)).total_seconds() >= 1740}
         for x, etat, detail, nums in liste:
             qui = (x["nom"] or x["entreprise"] or "?").strip()
@@ -237,7 +248,8 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
                  "Le robot de La Rocade lit les codes tout seul dans Lock Manager et réessaie. L'ordinateur de La Rocade doit être allumé, écran pas verrouillé. "
                  "Si c'est urgent, vous pouvez taper les codes vous-même ici :\nhttps://200-234-73-222.sslip.io/sms\n\nLes SMS partent tout seuls à partir de 14 h dès que tout est complet.")
         ecrire("etat.json", {"quand": maint.strftime("%d/%m/%Y %H:%M"), "arrivees": len(liste), "prets": sum(1 for x in liste if x[1] == "pret"),
-                             "en_attente": sum(1 for x in liste if x[1] == "attente"), "sms_du_mois": mois, "codes_jusqu": lire("codes.json", {}).get("jusqu"), "lecture": {k: lire("lecture.json", {}).get(k) for k in ("demande", "essais", "recu", "lus", "erreurs")}, "problemes": len(pb)})
+                             "en_attente": sum(1 for x in liste if x[1] == "attente"), "sms_du_mois": mois, "codes_jusqu": lire("codes.json", {}).get("jusqu"), "lecture": {k: lire("lecture.json", {}).get(k) for k in ("demande", "essais", "recu", "lus", "erreurs")}, "problemes": len(pb), "apercus_ivo": lire("apercus.json", []),
+                             "bien_partis": sorted(str(n) for x, _, _, nums in liste for n in nums if all((env.get(k) or {}).get("vu") for k in (f"{x['id']}-{n}", f"{x['id']}-infos")))})
         return ("⚠️ " + " ; ".join(pb) if pb else f"✅ {len(liste)} arrivée(s) aujourd'hui") + (f" — {len(partis)} SMS partis" if partis else "")
 
 def resume(): return lire("etat.json", {})
