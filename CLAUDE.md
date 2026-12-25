@@ -101,3 +101,8 @@
 - Règles tenues : changements regroupés en 1 appel, 10 appels par minute au plus, `Retry-After`, envoi complet 1 fois par 24 h au plus, réservation gardée AVANT l'accusé, jamais de carte bancaire gardée.
 - `app/site_rocade.py` + `app/site/` : nouveau site de La Rocade (français, espagnol, anglais), adresse d'essai https://rocade.200-234-73-222.sslip.io. `ESSAI = True` : bandeau jaune et invisible pour Google. « Réserver » ouvre le moteur Amenitiz actuel aux bonnes dates. Photos de l'hôtel recopiées par le serveur dans `/data/site/photos`, contrôle toutes les heures, réparation toute seule. État : `/sante` → `site_rocade`.
 - Ne jamais mettre `ESSAI = False` ni changer l'adresse hotelrocade.com sans l'accord d'Ivo.
+
+## 25/12/2026 (nuit) : codes écrits par Ivo dans la page Accueil, SMS en espagnol
+- `app/sms_auto.py` : le code écrit dans le commentaire de notre page (« 142 OK code 2275V », n'importe lequel des 3 ordinateurs) passe AVANT Lock Manager et la page `/sms` (`codes_ecrits` ; au moindre doute, aucun code). Si Ivo écrit un autre code que celui déjà envoyé, le client reçoit le nouveau.
+- SMS en espagnol (`langue` dans `sms_clients.py`) si le commentaire dit espagnol / español / Espagne / ESP, ou si le numéro commence par +34.
+- `DEMANDES` : date d'arrivée à envoyer tout de suite, même la nuit (jusqu'à 3 h). Résultat sans données clients : `/sante` → `sms_clients.demandes`.

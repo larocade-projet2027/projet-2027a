@@ -43,9 +43,41 @@ def civilite(nom):
         h, f = any(m in _H for m in mots), any(m in _F for m in mots)
     return "Madame, Monsieur" if h == f else "Monsieur" if h else "Madame"
 
-def texte_sms(nom, chambre, code, wifi="", source="", portail=""):
+def langue(commentaire, tel=""):
+    """« es » si Ivo l'a note dans le commentaire (espagnol, español, Espagne, ESP) ou numero espagnol (+34), sinon « fr » (Ivo, 25/12/2026)."""
+    if re.search(r"espagn|espan|spanish|\besp\b", _sans_accents(commentaire)): return "es"
+    return "es" if str(tel or "").startswith("+34") else "fr"
+
+def _texte_es(ch, code, wifi, source, portail):
+    rdc = ch in ("101", "102", "103", "104", "105", "106")
+    if portail != code:
+        codes = f"Código del portal{'' if rdc else ' y de la puerta de arriba de la escalera'}: {portail}V\nCódigo de su habitación: {code}V\n"
+    else:
+        codes = f"Su código: {code}V\nAbre el portal{' y' if rdc else ', la puerta de arriba de la escalera y'} su habitación.\n"
+    no = "por favor, no tome la rampa que está frente al portal (lleva al restaurante) ni suba la escalera"
+    if ch in ("101", "102"):
+        lieu = "en la planta baja"
+        acces = "Después del portal, vaya hasta el pie de la escalera y gire a la derecha. Por favor, no suba la escalera: su habitación está allí."
+    elif ch in ("105", "106"):
+        lieu = "en la planta baja (acceso adaptado)"
+        acces = f"Después del portal, {no}. Vaya hasta la entrada de la recepción y continúe: justo después de la recepción, tome la rampa adaptada, su habitación está allí."
+    elif ch in ("103", "104"):
+        lieu = "en la planta baja"
+        acces = (f"Después del portal, {no}. Vaya hasta la entrada de la recepción y continúe. Justo después de la recepción, al principio de la rampa adaptada, no la suba: "
+                 "gire a la derecha y siga la acera pequeña de cemento unos 5 metros. Su habitación está allí.")
+    else:
+        lieu = "en el primer piso"
+        acces = (f"Después del portal, en el patio, suba la escalera con el cartel « Chambres – Entrée de nuit » hasta el primer piso. Arriba, marque {portail}V para abrir la puerta: "
+                 "su habitación está en esa planta.")
+    w = f"\nWifi: {wifi.strip()}" if (wifi or "").strip() else ""
+    taxe = "\nTasa turística: 0,78 € por adulto y noche, gratis para los niños. Se paga a la salida (efectivo o tarjeta)." if plateforme(source) else ""
+    return (f"Hotel La Rocade – Pamiers\nHola, bienvenido/a.\nSu habitación: {ch}, {lieu}.\n{codes}{acces}{w}\n"
+            f"Salida antes de las 12:00. Hotel para no fumadores.{taxe}\n¡Feliz estancia! Ayuda: +33 6 60 89 84 17")
+
+def texte_sms(nom, chambre, code, wifi="", source="", portail="", lang="fr"):
     """nom : nom complet de la reservation (sert seulement a dire Monsieur ou Madame). portail : seulement si son code est different."""
     ch = str(chambre).strip(); portail = portail or code
+    if lang == "es": return _texte_es(ch, code, wifi, source, portail)
     bonjour = f"Bonjour {civilite(nom)},\n"
     tete = "Hôtel La Rocade – Pamiers\n"
     rdc = ch in ("101", "102", "103", "104", "105", "106")
@@ -72,8 +104,15 @@ def texte_sms(nom, chambre, code, wifi="", source="", portail=""):
     taxe = "\nTaxe de séjour : 0,78 € par adulte et par nuit, gratuit pour les enfants. À régler au départ (espèces ou carte)." if plateforme(source) else ""
     return tete + corps + w + "\n" + FIN.replace("\nBon séjour", taxe + "\nBon séjour")
 
-def texte_infos(source="", nom=""):
+def texte_infos(source="", nom="", lang="fr"):
     """2e SMS : petit-dejeuner, restaurant, et (plateformes seulement) demande de commentaire."""
+    if lang == "es":
+        p = plateforme(source)
+        return ("Hotel La Rocade – Información útil\n"
+                "Desayuno bufé todos los días de 6:30 a 9:30: 10,90 €.\n"
+                "Restaurante por la noche desde las 19:00, con reserva (pedidos hasta las 21:00). Cerrado los domingos.\n"
+                "Fidelidad: ¡cada 11.ª noche en nuestro hotel dentro del mismo año es gratis!"
+                + (f"\n¿Le ha gustado su estancia? Un breve comentario en {p} nos ayudaría mucho. ¡Gracias!" if p else ""))
     t = (f"Bonjour {civilite(nom)},\n"
          "Hôtel La Rocade – À savoir\n"
          "Petit-déjeuner buffet tous les jours de 6 h 30 à 9 h 30 : 10,90 €.\n"

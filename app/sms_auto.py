@@ -100,23 +100,56 @@ def code_de(codes, chambre, co):
     if not (codes.get("jusqu") and co <= codes["jusqu"] and codes.get("portail")): return ""
     return (codes.get("chambres") or {}).get(str(chambre)) or codes.get("toutes") or ""
 
-def texte(nom, chambre, code, portail, wifi, source):
-    return S.texte_sms(nom, chambre, code, wifi, source, portail)
+def texte(nom, chambre, code, portail, wifi, source, lang="fr"):
+    return S.texte_sms(nom, chambre, code, wifi, source, portail, lang)
+def infos(x): return S.texte_infos(x["source"], x["nom"], S.langue(x["commentaire"], telephone(x["tel"])))
+
+# ----- Codes ecrits a la main par Ivo dans les commentaires de la page Accueil (25/12/2026) : ils passent avant tous les autres -----
+def commentaire_page(x):
+    """Commentaire le plus recent des 3 ordinateurs (partage en direct), sinon celui envoye par Pamiers."""
+    try:
+        import partage_pages as PP
+        with PP.VERROU: c = PP._charger()["hotels"]["rocade"]["com"].get(str(x["id"]))
+        if c: return str(c.get("t") or "")
+    except Exception: pass
+    return x["commentaire"]
+def codes_ecrits(t, nums):
+    """{"142": "2275"} lu dans « 142 OK code 2275V ». Code = 4 chiffres avec V, ou apres le mot « code ». Le moindre doute -> {}."""
+    t = re.sub(r"\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}", " ", t or ""); vus = {}
+    for m in re.finditer(r"(?<![\d.,/+])(\d{4})\s?[vV](?![A-Za-zÀ-ÿ])", t): vus[m.start(1)] = m[1]
+    for m in re.finditer(r"(?i)\bcodes?\b(?:\s*(?:chambre|ch\.?)?\s*\d{3}(?!\d))?[^\d\n]{0,15}?(\d{4})(?![\d.,€])", t): vus[m.start(1)] = m[1]
+    ns = [str(n) for n in nums]; pos = sorted(vus); dif = {vus[p] for p in pos}
+    if not ns or not pos: return {}
+    if len(dif) == 1: return {n: vus[pos[0]] for n in ns}
+    out, avant = {}, 0
+    for p in pos:   # « 101 1111V 148 2222V » : la chambre ecrite juste avant chaque code
+        pres = [n for n in re.findall(r"(?<!\d)(\d{3})(?!\d)", t[avant:p]) if n in ns]; avant = p + 4
+        if len(pres) == 1 and pres[0] not in out: out[pres[0]] = vus[p]
+        else: out = {}; break
+    if set(out) == set(ns): return out
+    if len(pos) == len(ns) and all(t.find(n) < pos[0] for n in ns): return dict(zip(ns, (vus[p] for p in pos)))   # « 101 148 : 1111V 2222V »
+    return {}
+def code_pour(codes, x, n): return codes_ecrits(x["commentaire"], x.get("nums") or [n]).get(str(n)) or code_de(codes, n, x["co"][:10])
+def forme(t):
+    """Forme du commentaire sans aucune donnee : chiffres -> 9, mots inconnus -> x (pour le controle)."""
+    ok = {"code", "codes", "ok", "v", "es", "esp", "espagnol", "espagnols", "espagne", "espagnole", "ch", "chambre", "portail", "paye"}
+    return re.sub(r"[A-Za-zÀ-ÿ]+", lambda m: m[0].lower() if S._sans_accents(m[0]) in ok else "x", re.sub(r"\d", "9", t or ""))[:160]
 
 def clients(auj=None):
     """[(resa, etat, detail, chambres)] ; etat : pret, attente (il manque quelque chose), non (regle d'Ivo : pas de SMS)."""
     import chambres as C
     auj = (auj or date.today()).isoformat(); d = lire("arrivees.json", {}); codes = lire("codes.json", {}); out = []
     for r in d.get("resas", []):
+        r = dict(r, commentaire=commentaire_page(r))
         if r["ci"][:10] != auj or re.search(r"cancel|annul", r["statut"].lower()): continue
         if C.organisme_social(r["nom"], r["entreprise"], r["commentaire"]): out.append((r, "non", "115 / Département", [])); continue
         if not S.doit_envoyer(r["source"], r["commentaire"]): out.append((r, "non", "réservation manuelle pas payée", [])); continue
-        nums = C.numeros(r["commentaire"])
+        nums = C.numeros(r["commentaire"]); r["nums"] = nums
         if any(n in C.BUNG for n in nums): out.append((r, "non", "bungalow (clé)", nums)); continue
         manque = []
         if not nums: manque.append("pas de numéro de chambre")
         if not telephone(r["tel"]): manque.append("numéro de téléphone absent ou faux")
-        sans = [str(n) for n in nums if not code_de(codes, n, r["co"][:10])]
+        sans = [str(n) for n in nums if not code_pour(codes, r, n)]
         if sans: manque.append("code de la porte pas connu (chambre " + ", ".join(sans) + ")")
         out.append((r, "attente" if manque else "pret", " ; ".join(manque), nums))
     return out
@@ -155,11 +188,15 @@ def messages(x, nums, r, apercu=False):
     """[(cle, texte)] : les SMS exacts. apercu : accepte un code lu il y a plus longtemps (envoye a Ivo seulement)."""
     codes = lire("codes.json", {}); out = []
     for n in nums:
-        cd = code_de(codes, n, x["co"][:10]); robot = code_robot(n, x["co"][:10])
+        ecrit = codes_ecrits(x["commentaire"], nums).get(str(n)); cd = ecrit or code_de(codes, n, x["co"][:10]); robot = ecrit or code_robot(n, x["co"][:10])
         if not cd and apercu: cd = robot = (lire("codes-robot.json", {}).get(str(n)) or {}).get("code", "")
         if not cd: continue
         # le code d'une chambre ouvre aussi le portail et la porte du haut (code lu par le robot = un seul code)
-        out.append((f"{x['id']}-{n}", texte(x["nom"], n, cd, cd if robot else codes.get("portail") or cd, r.get("wifi_code", ""), x["source"])))
+        cle = f"{x['id']}-{n}"
+        if ecrit:   # Ivo a ecrit un AUTRE code que celui deja envoye : le client recoit le nouveau
+            e = lire("envoyes.json", {}).get(cle) or {}; vieux = e.get("code") or (lire("codes-robot.json", {}).get(str(n)) or {}).get("code")
+            if e.get("ok") and vieux and vieux != ecrit: cle = f"{x['id']}-c{ecrit}-{n}"
+        out.append((cle, texte(x["nom"], n, cd, cd if robot else codes.get("portail") or cd, r.get("wifi_code", ""), x["source"], S.langue(x["commentaire"], telephone(x["tel"])))))
     return out
 
 def bouton(f, r):
@@ -172,12 +209,12 @@ def bouton(f, r):
         if f.get("apercu"):
             m = messages(x, nums, r, apercu=True)
             if not m: raise RuntimeError("code de la porte pas encore connu")
-            for _, t in m + [("", S.texte_infos(x["source"], x["nom"]))]: A.envoyer_sms(r, IVO, t)
+            for _, t in m + [("", infos(x))]: A.envoyer_sms(r, IVO, t)
             return f"{len(m) + 1} SMS envoyés à Ivo seulement (rien au client)."
         if etat != "pret": raise RuntimeError(detail)
         ecrire("liberes.json", (lire("liberes.json", []) + [x["id"]])[-200:])
         env = lire("envoyes.json", {}); num = telephone(x["tel"]); m = messages(x, nums, r)
-        if len(m) == len(nums): m.append((f"{x['id']}-infos", S.texte_infos(x["source"], x["nom"])))
+        if len(m) == len(nums): m.append((f"{x['id']}-infos", infos(x)))
         partis = sum(_envoyer_un(env, c, num, t, r, A.envoyer_sms) for c, t in m)
         return f"{partis} SMS confiés au téléphone pour le client." if partis else "Rien à envoyer : les SMS sont déjà partis."
 
@@ -188,6 +225,8 @@ def _envoyer_un(env, cle, num, txt, reglages_, envoi):
     x["quand"] = datetime.now().isoformat(timespec="minutes"); x["num"] = num
     try:
         envoi(reglages_, num, txt); x["ok"] = True
+        c = re.findall(r"(?<!\d)(\d{4,8})V", txt)
+        if c: x["code"] = c[0] if len(set(c)) == 1 else ""
     except (TimeoutError, socket.timeout, ConnectionError, urllib.error.URLError) as e:
         x["incertain"] = True; x["erreur"] = str(e)[:150]   # peut-etre parti : jamais renvoye tout seul
     except Exception as e:
@@ -214,7 +253,7 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
                 if not m: continue
                 vus_ivo = (vus_ivo + [a])[-50:]; ecrire("apercus.json", vus_ivo)   # note avant l'envoi : jamais en double
                 try:
-                    for _, t in m + [("", S.texte_infos(x["source"], x["nom"]))]: A.envoyer_sms(r, IVO, t)
+                    for _, t in m + [("", infos(x))]: A.envoyer_sms(r, IVO, t)
                 except Exception as err: pb.append(f"aperçu pour Ivo pas envoyé ({str(err)[:80]})")
         essai = {"libre": not refuses or (maint - max(refuses)).total_seconds() >= 1740}
         for x, etat, detail, nums in liste:
@@ -222,7 +261,7 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
             if etat == "attente":
                 if not all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums or [0]):
                     if not detail.startswith("code de la porte"): pb.append(f"{qui} : {detail}")
-                    elif not patience: pb.append(f"{qui} : " + " ; ".join(pourquoi(n) for n in nums if not code_de(lire("codes.json", {}), n, x["co"][:10])))
+                    elif not patience: pb.append(f"{qui} : " + " ; ".join(pourquoi(n) for n in nums if not code_pour(lire("codes.json", {}), x, n)))
                 continue
             if etat != "pret" or maint.hour < S.HEURE_ENVOI: continue
             if age > 12: continue
@@ -230,9 +269,9 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
             num = telephone(x["tel"])
             for cle, t in messages(x, nums, r):
                 if renvoi_permis(env, cle, bon, essai) and _envoyer_un(env, cle, num, t, r, A.envoyer_sms): partis.append(f"{qui}, chambre {cle.rsplit('-', 1)[-1]}, {num}")
-            infos = f"{x['id']}-infos"
-            if all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums) and renvoi_permis(env, infos, bon, essai):
-                _envoyer_un(env, infos, num, S.texte_infos(x["source"], x["nom"]), r, A.envoyer_sms)
+            ci = f"{x['id']}-infos"
+            if all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums) and renvoi_permis(env, ci, bon, essai):
+                _envoyer_un(env, ci, num, infos(x), r, A.envoyer_sms)
             for k in [f"{x['id']}-{n}" for n in nums] + [f"{x['id']}-infos"]:
                 e = env.get(k) or {}
                 if e.get("incertain") or e.get("essais", 0) >= 3: pb.append(f"{qui} : SMS peut-être pas parti ({e.get('erreur', '')})")
@@ -287,7 +326,7 @@ def diagnostic():
             if etat != "non" and num: v["-".join(map(str, nums)) or "?"] = court(A.etat_httpsms(r, num, 6)) + [{"type_numero": "mobile France" if re.match(r"\+33[67]", num) else "étranger +" + num[1:3]}]
     except Exception as e: v["erreur"] = re.sub(r"\d{4,}", "…", str(e))[:120]
     _DIAG.update(t=time.time(), v=v); return v
-def resume(): return dict(lire("etat.json", {}), derniers_sms=diagnostic())
+def resume(): return dict(lire("etat.json", {}), derniers_sms=diagnostic(), demandes=lire("demandes.json", {}))
 
 def enregistrer_codes(f):
     """Formulaire de la page /sms. Renvoie un message d'erreur ou ""."""
@@ -322,3 +361,36 @@ def cartes():
             f"<label>Toutes les chambres (même code)</label><input name=toutes inputmode=numeric value=\"{e(c.get('toutes', ''))}\">"
             f"<label>Ou un code par chambre (ex. 149=1234 155=5678)</label><input name=chambres value=\"{e(par)}\">"
             f"<label>Ces codes marchent jusqu'au</label><input name=jusqu type=date value=\"{e(c.get('jusqu', ''))}\"><button class=\"gros vert\">Enregistrer les codes</button></form></div>")
+
+# ----- Envoi demande par Ivo (en dehors des heures normales) : une demande = une date d'arrivee, jusqu'a 3 h du matin -----
+DEMANDES = {"2026-12-25"}   # Ivo, 25/12/2026 23 h 43 : SMS a tous les clients arrives aujourd'hui, codes ecrits dans la page
+def envoi_demande(jour, r):
+    """Envoie ce qui n'est pas encore parti ; note l'etat par chambre, sans nom ni numero, dans demandes.json (lu par /sante)."""
+    import app as A
+    with VERROU:
+        tout = lire("demandes.json", {}); d = tout.setdefault(jour, {"debut": datetime.now().astimezone().isoformat(timespec="seconds")}); env = lire("envoyes.json", {}); ch_ = {}
+        for x, etat, detail, nums in clients(date.fromisoformat(jour)):
+            num = telephone(x["tel"]); lang = S.langue(x["commentaire"], num); ecrits = codes_ecrits(x["commentaire"], nums)
+            v = {"etat": etat, "detail": detail, "langue": lang, "numero": "+" + num[1:3] if num else "absent", "code_ecrit": sorted(ecrits), "forme": forme(x["commentaire"])}
+            if etat == "pret":
+                m = messages(x, nums, r); n = 0
+                for c, t in m: n += _envoyer_un(env, c, num, t, r, A.envoyer_sms)
+                if all((env.get(c) or {}).get("ok") for c, _ in m): n += _envoyer_un(env, f"{x['id']}-infos", num, infos(x), r, A.envoyer_sms)
+                cles = [c for c, _ in m] + [f"{x['id']}-infos"]
+                v["confies"] = sum(bool((env.get(c) or {}).get("ok")) for c in cles); v["prevus"] = len(cles); v["heures"] = sorted({(env.get(c) or {}).get("quand", "")[5:16] for c in cles})
+                v["erreurs"] = sorted({re.sub(r"\d{4,}", "…", (env.get(c) or {}).get("erreur", ""))[:120] for c in cles} - {""})
+                if n: d["envoyes"] = d.get("envoyes", 0) + n
+                try:
+                    dep = datetime.fromisoformat(d["debut"]).timestamp()
+                    v["telephone"] = [str(q.get("status")) + (" " + str(q.get("failure_reason"))[:80] if q.get("failure_reason") else "") for q in A.etat_httpsms(r, num, 8) if datetime.fromisoformat(str(q["created_at"])[:19] + "+00:00").timestamp() >= dep - 60]
+                except Exception as e: v["telephone"] = [f"illisible ({type(e).__name__})"]
+            ch_["-".join(map(str, nums)) or "?" + str(len(ch_))] = v
+        d.update(chambres=ch_, vu=datetime.now().strftime("%d/%m %H:%M:%S")); ecrire("demandes.json", tout)
+def boucle_demandes(reglages):
+    while True:
+        try:
+            m = datetime.now()
+            for j in DEMANDES:
+                if m.date().isoformat() == j or (m - timedelta(hours=3)).date().isoformat() == j: envoi_demande(j, reglages())
+        except Exception as e: print("sms demandes :", type(e).__name__, e, flush=True)
+        time.sleep(45)

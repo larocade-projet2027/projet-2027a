@@ -1446,4 +1446,6 @@ if __name__ == "__main__":
     threading.Thread(target=passerelle.boucle, args=(reglages,), daemon=True).start()
     import taches
     threading.Thread(target=taches.boucle, args=(reglages,), daemon=True).start()
+    import sms_auto
+    threading.Thread(target=sms_auto.boucle_demandes, args=(reglages,), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8000), App).serve_forever()
