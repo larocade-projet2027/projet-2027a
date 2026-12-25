@@ -379,3 +379,35 @@ def page_qr_demo(hote):
             "<div id=qr></div><p><a href='" + url + "'>" + url + "</a></p>"
             "<script src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js'></script>"
             "<script>new QRCode(document.getElementById('qr'),{text:'" + url + "',width:380,height:380,correctLevel:QRCode.CorrectLevel.M})</script></html>").encode("utf-8")
+
+
+DEMO_DEMANDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recherches", "demo.json")
+
+def demo_reimprimer():
+    """app/recherches/demo.json {"id", "depuis": "AAAA-MM-JJ HH:MM"} : recopie en demonstration (1er etage de La Metairie)
+    les vraies commandes recues depuis cette heure (une seule fois par id). Sert si une commande de la demo est partie
+    dans le vrai restaurant."""
+    d = lire(DEMO_DEMANDE, {})
+    if not d.get("id"): return
+    fait = lire(chemin("demo-fait.json"), [])
+    if d["id"] in fait: return
+    n = 0
+    for c in commandes():
+        if c.get("brut") and c["heure"][:16] >= str(d.get("depuis", "9999")):
+            corps = dict(c["brut"]); corps["orderId"] = f"reimp-{d['id']}-{c['numero']}"
+            if commande_demo(corps): n += 1
+    ecrire(chemin("demo-fait.json"), (fait + [d["id"]])[-50:])
+    e = lire(chemin("demo.json"), {"n": 0, "liste": []}); e["reimpression"] = f"{d['id']} : {n} commande(s) le {datetime.now():%d/%m %H:%M}"
+    ecrire(chemin("demo.json"), e)
+
+def etat_demo():
+    """Pour /sante (aucune donnee client) : commandes de la demonstration et derniere vraie commande."""
+    d = lire(chemin("demo.json"), {"n": 0, "liste": []}); cs = commandes(); der = cs[-1] if cs else {}
+    return {"demo_nb": d.get("n", 0), "demo_derniere": (d.get("liste") or [{}])[-1].get("heure"), "reimpression": d.get("reimpression"),
+            "reelle_derniere": {"numero": der.get("numero"), "heure": der.get("heure"), "table": der.get("table"), "pamiers": (der.get("pamiers") or {}).get("heure")}}
+
+def boucle_demo():
+    while True:
+        try: demo_reimprimer()
+        except Exception: pass
+        time.sleep(20)
