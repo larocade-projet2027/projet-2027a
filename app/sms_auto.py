@@ -37,11 +37,6 @@ def telephone(t):
     if n.startswith("33"): return "+" + n if re.fullmatch(r"33[67]\d{8}", n) else ""
     return "+" + n if plus and re.fullmatch(r"[1-9]\d{8,14}", n) else ""
 
-def prenom(nom):
-    m = re.sub(r"(?i)^\s*(m\.|mr\.?|mme\.?|mlle|monsieur|madame|m)\s+", "", nom or "").split()
-    p = m[0] if len(m) >= 2 else ""
-    return p.capitalize() if re.fullmatch(r"[^\W\d_][^\W\d_'’-]+", p) else ""
-
 # ----- Codes lus tout seuls dans Lock Manager par le robot de La Rocade (Ivo, 24/12/2026), meme faits a la main -----
 # Le Coeur demande la lecture (« LIRE 142 147 ») a partir de 13 h 40, seulement pour les chambres des clients du jour pas encore prevenus.
 # Une lecture sert pendant FRAIS minutes (les codes peuvent etre refaits a la main dans la journee), puis le Coeur redemande.
@@ -91,14 +86,7 @@ def code_de(codes, chambre, co):
     return (codes.get("chambres") or {}).get(str(chambre)) or codes.get("toutes") or ""
 
 def texte(nom, chambre, code, portail, wifi, source):
-    t = S.texte_sms(prenom(nom), chambre, code, wifi, source).replace("Bonsoir", "Bonjour", 1)
-    if portail == code: return t
-    # deux codes : portail / porte du haut d'un cote, chambre de l'autre (texte envoye le 19/12/2026)
-    if re.fullmatch(r"10[1-6]", str(chambre)):
-        return t.replace(f"Votre code : {code} puis V. Il ouvre le portail et votre chambre.", f"Code du portail : {portail} puis V.\nCode de votre chambre : {code} puis V.")
-    t = t.replace(f"Votre code : {code} puis V. Il ouvre le portail, la porte en haut de l'escalier et votre chambre.",
-                  f"Code du portail et de la porte en haut de l'escalier : {portail} puis V.\nCode de votre chambre : {code} puis V.")
-    return t.replace("tapez votre code + V pour ouvrir", f"tapez {portail} + V pour ouvrir")
+    return S.texte_sms(nom, chambre, code, wifi, source, portail)
 
 def clients(auj=None):
     """[(resa, etat, detail, chambres)] ; etat : pret, attente (il manque quelque chose), non (regle d'Ivo : pas de SMS)."""
@@ -167,12 +155,12 @@ def bouton(f, r):
         if f.get("apercu"):
             m = messages(x, nums, r, apercu=True)
             if not m: raise RuntimeError("code de la porte pas encore connu")
-            for _, t in m + [("", S.texte_infos(x["source"]))]: A.envoyer_sms(r, IVO, t)
+            for _, t in m + [("", S.texte_infos(x["source"], x["nom"]))]: A.envoyer_sms(r, IVO, t)
             return f"{len(m) + 1} SMS envoyés à Ivo seulement (rien au client)."
         if etat != "pret": raise RuntimeError(detail)
         ecrire("liberes.json", (lire("liberes.json", []) + [x["id"]])[-200:])
         env = lire("envoyes.json", {}); num = telephone(x["tel"]); m = messages(x, nums, r)
-        if len(m) == len(nums): m.append((f"{x['id']}-infos", S.texte_infos(x["source"])))
+        if len(m) == len(nums): m.append((f"{x['id']}-infos", S.texte_infos(x["source"], x["nom"])))
         partis = sum(_envoyer_un(env, c, num, t, r, A.envoyer_sms) for c, t in m)
         return f"{partis} SMS confiés au téléphone pour le client." if partis else "Rien à envoyer : les SMS sont déjà partis."
 
@@ -216,7 +204,7 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
                 if renvoi_permis(env, cle, bon, essai) and _envoyer_un(env, cle, num, t, r, A.envoyer_sms): partis.append(f"{qui}, chambre {cle.rsplit('-', 1)[-1]}, {num}")
             infos = f"{x['id']}-infos"
             if all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums) and renvoi_permis(env, infos, bon, essai):
-                _envoyer_un(env, infos, num, S.texte_infos(x["source"]), r, A.envoyer_sms)
+                _envoyer_un(env, infos, num, S.texte_infos(x["source"], x["nom"]), r, A.envoyer_sms)
             for k in [f"{x['id']}-{n}" for n in nums] + [f"{x['id']}-infos"]:
                 e = env.get(k) or {}
                 if e.get("incertain") or e.get("essais", 0) >= 3: pb.append(f"{qui} : SMS peut-être pas parti ({e.get('erreur', '')})")

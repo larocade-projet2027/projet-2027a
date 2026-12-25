@@ -1,8 +1,9 @@
 # Code Wi-Fi : dans les Réglages du Cœur (case « wifi_code »), jamais dans ce dépôt public.
 # SMS aux clients qui arrivent tard (textes valides par Ivo le 19/12/2026).
-# Un seul code (4 chiffres puis V) ouvre le portail, la porte en haut de l'escalier « Chambres – Entrée de nuit » (étage) et la chambre.
+# Un seul code (ecrit « 2275V » : regle d'Ivo du 25/12/2026, jamais « 2275 puis V ») ouvre le portail, la porte en haut de l'escalier « Chambres – Entrée de nuit » (étage) et la chambre.
+import re
 FIN = "Départ avant 12 h. Hôtel non-fumeur.\nBon séjour ! Aide : 06 60 89 84 17"
-EVITER = "ne prenez pas la rampe en face du portail, qui mène au restaurant, et ne montez pas l'escalier"
+EVITER = "merci de ne pas prendre la rampe en face du portail, qui mène au restaurant, et de ne pas monter l'escalier"
 
 OTA = {"booking": "Booking", "expedia": "Expedia", "agoda": "Agoda", "airbnb": "Airbnb", "hotels.com": "Hotels.com", "hrs": "HRS"}
 
@@ -13,30 +14,68 @@ def plateforme(source):
         if k in t: return v
     return ""
 
-def texte_sms(prenom, chambre, code, wifi="", source=""):
-    ch = str(chambre).strip(); p = (prenom or "").strip()
-    bonsoir = f"Bonsoir {p}," if p else "Bonsoir,"
+# Politesse (Ivo, 25/12/2026) : « Bonjour Monsieur » ou « Bonjour Madame », d'apres le titre (M., Mme) sinon le prenom.
+# Prenom inconnu, mixte ou doute : « Bonjour Madame, Monsieur ». Jamais de devinette.
+_H = set("""adrien alain albert alexandre alexis andre anthony antoine antonio arnaud arthur aurelien baptiste bastien benjamin benoit bernard bertrand bruno carlos cedric
+charles christian christophe clement cyril damien daniel david denis didier dimitri dominic edouard emmanuel enzo eric etienne fabien fabrice fernando florent florian francis francisco franck
+francois frederic gabriel gael gaetan georges gerard gilbert gilles giovanni gregory guillaume guy henri herve hugo ibrahim jacques javier jean jerome jeremy joel johan jonathan jordan jorge jose joseph juan
+julien kevin laurent leo leon lionel loic louis luc lucas ludovic manuel marc marcel marco mario martin mathieu matthieu matteo maurice maxime michael michel mickael miguel mohamed mohammed ahmed ali nathan nicolas noel
+olivier oscar paco pablo pascal patrice patrick paul pedro philippe pierre quentin raphael raymond remi remy renaud rene richard robert robin roger roland romain samuel sebastien serge simon stefan stephane steve
+sylvain theo thibault thierry thomas tony valentin victor vincent xavier yann yannick yves yvan""".split())
+_F = set("""adele agathe agnes alexandra alice alicia aline amandine amelie anais andrea angelique anna anne annie arlette audrey aurelie aurore beatrice benedicte berengere brigitte camelia carine carla caroline catherine cecile
+celine chantal charlene charline charlotte chloe christelle christiane christine claire clara claudine clemence colette coralie corinne cristina cynthia danielle delphine denise diane dorothee elena elisabeth elise elodie
+emilie emma emmanuelle estelle eva evelyne fabienne fanny florence francine francoise frederique gaelle genevieve geraldine ghislaine gisele helene ines ingrid irene isabelle jacqueline jeanne jennifer jessica joelle josiane
+julia julie juliette justine karine laetitia laura laure laurence lea leila liliane lisa louise lucie lydie magali manon margaux margot marguerite maria marianne marie marina marine marion marlene martine maryse mathilde
+melanie melissa michele michelle mireille monique muriel myriam nadia nadine nathalie nelly nicole noemie odile oceane pascale patricia paula pauline raphaelle regine renee rose sabine sabrina sandra sandrine sara sarah severine
+simone solange sonia sophie stephanie suzanne sylvie tatiana therese valerie vanessa veronique virginie viviane yvette yvonne zoe""".split())
+
+def civilite(nom):
+    """« Monsieur », « Madame » ou « Madame, Monsieur » si on n'est pas sur."""
+    mots = [m for m in re.split(r"[^a-z]+", _sans_accents(nom)) if m]
+    if not mots: return "Madame, Monsieur"
+    h, f = mots[0] in ("m", "mr", "monsieur"), mots[0] in ("mme", "mlle", "madame", "mademoiselle")
+    if (h or f) and any(m in ("mme", "madame", "monsieur", "mr") for m in mots[1:]): return "Madame, Monsieur"   # « M. et Mme »
+    if not (h or f):
+        if "et" in mots: return "Madame, Monsieur"
+        # prenom compose : « Marie-Pierre », « Jean Marie » -> le premier decide
+        m0 = re.match(r"([a-z]+)-[a-z]+", _sans_accents(nom).strip())
+        if m0: mots = [m0.group(1)]
+        h, f = any(m in _H for m in mots), any(m in _F for m in mots)
+    return "Madame, Monsieur" if h == f else "Monsieur" if h else "Madame"
+
+def texte_sms(nom, chambre, code, wifi="", source="", portail=""):
+    """nom : nom complet de la reservation (sert seulement a dire Monsieur ou Madame). portail : seulement si son code est different."""
+    ch = str(chambre).strip(); portail = portail or code
+    bonjour = f"Bonjour {civilite(nom)},\n"
     tete = "Hôtel La Rocade – Pamiers\n"
-    if ch in ("101", "102"):
-        corps = (f"{bonsoir} votre chambre : {ch}, au rez-de-chaussée.\nVotre code : {code} puis V. Il ouvre le portail et votre chambre.\n"
-                 "Après le portail, allez au pied de l'escalier et tournez à droite. Ne montez pas l'escalier : votre chambre est là.")
-    elif ch in ("105", "106"):
-        corps = (f"{bonsoir} votre chambre : {ch}, au rez-de-chaussée (accès PMR).\nVotre code : {code} puis V. Il ouvre le portail et votre chambre.\n"
-                 f"Après le portail, {EVITER}. Allez jusqu'à l'entrée de la réception et continuez : juste après la réception, prenez la rampe PMR, votre chambre est là.")
-    elif ch in ("103", "104"):
-        corps = (f"{bonsoir} votre chambre : {ch}, au rez-de-chaussée.\nVotre code : {code} puis V. Il ouvre le portail et votre chambre.\n"
-                 f"Après le portail, {EVITER}. Allez jusqu'à l'entrée de la réception et continuez. Juste après la réception, au début de la rampe PMR, ne la montez pas : "
-                 "tournez à droite et suivez le petit trottoir en béton sur environ 5 mètres. Votre chambre est là.")
+    rdc = ch in ("101", "102", "103", "104", "105", "106")
+    if portail != code:
+        codes = f"Code du portail{'' if rdc else ' et de la porte en haut de l\'escalier'} : {portail}V\nCode de votre chambre : {code}V\n"
     else:
-        corps = (f"{bonsoir} votre chambre : {ch}, au 1er étage.\nVotre code : {code} puis V. Il ouvre le portail, la porte en haut de l'escalier et votre chambre.\n"
-                 "Après le portail, dans la cour, montez l'escalier marqué « Chambres – Entrée de nuit ». En haut, tapez votre code + V pour ouvrir la porte : votre chambre est à cet étage.")
+        codes = f"Votre code : {code}V\nIl ouvre le portail{' et' if rdc else ', la porte en haut de l\'escalier et'} votre chambre.\n"
+    if ch in ("101", "102"):
+        lieu = "au rez-de-chaussée"
+        acces = "Après le portail, veuillez aller au pied de l'escalier, puis tourner à droite. Merci de ne pas monter l'escalier : votre chambre est là."
+    elif ch in ("105", "106"):
+        lieu = "au rez-de-chaussée (accès PMR)"
+        acces = f"Après le portail, {EVITER}. Veuillez aller jusqu'à l'entrée de la réception et continuer : juste après la réception, veuillez prendre la rampe PMR, votre chambre est là."
+    elif ch in ("103", "104"):
+        lieu = "au rez-de-chaussée"
+        acces = (f"Après le portail, {EVITER}. Veuillez aller jusqu'à l'entrée de la réception et continuer. Juste après la réception, au début de la rampe PMR, merci de ne pas la monter : "
+                 "veuillez tourner à droite et suivre le petit trottoir en béton sur environ 5 mètres. Votre chambre est là.")
+    else:
+        lieu = "au 1er étage"
+        acces = (f"Après le portail, dans la cour, veuillez monter l'escalier marqué « Chambres – Entrée de nuit » jusqu'au 1er étage. En haut, veuillez taper {portail}V pour ouvrir la porte : "
+                 "votre chambre est à cet étage.")
+    corps = f"{bonjour}Votre chambre : {ch}, {lieu}.\n{codes}{acces}"
     w = f"\nCode Wi-Fi : {wifi.strip()}" if (wifi or "").strip() else ""
     taxe = "\nTaxe de séjour : 0,78 € par adulte et par nuit, gratuit pour les enfants. À régler au départ (espèces ou carte)." if plateforme(source) else ""
     return tete + corps + w + "\n" + FIN.replace("\nBon séjour", taxe + "\nBon séjour")
 
-def texte_infos(source=""):
+def texte_infos(source="", nom=""):
     """2e SMS : petit-dejeuner, restaurant, et (plateformes seulement) demande de commentaire."""
-    t = ("Hôtel La Rocade – À savoir\n"
+    t = (f"Bonjour {civilite(nom)},\n"
+         "Hôtel La Rocade – À savoir\n"
          "Petit-déjeuner buffet tous les jours de 6 h 30 à 9 h 30 : 10,90 €.\n"
          "Restaurant le soir à partir de 19 h, sur réservation (commandes jusqu'à 21 h). Fermé le dimanche.\n"
          "Fidélité : chaque 11e nuit passée chez nous dans l'année est offerte !")
