@@ -1291,8 +1291,10 @@ class App(BaseHTTPRequestHandler):
                 if f.get("codes"):
                     err = __import__("sms_auto").enregistrer_codes(f)
                     msg = f"<p class=ko>❌ {html.escape(err)}</p>" if err else "<p class=ok>✅ Codes enregistrés. Les SMS partent tout seuls à partir de 14 h.</p>"
+                elif f.get("apercu") or f.get("client"):
+                    msg = f"<p class=ok>✅ {html.escape(__import__('sms_auto').bouton(f, r))}</p>"
                 else:
-                    envoyer_sms(r, num, txt); msg = f"<p class=ok>✅ SMS envoyé au {html.escape(num)}.</p>"
+                    envoyer_sms(r, num, txt); msg =f"<p class=ok>✅ SMS envoyé au {html.escape(num)}.</p>"
             except Exception as e: msg = f"<p class=ko>❌ SMS pas envoyé : {html.escape(str(e))[:200]}</p>"
         etat = ("<p class=ok>✅ httpSMS relié (téléphone " + html.escape(r.get("httpsms_de") or "?") + ")</p>") if r.get("httpsms_cle") else ("<p class=ok>✅ Application reliée</p><p><small>" + sms_diagnostic(r) + "</small></p>") if r.get("sms_login") and r.get("sms_mdp") else "<p class=ko>Application pas encore reliée : voir les Réglages (case 3).</p>"
         if r.get("httpsms_cle"):

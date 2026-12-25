@@ -8,6 +8,7 @@ import sms_clients as S
 
 DATA = "/data/sms"
 VERROU = threading.Lock()
+IVO = "+33660898417"
 LIMITE_MOIS = 200  # httpSMS gratuit
 
 def ch(n): return os.path.join(DATA, n)
@@ -117,11 +118,68 @@ def clients(auj=None):
         out.append((r, "attente" if manque else "pret", " ; ".join(manque), nums))
     return out
 
+# ----- Renvoi automatique des SMS refuses (Ivo, 25/12/2026) -----
+# Telephone en panne : UN seul SMS refuse sert d'essai toutes les 30 min.
+# Des qu'un SMS est bien parti (essai d'Ivo ou autre), tous les SMS refuses avant repartent au passage suivant.
+REFUS_MAX = 25   # par SMS : garde-fou
+def dernier_bon(r, env):
+    """Heure locale du dernier SMS bien parti du telephone de l'hotel, sinon datetime.min."""
+    import app as A
+    bons = [datetime.fromisoformat(e["quand"]) for e in env.values() if e.get("vu") and e.get("quand")]
+    try:
+        for m in A.etat_httpsms(r, IVO, 5):
+            if str(m.get("status")) in ("sent", "delivered"):
+                bons.append(datetime.fromisoformat(str(m["created_at"])[:19] + "+00:00").astimezone().replace(tzinfo=None))
+    except Exception: pass
+    return max(bons, default=datetime.min)
+def renvoi_permis(env, cle, bon, essai):
+    """essai : {"libre": bool} ; un seul SMS d'essai par passage tant que le telephone refuse."""
+    x = env.get(cle) or {}
+    if not x.get("refus") or x.get("ok"): return True
+    if x["refus"] >= REFUS_MAX: return False
+    if bon > datetime.fromisoformat(x["quand"]): return True
+    if not essai["libre"]: return False
+    essai["libre"] = False; return True
+
+# SMS retenus a la demande d'Ivo (« d'abord a moi ») : partent seulement avec le bouton vert de la page /sms.
+RETENUS = {"2026-12-25-140"}
+def retenu(x, nums):
+    return any(f"{x['ci'][:10]}-{n}" in RETENUS for n in nums) and x["id"] not in lire("liberes.json", [])
+
+def messages(x, nums, r, apercu=False):
+    """[(cle, texte)] : les SMS exacts. apercu : accepte un code lu il y a plus longtemps (envoye a Ivo seulement)."""
+    codes = lire("codes.json", {}); out = []
+    for n in nums:
+        cd = code_de(codes, n, x["co"][:10]); robot = code_robot(n, x["co"][:10])
+        if not cd and apercu: cd = robot = (lire("codes-robot.json", {}).get(str(n)) or {}).get("code", "")
+        if not cd: continue
+        # le code d'une chambre ouvre aussi le portail et la porte du haut (code lu par le robot = un seul code)
+        out.append((f"{x['id']}-{n}", texte(x["nom"], n, cd, cd if robot else codes.get("portail") or cd, r.get("wifi_code", ""), x["source"])))
+    return out
+
+def bouton(f, r):
+    """Boutons de la page /sms. apercu : les SMS exacts, a Ivo SEULEMENT. client : envoi reel tout de suite."""
+    import app as A
+    ident = f.get("apercu") or f.get("client")
+    with VERROU:
+        x, etat, detail, nums = next(((x, e, d, n) for x, e, d, n in clients() if x["id"] == ident), (None, "", "", []))
+        if not x or etat == "non": raise RuntimeError("réservation introuvable aujourd'hui")
+        if f.get("apercu"):
+            m = messages(x, nums, r, apercu=True)
+            if not m: raise RuntimeError("code de la porte pas encore connu")
+            for _, t in m + [("", S.texte_infos(x["source"]))]: A.envoyer_sms(r, IVO, t)
+            return f"{len(m) + 1} SMS envoyés à Ivo seulement (rien au client)."
+        if etat != "pret": raise RuntimeError(detail)
+        ecrire("liberes.json", (lire("liberes.json", []) + [x["id"]])[-200:])
+        env = lire("envoyes.json", {}); num = telephone(x["tel"]); m = messages(x, nums, r)
+        if len(m) == len(nums): m.append((f"{x['id']}-infos", S.texte_infos(x["source"])))
+        partis = sum(_envoyer_un(env, c, num, t, r, A.envoyer_sms) for c, t in m)
+        return f"{partis} SMS confiés au téléphone pour le client." if partis else "Rien à envoyer : les SMS sont déjà partis."
+
 def _envoyer_un(env, cle, num, txt, reglages_, envoi):
     x = env.get(cle) or {}
     if x.get("ok") or x.get("incertain") or x.get("essais", 0) >= 3: return False
-    # refuse par le telephone (ex. droit d'envoyer des SMS enleve) : pas parti, donc renvoye toutes les 30 min, 6 fois au plus
-    if x.get("refus") and (x["refus"] >= 6 or (datetime.now() - datetime.fromisoformat(x["quand"])).total_seconds() < 1800): return False
+    # refuse par le telephone : le renvoi est decide par renvoi_permis (voir tache)
     x["quand"] = datetime.now().isoformat(timespec="minutes"); x["num"] = num
     try:
         envoi(reglages_, num, txt); x["ok"] = True
@@ -140,6 +198,9 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
         # Codes a lire : clients du jour dont le SMS n'est pas parti et dont il ne manque QUE le code
         a_lire = sorted({str(n) for x, etat, detail, nums in liste if etat == "attente" and detail.startswith("code de la porte") for n in nums if not (env.get(f"{x['id']}-{n}") or {}).get("ok")})
         patience = demander_lecture(a_lire) if a_lire else False
+        bon = dernier_bon(r, env) if any(e.get("refus") and not e.get("ok") for e in env.values()) else datetime.min
+        refuses = [datetime.fromisoformat(e["quand"]) for e in env.values() if e.get("refus") and e.get("quand")]
+        essai = {"libre": not refuses or (maint - max(refuses)).total_seconds() >= 1740}
         for x, etat, detail, nums in liste:
             qui = (x["nom"] or x["entreprise"] or "?").strip()
             if etat == "attente":
@@ -149,15 +210,13 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
                 continue
             if etat != "pret" or maint.hour < S.HEURE_ENVOI: continue
             if age > 12: continue
-            codes = lire("codes.json", {}); num = telephone(x["tel"])
-            for n in nums:
-                cd = code_de(codes, n, x["co"][:10])
-                if not cd: continue
-                # le code d'une chambre ouvre aussi le portail et la porte du haut (code lu par le robot = un seul code)
-                t = texte(x["nom"], n, cd, cd if code_robot(n, x["co"][:10]) else codes.get("portail") or cd, r.get("wifi_code", ""), x["source"])
-                if _envoyer_un(env, f"{x['id']}-{n}", num, t, r, A.envoyer_sms): partis.append(f"{qui}, chambre {n}, {num}")
-            if all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums):
-                _envoyer_un(env, f"{x['id']}-infos", num, S.texte_infos(x["source"]), r, A.envoyer_sms)
+            if retenu(x, nums): continue
+            num = telephone(x["tel"])
+            for cle, t in messages(x, nums, r):
+                if renvoi_permis(env, cle, bon, essai) and _envoyer_un(env, cle, num, t, r, A.envoyer_sms): partis.append(f"{qui}, chambre {cle.rsplit('-', 1)[-1]}, {num}")
+            infos = f"{x['id']}-infos"
+            if all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums) and renvoi_permis(env, infos, bon, essai):
+                _envoyer_un(env, infos, num, S.texte_infos(x["source"]), r, A.envoyer_sms)
             for k in [f"{x['id']}-{n}" for n in nums] + [f"{x['id']}-infos"]:
                 e = env.get(k) or {}
                 if e.get("incertain") or e.get("essais", 0) >= 3: pb.append(f"{qui} : SMS peut-être pas parti ({e.get('erreur', '')})")
@@ -169,12 +228,17 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
             try: etats = [str(m.get("status")) for m in A.etat_httpsms(r, num, len(cles))]
             except Exception: continue
             if "failed" in etats or "expired" in etats:
-                pb.append(f"SMS PAS REÇU par le {num} : refusé par le téléphone de l'hôtel. Donnez le code au client par téléphone")
-                if len(etats) >= len(cles) and all(s == "failed" for s in etats):
+                tous = len(etats) >= len(cles) and all(s == "failed" for s in etats)
+                if not tous: pb.append(f"SMS PAS REÇU par le {num} : refusé par le téléphone de l'hôtel. Le Cœur le renvoie tout seul dès que le téléphone remarche ; en attendant, donnez le code au client")
+                if tous:
                     for k in cles: env[k].update(ok=False, refus=env[k].get("refus", 0) + 1)
             elif len(etats) >= len(cles) and all(s in ("sent", "delivered") for s in etats):
                 for k in cles: env[k]["vu"] = True
             elif all((maint - datetime.fromisoformat(env[k]["quand"])).total_seconds() > 1800 for k in cles): pb.append(f"SMS pas encore parti du téléphone de l'hôtel pour le {num}")
+        # texte toujours pareil tant que le SMS n'est pas bien parti (sinon un e-mail a Ivo a chaque renvoi)
+        for x, etat, detail, nums in liste:
+            if any((env.get(k) or {}).get("refus") and not env[k].get("vu") for k in [f"{x['id']}-{n}" for n in nums] + [f"{x['id']}-infos"]) and not retenu(x, nums):
+                pb.append(f"{(x['nom'] or x['entreprise'] or '?').strip()} : SMS refusé par le téléphone de l'hôtel. Le Cœur le renvoie tout seul dès que le téléphone remarche ; en attendant, donnez le code au client")
         ecrire("envoyes.json", env)
         mois = sum(1 for e in env.values() if e.get("ok") and e.get("quand", "")[:7] == auj[:7])
         if mois >= LIMITE_MOIS - 20: pb.append(f"{'bientôt ' if mois < LIMITE_MOIS else ''}{LIMITE_MOIS} SMS ce mois-ci : c'est la limite gratuite de httpSMS")
@@ -208,8 +272,13 @@ def cartes():
         faits = [k for k in env if k.startswith(x["id"] + "-") and env[k].get("ok")]
         rates = [k for k in env if k.startswith(x["id"] + "-") and env[k].get("refus") and not env[k].get("ok")]
         vus = [k for k in faits if env[k].get("vu")]
-        s = "❌ SMS PAS REÇU : refusé par le téléphone de l'hôtel, donnez le code au client" if rates else f"✅ {len(faits)} SMS bien parti(s)" if faits and len(vus) == len(faits) else f"🕑 {len(faits)} SMS confié(s) au téléphone, départ pas encore confirmé" if faits else {"pret": "🕑 prêt, part à partir de 14 h", "attente": "⚠️ " + detail, "non": "— pas de SMS : " + detail}[etat]
-        li += f"<li><b>{e(x['nom'] or x['entreprise'])}</b> {e(', '.join(map(str, nums)))}<br>{e(s)}</li>"
+        s = "✋ retenu : part seulement avec le bouton vert" if etat == "pret" and retenu(x, nums) else "❌ SMS PAS REÇU : refusé par le téléphone de l'hôtel. Renvoi automatique dès qu'il remarche ; en attendant, donnez le code au client" if rates else f"✅ {len(faits)} SMS bien parti(s)" if faits and len(vus) == len(faits) else f"🕑 {len(faits)} SMS confié(s) au téléphone, départ pas encore confirmé" if faits else {"pret": "🕑 prêt, part à partir de 14 h", "attente": "⚠️ " + detail, "non": "— pas de SMS : " + detail}[etat]
+        li += f"<li><b>{e(x['nom'] or x['entreprise'])}</b> {e(', '.join(map(str, nums)))}<br>{e(s)}"
+        if etat != "non" and nums:
+            ch_ = e(', '.join(map(str, nums)))
+            li += f"<form method=post><input type=hidden name=apercu value='{e(x['id'])}'><button>👀 M'envoyer ce SMS à moi (Ivo) – chambre {ch_}</button></form>"
+            if etat == "pret" and len(faits) < len(nums) + 1: li += f"<form method=post><input type=hidden name=client value='{e(x['id'])}'><button class=vert>📨 Envoyer au client – chambre {ch_}</button></form>"
+        li += "</li>"
     ok = bool(c.get("portail")) and c.get("jusqu", "") >= date.today().isoformat()
     par = " ".join(f"{k}={v}" for k, v in (c.get("chambres") or {}).items())
     return (f"<div class=carte><h2>Clients d'aujourd'hui</h2><ul>{li or '<li>aucune arrivée</li>'}</ul></div>"
