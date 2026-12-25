@@ -48,7 +48,7 @@ def recevoir_lecture(f):
     with VERROU:
         l = lire("codes-robot.json", {}); mnt = datetime.now().isoformat(timespec="seconds")
         dem = [str(x) for x in f.get("demandes") or []]
-        for n in dem: l.pop(n, None)
+        # une lecture ratee n'efface plus le code lu plus tot (voir code_robot)
         for c in (f.get("codes") or [])[:40]:
             n, code, j = str(c.get("chambre", "")), str(c.get("code", "")), str(c.get("jusqu", ""))
             if re.fullmatch(r"\d{3}", n) and re.fullmatch(r"\d{4}", code) and re.fullmatch(r"\d{4}-\d\d-\d\d", j): l[n] = {"code": code, "jusqu": j, "lu": mnt}
@@ -56,7 +56,22 @@ def recevoir_lecture(f):
         d = lire("lecture.json", {}); d.update({"recu": mnt, "lus": len(f.get("codes") or []), "erreurs": [str(x)[:120] for x in (f.get("erreurs") or [])[:20]]}); ecrire("lecture.json", d)
 def code_robot(chambre, co):
     x = lire("codes-robot.json", {}).get(str(chambre)) or {}
-    return x["code"] if x and _min(x["lu"]) <= FRAIS and co <= x["jusqu"] else ""
+    if not x or co > x["jusqu"]: return ""
+    if _min(x["lu"]) <= FRAIS: return x["code"]
+    # Lock Manager illisible (ecran verrouille, programme en panne) : on garde le code lu plus tot LE MEME JOUR (Ivo, 25/12/2026 : envoyer a tous)
+    d = lire("lecture.json", {}); rate = [e for e in d.get("erreurs", []) if e.startswith(str(chambre)) or e.startswith("general")]
+    return x["code"] if x["lu"][:10] == date.today().isoformat() and rate and (d.get("recu") or "") > x["lu"] else ""
+# Code perdu par une lecture ratee : repris dans l'apercu envoye a Ivo le jour meme (« date-chambre », une fois ; la chambre etait « prete », donc code valable jusqu'au depart)
+REPRISES = {"2026-12-25-140"}
+def reprendre(r):
+    import app as A
+    auj = date.today().isoformat(); l = lire("codes-robot.json", {})
+    for n in [x[11:] for x in REPRISES if x[:10] == auj and x[11:] not in l]:
+        co = next((x["co"][:10] for x, _, _, nums in clients() if int(n) in [int(k) for k in nums]), "")
+        for m in A.etat_httpsms(r, IVO, 20) if co else []:
+            t = str(m.get("content") or ""); c = re.search(r"Votre code : (\d{4})(?:V| puis V)", t)
+            if str(m.get("created_at"))[:10] == auj and re.search(rf"[Vv]otre chambre : {n},", t) and c:
+                l[n] = {"code": c[1], "jusqu": co, "lu": datetime.now().isoformat(timespec="seconds")}; ecrire("codes-robot.json", l); break
 def pourquoi(n):
     """Pourquoi le robot n'a pas donne le code de cette chambre (pour prevenir Ivo clairement)."""
     x = lire("codes-robot.json", {}).get(str(n))
@@ -184,6 +199,8 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
     with VERROU:
         maint = datetime.now(); d = lire("arrivees.json", {}); pb, partis = [], []
         age = (time.time() - d.get("recu", 0)) / 3600
+        try: reprendre(r)
+        except Exception as x: pb.append(f"code non repris ({str(x)[:60]})")
         env = lire("envoyes.json", {}); liste = clients()
         # Codes a lire : clients du jour dont le SMS n'est pas parti et dont il ne manque QUE le code
         a_lire = sorted({str(n) for x, etat, detail, nums in liste if etat == "attente" and detail.startswith("code de la porte") for n in nums if not (env.get(f"{x['id']}-{n}") or {}).get("ok")})
