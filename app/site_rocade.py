@@ -62,7 +62,7 @@ def e(x): return html.escape(str(x), quote=True)
 def img(nom, alt, vite=False, tailles="100vw"):
     return (f'<img src="/photos/{nom}.jpg" srcset="/photos/{nom}-p.jpg 800w, /photos/{nom}.jpg 1600w" sizes="{tailles}" alt="{e(alt)}" ' + ('fetchpriority="high"' if vite else 'loading="lazy"') + ">")
 
-VERSION = "20261226b"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
+VERSION = "20261226c"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
 def tete(l, t, titre=None):
     noindex = '<meta name="robots" content="noindex,nofollow">' if ESSAI else ""
     return (f'<!DOCTYPE html><html lang="{l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'

@@ -20,19 +20,19 @@ h2{font-size:clamp(34px,5vw,68px)}h3{font-size:clamp(24px,2.2vw,32px)}
 .haut a:not(.bt):hover{text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:2px}.haut .l{display:flex;gap:4px}.haut .l a{padding:10px 7px}.haut .l a[aria-current]{text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:2px}
 
 /* Le ciel vivant */
-.scene{position:relative;height:max(100svh,700px);max-height:1080px;overflow:clip;color:#fff;background:linear-gradient(#1463c8,#8cc4f7)}
-body:has(.essai) .scene{height:max(100svh - 38px,700px)}
+.scene{position:relative;height:max(100svh,660px);max-height:1080px;overflow:clip;color:#fff;background:linear-gradient(#1463c8,#8cc4f7)}
+body:has(.essai) .scene{height:max(100svh - 38px,640px)}
 .scene canvas{position:absolute;inset:0;width:100%;height:100%}
-.hotel{position:absolute;bottom:0;left:50%;width:max(100%,1180px);translate:-50% 0;aspect-ratio:1280/644}
+.hotel{position:absolute;bottom:min(0px,(100svh - 56.25vw)*.62);left:50%;width:max(100%,1180px);translate:-50% 0;aspect-ratio:1280/644}
 .hotel img{mask:url(/site/toit.webp) 0 0/100% 100% no-repeat;-webkit-mask:url(/site/toit.webp) 0 0/100% 100% no-repeat;
  filter:brightness(calc(1 - .74*var(--n))) saturate(calc(1 - .35*var(--n))) }
 .hotel svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}.hotel .feux{opacity:var(--n);mix-blend-mode:color-dodge}.hotel .lueur{opacity:var(--n);mix-blend-mode:screen}
 .arc{fill:none;stroke:color-mix(in oklab,#5d6b80,#8fe3ff calc(100%*var(--n)));stroke-width:3.5}.arc.fin{stroke:color-mix(in oklab,#5d6b80,#24406e calc(100%*var(--n)));stroke-width:1.6}
 .signe{fill:color-mix(in oklab,#1c62b8,#d9f6ff calc(100%*var(--n)));font:800 57px Bricolage,Arial,sans-serif}.etoile{fill:color-mix(in oklab,#1b2fae,#9fe6ff calc(100%*var(--n)))}
 .eclat{filter:drop-shadow(0 0 calc(5px*var(--n)) #38b6ff) drop-shadow(0 0 calc(20px*var(--n)) #0a84ff)}
-.mots{position:absolute;z-index:3;left:var(--marge);top:clamp(92px,13svh,136px);width:min(46vw,680px)}
-h1{font-size:clamp(44px,6.1vw,94px);font-weight:750;line-height:.94;letter-spacing:-.04em}.mots p{margin-top:20px;font-size:clamp(18px,1.5vw,22px);max-width:28em;font-weight:500}
-.heure{position:absolute;z-index:3;right:var(--marge);top:clamp(92px,13svh,136px);width:min(27vw,350px)}
+.mots{position:absolute;z-index:3;left:var(--marge);top:clamp(84px,12svh,136px);width:min(46vw,680px)}
+h1{font-size:clamp(44px,min(6.1vw,10svh),94px);font-weight:750;line-height:.94;letter-spacing:-.04em}.mots p{margin-top:clamp(12px,1.8svh,20px);font-size:clamp(18px,min(1.5vw,2.4svh),22px);max-width:34em;font-weight:500}
+.heure{position:absolute;z-index:3;right:var(--marge);top:clamp(84px,12svh,136px);width:min(27vw,350px)}
 .heure label{font-weight:600;display:block}.heure output{display:block;font-size:clamp(44px,4.6vw,68px);font-weight:750;line-height:1;letter-spacing:-.04em;margin:6px 0 4px;font-variant-numeric:tabular-nums}
 .heure p{min-height:3.1em;font-weight:500;font-size:17px;line-height:1.35;margin-top:4px;text-wrap:pretty}
 input[type=range]{appearance:none;width:100%;height:44px;margin:0;background:none;cursor:grab;touch-action:pan-y}input[type=range]:active{cursor:grabbing}

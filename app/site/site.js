@@ -66,7 +66,7 @@ o+=(H(gl_FragCoord.xy)-.5)/255.;gl_FragColor=vec4(o,1.);}`;
   }else cv.remove();
  }else cv.remove();
  let vu=true,actif=0,avant=0;
- const tour=t=>{actif=0;if(t-avant>30||h!==cible){avant=t;if(Math.abs(cible-h)>.01){h=calme.matches?cible:h+(cible-h)*.14;pose()}else if(h!==cible){h=cible;pose()}dessine(t)}if(vu&&!document.hidden&&(!calme.matches||h!==cible))lance()};
+ const tour=t=>{actif=0;if(t-avant>30||h!==cible){const dt=Math.min(1200,t-avant);avant=t;if(Math.abs(cible-h)>.01){h=calme.matches?cible:h+(cible-h)*(1-Math.exp(-dt/210));pose()}else if(h!==cible){h=cible;pose()}dessine(t)}if(vu&&!document.hidden&&(!calme.matches||h!==cible))lance()};
  const lance=()=>{if(!actif)actif=requestAnimationFrame(tour)};
  new IntersectionObserver(e=>{vu=e[0].isIntersecting;if(vu)lance()}).observe(cv.parentElement);
  document.addEventListener('visibilitychange',lance);r.addEventListener('input',()=>{lit();lance()});lance();
