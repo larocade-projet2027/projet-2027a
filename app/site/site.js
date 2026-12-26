@@ -14,6 +14,7 @@ if(du){
  pans.forEach(p=>p.querySelector('h3 button').addEventListener('click',()=>ouvre(p)));ouvre(pans[0]);
  const nb=n=>{ad.value=n;$$('.nb button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n==n));const c=$('.cinq');c.hidden=n<5};
  $$('.nb button').forEach(b=>b.addEventListener('click',()=>{const n=+b.dataset.n;nb(n);ouvre(pans.find(p=>+p.dataset.p>=n)||pans.at(-1))}));
+ const bas=$('.bas');new IntersectionObserver(x=>bas.classList.toggle('cache',x[0].isIntersecting),{threshold:1}).observe($('#resa .bt'));
  ad.addEventListener('change',()=>nb(+ad.value));nb(+ad.value);
 }
 // ---------- Ciel vivant au-dessus de l'hotel : vraie heure et vraie saison de Pamiers ----------

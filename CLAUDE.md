@@ -119,3 +119,4 @@
 - Réservation rapide (Ce soir / Demain / Ce week-end), panneaux des chambres selon le nombre de personnes, fond qui suit le défilement. Sans JavaScript ni WebGL, tout reste lisible et réservable.
 - Après un changement de `site.css` ou `site.js` : changer `VERSION` dans `site_rocade.py`.
 - Toujours `ESSAI = True` : rien sur hotelrocade.com sans l'accord d'Ivo. Pas de photo de la piscine ni des plats : à demander à Ivo. Ne jamais mettre de faux avis.
+- Téléphone D'ABORD (Ivo, 26/12 : plus de 70 % des clients réservent en route, au dernier moment) : titre, hôtel et réservation doivent tenir sur le premier écran d'un téléphone, avec un gros bouton « Ce soir » et l'appel en une touche. À revérifier à chaque changement du site.

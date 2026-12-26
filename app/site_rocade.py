@@ -62,7 +62,7 @@ def e(x): return html.escape(str(x), quote=True)
 def img(nom, alt, vite=False, tailles="100vw"):
     return (f'<img src="/photos/{nom}.jpg" srcset="/photos/{nom}-p.jpg 800w, /photos/{nom}.jpg 1600w" sizes="{tailles}" alt="{e(alt)}" ' + ('fetchpriority="high"' if vite else 'loading="lazy"') + ">")
 
-VERSION = "20261226c"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
+VERSION = "20261226d"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
 def tete(l, t, titre=None):
     noindex = '<meta name="robots" content="noindex,nofollow">' if ESSAI else ""
     return (f'<!DOCTYPE html><html lang="{l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
@@ -97,7 +97,7 @@ def accueil(l="fr"):
                    for i, ((nom, p, prix, d), pers) in enumerate(zip(t["ch"], (2, 2, 3, 4))))
     etapes = "".join(f'<li><time datetime="{iso}">{e(h)}</time><div><h3>{e(a)}</h3><p>{e(b)}</p>' + (f'<a class="bt clair" href="tel:{TEL_LIEN}">{e(t["tab"])}</a>' if table else "") + "</div>"
                      + (f'<div class="im">{img(p, a, tailles="(max-width:760px) 100vw, 40vw")}</div>' if p else "") + "</li>" for iso, h, a, b, p, table in t["et"])
-    return tete(l, t) + f'''<header class="haut"><b>Hôtel La Rocade</b><nav><a href="#chambres">{e(n[0])}</a><a href="#soiree">{e(t["navs"])}</a><a href="#etape">{e(n[2])}</a><a href="#venir">{e(n[3])}</a></nav><span class="l">{langues}</span><a class="bt clair" href="tel:{TEL_LIEN}">{TEL}</a></header>
+    return tete(l, t) + f'''<header class="haut"><b>Hôtel La Rocade</b><nav><a href="#chambres">{e(n[0])}</a><a href="#soiree">{e(t["navs"])}</a><a href="#etape">{e(n[2])}</a><a href="#venir">{e(n[3])}</a></nav><span class="l">{langues}</span><a class="bt clair" href="tel:{TEL_LIEN}" aria-label="{e(t["appeler"])} {TEL}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02z"/></svg>{TEL}</a></header>
 <main><section class="scene"><canvas id="ciel" aria-hidden="true"></canvas><div class="mots"><h1>{e(t["h1"])}</h1><p>{e(t["intro"])}</p></div>
 <div class="heure"><label for="h">{e(t["heure"])}</label><output id="hs" for="h">19 h</output><input id="h" type="range" min="0" max="23.5" step="0.5" value="19" data-m="{e(json.dumps(t["msg"], ensure_ascii=False))}"><p id="hm" aria-live="polite">{e(t["msg"][4][1])}</p></div>
 <div class="hotel">{img("ciel", t["alt"][0], True)}{NUIT}</div>
