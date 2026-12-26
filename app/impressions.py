@@ -21,6 +21,11 @@ MOT_CLE = "IMPRIMANTE"
 PAMIERS = "DESKTOP-K6P91AR"
 # poste (nom Windows) -> nom lisible ; La Rocade passe par le pont (pont-serveur.ps1), les autres par imprimante.ps1
 POSTES = {PAMIERS: "La Rocade (Pamiers)", "HOTELMETAIRIE": "La Métairie réception", "DESKTOP-TKO2OLM": "La Métairie 1er étage"}
+# 26/12/2026 (Ivo) : 5 imprimantes prevues a La Rocade. La 1re est la Brother du bureau (PAMIERS ci-dessus) ; ces 4-la n'ont pas d'ordinateur :
+# le Coeur leur parle directement (impression_directe.py). Volontairement HORS de POSTES : personne ne peut s'inscrire a leur place.
+DIRECTES = {"ROCADE-FACTURES": "La Rocade réception (factures)", "ROCADE-TICKETS-RECEPTION": "La Rocade réception (tickets)",
+            "ROCADE-TICKETS-BAR": "La Rocade bar (tickets)", "ROCADE-5": "La Rocade 5e imprimante"}
+NOMS = {**POSTES, **DIRECTES}
 POSTES_F = os.path.join(DOSSIER, "postes.json")
 EXPEDITEURS = {"pic09100@gmail.com", "cordes81170@gmail.com", "81170cordes@gmail.com", "hotellarocade@gmail.com",
                "comptabilite.larocade@gmail.com", "75sopea@gmail.com", "maseho81170@gmail.com"}
@@ -72,7 +77,9 @@ def expediteur_sur(msg):
 def destination(objet):
     """Quelle imprimante ? d'apres l'objet de l'e-mail. None si on ne comprend pas."""
     o = " " + re.sub(r"[^A-Z0-9]+", " ", sans_accents(objet).upper()) + " "
-    if " ROCADE " in o or " PAMIERS " in o: return PAMIERS
+    if " ROCADE " in o or " PAMIERS " in o:
+        if " RECEPTION " in o and "ROCADE-FACTURES" in lire(os.path.join(DOSSIER, "directe.json"), {}): return "ROCADE-FACTURES"
+        return PAMIERS
     if " METAIRIE " in o or " CORDES " in o:
         if re.search(r" (ETAGE|HAUT|1ER|PREMIER|1 ER) ", o): return "DESKTOP-TKO2OLM"
         if re.search(r" (RECEPTION|BAS|REZ|ACCUEIL) ", o): return "HOTELMETAIRIE"
@@ -223,7 +230,7 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
         if any(t["etat"] in ("a_imprimer", "envoi_direct") for t in ts) or all(t.get("annonce") for t in ts): continue
         ok = [t for t in ts if t["etat"] == "imprime"]; ko = [t for t in ts if t["etat"] == "erreur"]
         lignes = [f"✅ {t['nom']}" + (f" ({t['copies']} exemplaires)" if t["copies"] > 1 else "") for t in ok] + [f"❌ {t['nom']} : {t['info']}" for t in ko]
-        lieu = POSTES.get(ts[0].get("poste") if "poste" in ts[0] else PAMIERS, "imprimante inconnue")
+        lieu = NOMS.get(ts[0].get("poste") if "poste" in ts[0] else PAMIERS, "imprimante inconnue")
         sujet = (f"✅ Imprimé — {lieu}" if not ko else f"⚠️ Impression {lieu} : pas tout imprimé") + f" ({len(ok)} document{'s' if len(ok) > 1 else ''})"
         if ts[0].get("poste") == "": sujet = "⚠️ Impression : je n'ai pas compris sur quelle imprimante"
         try:
@@ -244,9 +251,9 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
     ps = postes()
     def pourquoi(t):
         pc = poste_de(t); vu = (ps.get(pc) or {}).get("vu")
-        if pc != PAMIERS and (not vu or time.time() - vu > 600): return " — l'ordinateur ne répond pas (éteint, en veille ou pas encore équipé)"
+        if pc in POSTES and pc != PAMIERS and (not vu or time.time() - vu > 600): return " — l'ordinateur ne répond pas (éteint, en veille ou pas encore équipé)"
         return f" ({t['info']})" if t.get("info") else ""
-    signaler("impressions", [f"{POSTES.get(poste_de(t), '?')} : « {t['nom']} » attend depuis {int((time.time() - t['recu']) / 60)} min{pourquoi(t)}" for t in vieux],
+    signaler("impressions", [f"{NOMS.get(poste_de(t), '?')} : « {t['nom']} » attend depuis {int((time.time() - t['recu']) / 60)} min{pourquoi(t)}" for t in vieux],
              r, "documents pas encore imprimés",
              "Le Cœur réessaie tout seul. Vérifiez que l'ordinateur est allumé (pas en veille) et que l'imprimante a du papier et n'affiche pas d'erreur.")
     # Menage : PDF imprimes gardes 7 jours
