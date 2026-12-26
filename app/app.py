@@ -5,6 +5,7 @@ import hashlib, hmac, html, json, os, re, secrets, smtplib, ssl, time, urllib.er
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading as _th
+VERROU_GMX_COMPTE = _th.Lock()
 VERROU_PEC = _th.Lock()  # 14/12/2026 : une seule creation 115 / Departement a la fois
 
 DATA = "/data"
@@ -535,7 +536,7 @@ class App(BaseHTTPRequestHandler):
             cc = lire(os.path.join(DATA, "codes-chambres.json"), {})
             chs["codes_portes"] = {"fait_le": cc.get("fait_le"), "robot": (cc.get("robot") or {}).get("etat"), "journal": (cc.get("robot") or {}).get("journal", [])[-3:],
                                    "ordre_en_attente": (lire(os.path.join(DATA, "codes-ordre.json"), {}).get("en_attente") or {}).get("id")}
-            return self.envoyer(200, json.dumps({"ok": True, "site_rocade": __import__("site_rocade").ETAT, "channex": __import__("passerelle").etat(lire(REGLAGES, {})), "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", [])), "departs_claude": lire(os.path.join(DATA, "pec", "departs-claude.json"), {})}, "problemes": e.get("problemes", []), "version": e.get("version"), "recherche_gmx": __import__("recherche_gmx").etat(), "fichier_pamiers": __import__("recherche_fichier").etat(),
+            return self.envoyer(200, json.dumps({"ok": True, "site_rocade": __import__("site_rocade").ETAT, "channex": __import__("passerelle").etat(lire(REGLAGES, {})), "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", [])), "departs_claude": lire(os.path.join(DATA, "pec", "departs-claude.json"), {})}, "problemes": e.get("problemes", []), "version": e.get("version"), "gmx": __import__("gmx").etat(lire(REGLAGES, {})), "recherche_gmx": __import__("recherche_gmx").etat(), "fichier_pamiers": __import__("recherche_fichier").etat(),
                                                  "imprimantes_metairie": __import__("impressions").resume(), "restaurant_demo": __import__("restaurant").etat_demo(), "sms_clients": __import__("sms_auto").resume(), "lien_pages": __import__("partage_pages").resume(),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
@@ -839,10 +840,20 @@ class App(BaseHTTPRequestHandler):
             f = json.loads(self.corps_brut(5000000) or b"{}")
             n = T.recevoir_gmx(str(f.get("boite", "GMX"))[:80], str(f.get("brut", "")))
             return J({"ok": True, "recus": n})
+        if ch == "/api/pont/gmx-compte":
+            # 26/12/2026 (accord d'Ivo) : le pont transmet UNE fois le compte GMX deja enregistre a Pamiers ; essaye puis garde ici
+            import gmx as GX
+            with VERROU_GMX_COMPTE:
+                if not GX.voulu(reglages()): return J({"voulu": False})
+                if m != "POST": return J({"voulu": True})
+                def garder(l):
+                    rr = lire(REGLAGES, {}); rr["gmx_comptes"] = l; ecrire(REGLAGES, rr)
+                return J(GX.recevoir(json.loads(self.corps_brut(20000) or b"{}").get("comptes"), garder))
         if ch == "/api/pont/gmx-chercher":
             # 20/12/2026 : recherche GMX demandee par Claude (app/recherches/gmx.json) ; le resultat revient en POST
             import recherche_gmx as G
             if m == "POST": return J(G.recevoir(reglages(), json.loads(self.corps_brut(60000000) or b"{}")))
+            if __import__("gmx").pret(reglages()): return J({})  # le Coeur la fait lui-meme
             return J(G.demande())
         if ch == "/api/pont/fichier":
             # 21/12/2026 : fichier de Pamiers demande par Claude (app/recherches/fichier.json) ; le contenu revient en POST

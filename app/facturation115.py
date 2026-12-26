@@ -10,7 +10,7 @@
 #   3. un seul PDF avec toutes les factures (verifie : chaque numero present) ;
 #   4. l'envoi part de la boite GMX de l'hotel par le pont de Pamiers (data\envois\*.envoi), jamais deux fois.
 # Au moindre doute : RIEN n'est cree ni envoye, Ivo recoit un e-mail, et l'ancienne tache de Claude (08 h 41) reste le secours.
-import io, json, os, re, sys, urllib.parse, urllib.request
+import io, json, os, re, sys, threading, time, urllib.parse, urllib.request
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor"))
@@ -225,13 +225,49 @@ def tache(r, mode, envoyer_mail, pour_ivo):
 
 
 # ---------- Pont (ordinateur de Pamiers) ----------
+VERROU = threading.Lock()
+CONTACT = [time.time()]  # dernier passage du pont (au demarrage du serveur : on lui laisse 10 minutes)
+
+
+def secours(r, envoyer_mail, pour_ivo):
+    """26/12/2026 : Pamiers eteint (pont absent depuis plus de 10 min) -> le Coeur envoie lui-meme les factures 115 du jour par GMX.
+    Jamais deux fois : l'etat change AVANT l'envoi, et le pont range ensuite la preuve dans envois\\envoyes (lue par l'ancienne tache)."""
+    import gmx
+    nom = nom_envoi(date.today()); fj = os.path.join(DOSSIER, nom + ".json")
+    with VERROU:
+        j = lire(fj, None)
+        if not j or j.get("etat") != "a_deposer" or time.time() - CONTACT[0] < 600 or not gmx.pret(r): return ""
+        dest = [x.strip() for x in (r.get("dest_115") or "").split(",") if "@" in x]
+        pdf = pdf_pour_pont(nom)
+        import hashlib
+        if not dest or not pdf or hashlib.sha256(pdf).hexdigest() != j.get("sha"): return "factures 115 : destinataire ou PDF manquant, rien envoyé"
+        j["envoi"]["a"], j["envoi"]["cc"] = dest[:1], dest[1:]
+        j["etat"] = "envoi_coeur"; ecrire(fj, j)
+    try: gmx.envoyer(r, dest[:1], dest[1:], j["envoi"]["objet"], j["envoi"]["texte"], pdf, j["pdf_nom"], r["gmail_adresse"])
+    except gmx.PasConnecte as x:
+        j["etat"] = "a_deposer"; ecrire(fj, j); return f"factures 115 : GMX pas joignable, rien envoyé, nouvel essai dans 5 min ({x})"
+    except Exception as x:
+        etat_du_pont(nom, f"ERREUR envoi par le Cœur ({type(x).__name__}) : vérifiez dans comptabilite.larocade si la copie est arrivée avant de renvoyer", r, envoyer_mail, pour_ivo)
+        return "⚠️ factures 115 : envoi par le Cœur pas confirmé"
+    j["marquer_pamiers"] = True; ecrire(fj, j)
+    etat_du_pont(nom, f"ENVOYE {datetime.now():%d/%m/%Y %H:%M:%S} par le Cœur, sans l'ordinateur de Pamiers", r, envoyer_mail, pour_ivo)
+    return "✅ factures 115 envoyées par le Cœur (Pamiers éteint)"
+
+
 def envois_pour_pont():
+    with VERROU:
+        CONTACT[0] = time.time(); return _envois_pour_pont()
+
+
+def _envois_pour_pont():
     out = []
     if not os.path.isdir(DOSSIER): return out
     for f in sorted(os.listdir(DOSSIER)):
         if not f.endswith(".json"): continue
         j = lire(os.path.join(DOSSIER, f), {})
-        if j.get("etat") in ("a_deposer", "depose"):
+        if j.get("marquer_pamiers"):
+            out.append({"nom": j["nom"], "etat": "envoye_coeur", "resultat": j.get("resultat", "ENVOYE par le Coeur"), "envoi_texte": json.dumps(j["envoi"], ensure_ascii=False)})
+        elif j.get("etat") in ("a_deposer", "depose"):
             out.append({"nom": j["nom"], "etat": j["etat"], "pdf_nom": j["pdf_nom"], "sha": j["sha"],
                         "envoi_texte": json.dumps(j["envoi"], ensure_ascii=False)})
     return out
@@ -248,7 +284,8 @@ def etat_du_pont(nom, etat, r, envoyer_mail, pour_ivo):
     fj = os.path.join(DOSSIER, (nom or "x") + ".json")
     if not re.fullmatch(r"[\w\-]+", nom or "") or not os.path.exists(fj): return False
     j = lire(fj, {}); etat = str(etat or "")[:300]
-    if etat == "depose": j["etat"] = "depose"
+    if etat == "marque": j.pop("marquer_pamiers", None)
+    elif etat == "depose": j["etat"] = "depose"
     elif etat.startswith("ENVOYE"):
         j["etat"] = "envoye"; j["resultat"] = etat
         lig = "\n".join(f"- {f['numero']} : {f['titre']} — {f['total']:.2f} €" for f in j.get("factures", []))

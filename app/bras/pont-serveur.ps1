@@ -5,7 +5,7 @@
 #  3. Controle automatique : si le logiciel du menu de Pamiers ne repond plus, il est relance.
 # Lance et surveille par le gardien (accueil-gardien.ps1) toutes les 30 secondes ; une seule copie tourne a la fois.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-24b'
+$VERSION = '2026-12-26a'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $LOCAL = 'http://localhost:8765'
 $root = 'C:\CommandeQR'
@@ -168,6 +168,25 @@ function Gmx() {
   $f2 = Join-Path $data 'gmx-boites.json'
   if (Test-Path $f2) { $j = Get-Content $f2 -Raw -Encoding UTF8 | ConvertFrom-Json; foreach ($b in @($j)) { if ($b.expediteur -and $b.motdepasse) { $boites += , $b } } }
   foreach ($c in $boites) { try { Gmx-Boite $c } catch { Log ('ERREUR GMX ' + $c.expediteur + ' : ' + $_.Exception.Message) } }
+}
+# 26/12/2026 (accord d'Ivo) : le compte GMX deja enregistre ici est transmis UNE fois au Coeur (HTTPS + cle du pont),
+# pour qu'il lise GMX sans cet ordinateur. Seulement si le Coeur le demande ; le mot de passe n'est jamais ecrit dans le journal.
+function Gmx-Compte() {
+  if (-not ((Serveur-Get '/api/pont/gmx-compte' | ConvertFrom-Json).voulu)) { return }
+  $l = @(); $vus = @()
+  foreach ($n in @('envoi-gmail.json', 'gmx-boites.json')) {
+    $f = Join-Path $data $n
+    if (-not (Test-Path $f)) { continue }
+    $j = Get-Content $f -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($c in @($j)) {
+      if (-not $c.motdepasse -or ([string]$c.expediteur -notmatch '@gmx\.') -or ($vus -contains [string]$c.expediteur)) { continue }
+      $vus += [string]$c.expediteur
+      $l += , @{ adresse = [string]$c.expediteur; motdepasse = (New-Object Net.NetworkCredential('', (ConvertTo-SecureString ([string]$c.motdepasse)))).Password }
+    }
+  }
+  if ($l.Count -eq 0) { Log 'Compte GMX demande par le Coeur : aucun compte enregistre ici'; return }
+  $rep = Serveur-Post '/api/pont/gmx-compte' $utf8.GetBytes((@{ comptes = $l } | ConvertTo-Json -Depth 4 -Compress)) | ConvertFrom-Json
+  Log ('Compte GMX transmis au Coeur : accepte = ' + [string]$rep.ok)
 }
 function Gmx-Boite($c) {
   $mdp = (New-Object Net.NetworkCredential('', (ConvertTo-SecureString ([string]$c.motdepasse)))).Password
@@ -462,6 +481,14 @@ function Envois-Serveur() {
     if ($null -eq $j -or ([string]$j.nom) -notmatch '^[\w\-]+$') { continue }
     $nom = [string]$j.nom
     $fenv = Join-Path $ed ($nom + '.envoi'); $res = Join-Path $ed ($nom + '.resultat.txt')
+    if ([string]$j.etat -eq 'envoye_coeur') {
+      # 26/12/2026 : deja envoye par le Coeur pendant que cet ordinateur etait eteint -> preuve rangee ici, jamais renvoye
+      $okd = Join-Path $ed 'envoyes'; if (-not (Test-Path $okd)) { New-Item -ItemType Directory -Path $okd | Out-Null }
+      [IO.File]::WriteAllText((Join-Path $okd ((Get-Date).ToString('yyyy-MM-dd_HHmmss') + '_' + $nom + '.envoi')), [string]$j.envoi_texte, $utf8)
+      [IO.File]::WriteAllText($res, [string]$j.resultat, $utf8)
+      $null = Serveur-Post '/api/pont/envois-etat' $utf8.GetBytes((@{ nom = $nom; etat = 'marque' } | ConvertTo-Json -Compress))
+      Log ('Envoi ' + $nom + ' : deja envoye par le Coeur, preuve rangee'); continue
+    }
     $dejaEnvoye = @(Get-ChildItem -Path (Join-Path $ed 'envoyes') -Filter ('*_' + $nom + '.envoi') -File -ErrorAction SilentlyContinue).Count -gt 0
     if ([string]$j.etat -eq 'a_deposer') {
       if ($dejaEnvoye -or (Test-Path $fenv) -or (Test-Path $res)) {
@@ -577,6 +604,7 @@ while ($true) {
     }
     if ($tour % 60 -eq 3 -and $env:COEUR_FOND -ne '1') { try { Arrivees } catch { Log ('ERREUR arrivees : ' + $_.Exception.Message) } }
     if ($tour % 1440 -eq 9) { try { Gmx } catch { Log ('ERREUR GMX : ' + $_.Exception.Message) } }
+    if ($tour % 120 -eq 5) { try { Gmx-Compte } catch { Log ('ERREUR compte GMX : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 2) { try { Gmx-Chercher } catch { Log ('ERREUR recherche GMX : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 3) { try { Fichier-Envoyer } catch { Log ('ERREUR fichier demande : ' + $_.Exception.Message) } }
     if ($tour % 6 -eq 4) { try { Copier-Pdf } catch { Log ('ERREUR copie PDF : ' + $_.Exception.Message) } }

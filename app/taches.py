@@ -44,6 +44,7 @@ TACHES = [
     ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi (robot relancé si besoin)", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20", "16:20"], "reel"),
     ("telsms", "Téléphone SMS de l'hôtel (httpSMS) : relié, allumé, SMS bien partis — contrôle 4 fois par jour", lambda d: True, ["08:57", "12:57", "17:57", "19:42"], "reel"),
     ("smsclients", "SMS aux clients du jour (chambre, code, infos) : envoi à partir de 14 h, contrôle dès 9 h", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(9, 23) for m in (4, 14, 24, 34, 44, 54)], "reel"),
+    ("gmx", "Boîtes GMX lues directement par le Cœur, sans ordinateur (toutes les 15 min) + secours d'envoi des factures 115", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in range(0, 60, 5)], "reel"),
     ("impressions", "Imprimante Rocade : e-mails « IMPRIMANTE ROCADE » lus et PDF imprimés sur la Brother de Pamiers (toutes les 2 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in range(1, 60, 2)], "reel"),
 ]
 
@@ -304,15 +305,24 @@ def recevoir_gmx(boite, brut):
     """Decoupe la reponse IMAP (FETCH des en-tetes) envoyee par le pont et garde les e-mails a traiter."""
     brut = brut.replace("\r\n", "\n")
     blocs = re.split(r"\n\* \d+ FETCH[^\n]*\{\d+\}\n", "\n" + brut)[1:]
-    att = lire(GMX_ATTENTE, []); ids = {a["id"] for a in att}; n = 0
+    items = []
     for b in blocs:
         entete = b.split("\n\n")[0]
         h = email.message_from_string(entete)
         mid = (h.get("Message-ID") or "").strip() or (dec(h.get("Subject")) + h.get("Date", ""))
-        if mid in ids: continue
-        ids.add(mid); n += 1
-        att.append({"id": mid, "boite": boite, "de": dec(h.get("From"))[:120], "objet": dec(h.get("Subject"))[:200], "date": (h.get("Date") or "")[:22]})
-    ecrire(GMX_ATTENTE, att[-3000:]); return n
+        items.append({"id": mid, "boite": boite, "de": dec(h.get("From"))[:120], "objet": dec(h.get("Subject"))[:200], "date": (h.get("Date") or "")[:22]})
+    return garder_gmx(items)
+
+VERROU_GMX = threading.Lock()  # 26/12/2026 : le pont ET le Coeur (gmx.py) remplissent la meme liste
+def garder_gmx(items):
+    """Ajoute les e-mails GMX pas encore connus (jamais deux fois le meme)."""
+    with VERROU_GMX:
+        att = lire(GMX_ATTENTE, []); ids = {a["id"] for a in att}; n = 0
+        for x in items:
+            if x["id"] in ids: continue
+            ids.add(x["id"]); att.append(x); n += 1
+        if n: ecrire(GMX_ATTENTE, att[-3000:])
+    return n
 
 def hote_imap(adresse):
     d = adresse.split("@")[-1].lower()
@@ -581,6 +591,7 @@ def tache_cles(r, mode):
 FONCTIONS = {"cles": tache_cles, "menu": tache_menu, "alertes": tache_alertes, "pec": tache_pec, "secretaire": tache_secretaire, "prepa115": tache_prevision("115"), "prepacd": tache_prevision("CD"),
              "envoi115": tache_envoi115, "envoicd": tache_envoi_essai("Département"), "veille": tache_veille, "soiree": tache_soiree, "courrier": tache_courrier, "agoda": tache_agoda, "collecte": tache_collecte, "codes": tache_codes, "robotcodes": tache_robot_codes, "relances": lambda r, mode: __import__("relances").tache(r, mode),
              "prospection": lambda r, mode: __import__("prospection").tache(r, mode, envoyer_mail, POUR_IVO),
+             "gmx": lambda r, mode: __import__("gmx").tache(r, mode, envoyer_mail, POUR_IVO, signaler),
              "impressions": lambda r, mode: __import__("impressions").tache(r, mode, envoyer_mail, POUR_IVO, signaler)}
 
 def tache_telsms(r, mode):

@@ -51,23 +51,39 @@ def decouper(brut):
         brut_mail = re.split(r"\r?\n\)\r?\n[A-Z]\d+ (?:OK|NO|BAD)", brut_mail)[0]
         try: msg = email.message_from_string(brut_mail, policy=email.policy.default)
         except Exception: continue
-        texte, pj = "", []
-        for p in msg.walk():
-            if p.is_multipart(): continue
-            nom = p.get_filename()
-            if nom:
-                try: pj.append((dec(nom), p.get_content_type(), p.get_payload(decode=True) or b""))
-                except Exception: pj.append((dec(nom), p.get_content_type(), b""))
-            elif p.get_content_type() in ("text/plain", "text/html") and len(texte) < 8000:
-                try: t = p.get_content()
-                except Exception: t = (p.get_payload(decode=True) or b"").decode("utf-8", "replace")
-                if p.get_content_type() == "text/html":
-                    t = re.sub(r"(?is)<(script|style).*?</\1>", "", t); t = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>", "\n", t)
-                    t = re.sub(r"<[^>]+>", " ", t); t = re.sub(r"&nbsp;", " ", t); t = re.sub(r"[ \t]+", " ", t)
-                if not texte or p.get_content_type() == "text/plain": texte = re.sub(r"\n\s*\n+", "\n\n", t).strip()
-        res.append({"boite": boite, "dossier": m.group(2).strip(), "de": dec(msg.get("From", "")), "a": dec(msg.get("To", "")),
-                    "date": msg.get("Date", ""), "objet": dec(msg.get("Subject", "")), "texte": texte[:8000], "pj": pj})
+        res.append(analyser(msg, boite, m.group(2).strip()))
     return res
+
+def analyser(msg, boite, dossier):
+    texte, pj = "", []
+    for p in msg.walk():
+        if p.is_multipart(): continue
+        nom = p.get_filename()
+        if nom:
+            try: pj.append((dec(nom), p.get_content_type(), p.get_payload(decode=True) or b""))
+            except Exception: pj.append((dec(nom), p.get_content_type(), b""))
+        elif p.get_content_type() in ("text/plain", "text/html") and len(texte) < 8000:
+            try: t = p.get_content()
+            except Exception: t = (p.get_payload(decode=True) or b"").decode("utf-8", "replace")
+            if p.get_content_type() == "text/html":
+                t = re.sub(r"(?is)<(script|style).*?</\1>", "", t); t = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>", "\n", t)
+                t = re.sub(r"<[^>]+>", " ", t); t = re.sub(r"&nbsp;", " ", t); t = re.sub(r"[ \t]+", " ", t)
+            if not texte or p.get_content_type() == "text/plain": texte = re.sub(r"\n\s*\n+", "\n\n", t).strip()
+    return {"boite": boite, "dossier": dossier, "de": dec(msg.get("From", "")), "a": dec(msg.get("To", "")),
+            "date": msg.get("Date", ""), "objet": dec(msg.get("Subject", "")), "texte": texte[:8000], "pj": pj}
+
+def faire_direct(r):
+    """26/12/2026 : le Coeur fait lui-meme la recherche demandee (gmx.py), sans l'ordinateur de Pamiers."""
+    import gmx
+    d = demande()
+    if not d: return ""
+    mails = gmx.chercher(r, d["mots"]); dem = lire(DEMANDE, {})
+    if dem.get("id") != d["id"]: return ""
+    try: envoyer(r, dem, d["id"], "", mails=mails)
+    except Exception as e:
+        noter(d["id"], erreur_coeur=f"{type(e).__name__}: {e}"[:300], erreur_quand=time.time())
+        envoyer(r, dem, d["id"], "", sans_pj=True, mails=mails)
+    return f"recherche faite par le Cœur : {len(mails)} e-mail(s)"
 
 def noter(i, **v):
     tout = lire(FAITES, {}); tout.setdefault(i, {}).update(v); ecrire(FAITES, tout)
@@ -85,9 +101,10 @@ def recevoir(r, f):
         except Exception as e2:
             noter(i, erreur_coeur2=f"{type(e2).__name__}: {e2}"[:300]); return {"ok": False, "erreur": str(e2)[:200]}
 
-def envoyer(r, d, i, brut, sans_pj=False):
-    with open(os.path.join(DATA, "gmx-resultat-" + re.sub(r"[^\w\-]", "_", i) + ".txt"), "w") as h: h.write(brut)
-    mails = decouper(brut)
+def envoyer(r, d, i, brut, sans_pj=False, mails=None):
+    if mails is None:
+        with open(os.path.join(DATA, "gmx-resultat-" + re.sub(r"[^\w\-]", "_", i) + ".txt"), "w") as h: h.write(brut)
+        mails = decouper(brut)
     pour = d.get("pour") if d.get("pour") in AUTORISES else "cordes81170@gmail.com"
     m = EmailMessage(); m["Subject"] = f"Recherche GMX ({', '.join(d.get('mots', []))}) : {len(mails)} e-mail(s) trouvé(s)"
     m["From"] = f"Projet 2027 <{r['gmail_adresse']}>"; m["To"] = pour
