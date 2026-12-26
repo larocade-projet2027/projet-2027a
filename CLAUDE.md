@@ -113,3 +113,9 @@
 - `DEMANDES` : date d'arrivée à envoyer tout de suite, même la nuit (jusqu'à 3 h). Résultat sans données clients : `/sante` → `sms_clients.demandes`.
 - Code donné par Ivo dans la conversation : ne JAMAIS l'écrire dans ce dépôt. Envoyer un e-mail (connecteur Gmail, boîte cordes81170) à comptabilite.larocade@gmail.com, objet « CODE PORTE », texte : une ligne `jour AAAA-MM-JJ` (date d'arrivée) puis `153 1234V`. Le Cœur le prend en 2 minutes (`releve_codes`).
 - Le téléphone de l'hôtel ne sait PAS écrire aux numéros étrangers (GENERIC_FAILURE, vu avec +34 et +1) : page `/sms`, en haut, boutons « WhatsApp » et « SMS de mon téléphone » avec le message déjà écrit (`cartes_etranger`).
+
+## 26/12/2026 : nouveau site de La Rocade, version « ciel vivant » (demande d'Ivo : moderne, futuriste, unique, facile, donne envie de réserver)
+- `app/site_rocade.py` + `app/site/` : la vraie façade (photo `ciel`, découpée par `toit.webp`) sous un ciel calculé en direct (WebGL, `site.js`) à l'heure et à la saison de Pamiers ; le curseur « À quelle heure arrivez-vous ? » change le ciel, allume les fenêtres et l'enseigne (dessins `FEUX` / `NUIT`, repères 1280 x 644 de la photo : si la photo change, tout refaire).
+- Réservation rapide (Ce soir / Demain / Ce week-end), panneaux des chambres selon le nombre de personnes, fond qui suit le défilement. Sans JavaScript ni WebGL, tout reste lisible et réservable.
+- Après un changement de `site.css` ou `site.js` : changer `VERSION` dans `site_rocade.py`.
+- Toujours `ESSAI = True` : rien sur hotelrocade.com sans l'accord d'Ivo. Pas de photo de la piscine ni des plats : à demander à Ivo. Ne jamais mettre de faux avis.

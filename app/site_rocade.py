@@ -17,7 +17,7 @@ T = {
  du="Arrivée", au="Départ", pers="Adultes", voir="Voir les chambres libres", appel="Ou appelez-nous au", reserver="Réserver", appeler="Appeler",
  av=[("Apéritif offert", "pour toute réservation en direct"), ("La 11e nuit offerte", "après 10 nuits payées dans l'année"), ("Wi-Fi gratuit", "dans toutes les chambres"), ("Arrivée de nuit", "grâce à votre code d'accès")],
  hch="Une chambre pour chaque voyage", pch="Prix de départ en 2027, par nuit et par chambre. Le prix exact de vos dates s'affiche à la réservation.", des="Dès {} €",
- ch=[("Chambre Supérieure", "superieure", 84, "2 personnes, 21 m². Lit de 180 × 200, bureau, télévision, douche à l'italienne."), ("Chambre Premium", "premium", 94, "2 personnes, 24 m². Notre chambre la plus soignée, avec lit de 180 × 200 et bureau."), ("Chambre Triple", "triple", 94, "3 personnes, 24 m². Un lit double et un lit simple."), ("Chambre Familiale", "familiale", 104, "4 personnes, 29 m². Un lit double et deux lits simples, ou deux lits doubles.")],
+ ch=[("Chambre Supérieure", "chambre-sup", 84, "2 personnes, 21 m². Lit de 180 × 200, bureau, télévision, douche à l'italienne."), ("Chambre Premium", "chambre-premium", 94, "2 personnes, 24 m². Notre chambre la plus soignée, avec lit de 180 × 200 et bureau."), ("Chambre Triple", "chambre-triple", 94, "3 personnes, 24 m². Un lit double et un lit simple."), ("Chambre Familiale", "chambre-familiale", 104, "4 personnes, 29 m². Un lit double et deux lits simples, ou deux lits doubles.")],
  plus="Pour 5 personnes : chambre familiale de 60 m², dès 114 €. Chambre Supérieure PMR au rez-de-chaussée, 2 personnes, dès 94 €.",
  hr="Dînez sur place, sans reprendre la voiture", pr="Pizzas, pâtes, salades et plats du jour, servis en salle ou sur la terrasse couverte.",
  dl=[("Le soir", "à partir de 19 h, sur réservation. Commandes jusqu'à 21 h"), ("Fermé", "le dimanche"), ("Petit-déjeuner", "buffet tous les jours de 6 h 30 à 9 h 30, 10,90 €")], tab="Réserver une table",
@@ -29,7 +29,7 @@ T = {
  du="Llegada", au="Salida", pers="Adultos", voir="Ver habitaciones libres", appel="O llámenos al", reserver="Reservar", appeler="Llamar",
  av=[("Aperitivo de regalo", "en cada reserva directa"), ("La 11.ª noche gratis", "tras 10 noches pagadas en el año"), ("Wifi gratis", "en todas las habitaciones"), ("Llegada nocturna", "con su código de acceso")],
  hch="Una habitación para cada viaje", pch="Precios iniciales de 2027, por noche y habitación. El precio exacto de sus fechas aparece al reservar.", des="Desde {} €",
- ch=[("Habitación Superior", "superieure", 84, "2 personas, 21 m². Cama de 180 × 200, escritorio, televisión y ducha a ras de suelo."), ("Habitación Premium", "premium", 94, "2 personas, 24 m². Nuestra habitación más cuidada, con cama de 180 × 200 y escritorio."), ("Habitación Triple", "triple", 94, "3 personas, 24 m². Una cama doble y una individual."), ("Habitación Familiar", "familiale", 104, "4 personas, 29 m². Una cama doble y dos individuales, o dos dobles.")],
+ ch=[("Habitación Superior", "chambre-sup", 84, "2 personas, 21 m². Cama de 180 × 200, escritorio, televisión y ducha a ras de suelo."), ("Habitación Premium", "chambre-premium", 94, "2 personas, 24 m². Nuestra habitación más cuidada, con cama de 180 × 200 y escritorio."), ("Habitación Triple", "chambre-triple", 94, "3 personas, 24 m². Una cama doble y una individual."), ("Habitación Familiar", "chambre-familiale", 104, "4 personas, 29 m². Una cama doble y dos individuales, o dos dobles.")],
  plus="Para 5 personas: habitación familiar de 60 m², desde 114 €. Habitación Superior adaptada en la planta baja, 2 personas, desde 94 €.",
  hr="Cene aquí, sin volver a coger el coche", pr="Pizzas, pasta, ensaladas y platos del día, en la sala o en la terraza cubierta.",
  dl=[("Por la noche", "desde las 19:00, con reserva. Pedidos hasta las 21:00"), ("Cerrado", "los domingos"), ("Desayuno", "bufé todos los días de 6:30 a 9:30, 10,90 €")], tab="Reservar mesa",
@@ -41,7 +41,7 @@ T = {
  du="Arrival", au="Departure", pers="Adults", voir="See available rooms", appel="Or call us on", reserver="Book", appeler="Call",
  av=[("Free aperitif", "with every direct booking"), ("11th night free", "after 10 paid nights in a year"), ("Free Wi-Fi", "in every room"), ("Night arrival", "with your access code")],
  hch="A room for every trip", pch="Starting prices for 2027, per room per night. The exact price for your dates shows when you book.", des="From €{}",
- ch=[("Superior Room", "superieure", 84, "2 guests, 21 m². 180 × 200 bed, desk, TV and walk-in shower."), ("Premium Room", "premium", 94, "2 guests, 24 m². Our best-finished room, with a 180 × 200 bed and desk."), ("Triple Room", "triple", 94, "3 guests, 24 m². One double and one single bed."), ("Family Room", "familiale", 104, "4 guests, 29 m². One double and two singles, or two doubles.")],
+ ch=[("Superior Room", "chambre-sup", 84, "2 guests, 21 m². 180 × 200 bed, desk, TV and walk-in shower."), ("Premium Room", "chambre-premium", 94, "2 guests, 24 m². Our best-finished room, with a 180 × 200 bed and desk."), ("Triple Room", "chambre-triple", 94, "3 guests, 24 m². One double and one single bed."), ("Family Room", "chambre-familiale", 104, "4 guests, 29 m². One double and two singles, or two doubles.")],
  plus="For 5 guests: 60 m² family room, from €114. Accessible Superior Room on the ground floor, 2 guests, from €94.",
  hr="Dine here and leave the car parked", pr="Pizzas, pasta, salads and daily specials, served indoors or on the covered terrace.",
  dl=[("Evenings", "from 7 pm, booking required. Last orders 9 pm"), ("Closed", "on Sundays"), ("Breakfast", "buffet every day, 6.30 to 9.30 am, €10.90")], tab="Book a table",
@@ -50,45 +50,80 @@ T = {
  alt=["Front of Hôtel La Rocade with its sign", "Covered terrace in front of the restaurant"], essai="Trial site. Bookings are made on the hotel's current website.", ml="Legal notice"),
 }
 
+PLUS = {
+ 'fr': {'h1': 'Dormez au pied des Pyrénées', 'intro': "Hôtel, restaurant et piscine à Pamiers, en Ariège. Réservez ici : l'apéritif est offert.", 'heure': 'À quelle heure arrivez-vous ?', 'vite': ['Ce soir', 'Demain', 'Ce week-end'], 'nous': 'Nous sommes', 'cinq': "Vous êtes 5 ? Demandez la chambre familiale de 60 m², dès 114 €. Le prix exact s'affiche à la réservation.", 'msg': [(6.5, 'Même en pleine nuit, votre code ouvre le portail et votre chambre.'), (9.5, "Le buffet du petit-déjeuner est servi jusqu'à 9 h 30."), (14, "La terrasse et le jardin sont juste devant l'hôtel."), (19, 'Votre chambre climatisée vous attend.'), (21, 'Le restaurant sert le dîner sur réservation, sauf le dimanche.'), (25, 'Encore sur la route ? Votre code ouvre le portail et votre chambre.')], 'choisir': 'Réserver cette chambre', 'hj': 'Une nuit ici, heure par heure', 'et': [('14:00', '14 h', 'Posez vos valises', 'Chambre rénovée et climatisée, bureau, télévision et Wi-Fi gratuit.', 'chambre-sup', 0), ('19:00', '19 h', 'Dînez sans reprendre la voiture', "Pizzas, pâtes, salades et plats du jour, en salle ou sur la terrasse couverte. Sur réservation, commandes jusqu'à 21 h, fermé le dimanche.", 'terrasse', 1), ('23:00', '23 h', 'Arrivez tard, sans appeler', "Un seul code ouvre le portail, l'entrée de nuit et votre chambre.", None, 0), ('06:30', '6 h 30', 'Prenez des forces', "Petit-déjeuner buffet tous les jours jusqu'à 9 h 30, 10,90 €.", None, 0)], 'fin': 'À ce soir ?', 'navs': 'Votre soirée'},
+ 'es': {'h1': 'Duerma al pie de los Pirineos', 'intro': 'Hotel, restaurante y piscina en Pamiers, Ariège. Reserve aquí: el aperitivo es un regalo.', 'heure': '¿A qué hora llega?', 'vite': ['Esta noche', 'Mañana', 'Este finde'], 'nous': 'Somos', 'cinq': '¿Son 5? Pida la habitación familiar de 60 m², desde 114 €. El precio exacto aparece al reservar.', 'msg': [(6.5, 'Incluso de madrugada, su código abre el portal y su habitación.'), (9.5, 'El bufé del desayuno se sirve hasta las 9:30.'), (14, 'La terraza y el jardín están justo delante del hotel.'), (19, 'Su habitación con aire acondicionado le espera, con wifi incluido.'), (21, 'El restaurante sirve la cena con reserva, excepto los domingos.'), (25, '¿Aún en la carretera? Su código abre el portal y su habitación.')], 'choisir': 'Reservar esta habitación', 'hj': 'Una noche aquí, hora a hora', 'et': [('14:00', '14 h', 'Deje las maletas', 'Habitación renovada con aire acondicionado, escritorio, televisión y wifi gratis.', 'chambre-sup', 0), ('19:00', '19 h', 'Cene sin volver a coger el coche', 'Pizzas, pasta, ensaladas y platos del día, en la sala o en la terraza cubierta. Con reserva, pedidos hasta las 21:00, cerrado los domingos.', 'terrasse', 1), ('23:00', '23 h', 'Llegue tarde, sin llamar', 'Un solo código abre el portal, la entrada nocturna y su habitación.', None, 0), ('06:30', '6:30 h', 'Coja fuerzas', 'Desayuno bufé todos los días hasta las 9:30, 10,90 €.', None, 0)], 'fin': '¿Nos vemos esta noche?', 'navs': 'Su noche'},
+ 'en': {'h1': 'Sleep at the foot of the Pyrenees', 'intro': 'Hotel, restaurant and pool in Pamiers, Ariège. Book here and your aperitif is on us.', 'heure': 'What time will you arrive?', 'vite': ['Tonight', 'Tomorrow', 'This weekend'], 'nous': 'Guests', 'cinq': 'Five of you? Ask for the 60 m² family room, from €114. The exact price shows when you book.', 'msg': [(6.5, 'Even in the middle of the night, your code opens the gate and your room.'), (9.5, 'The breakfast buffet is served until 9.30 am.'), (14, 'The terrace and garden are right outside the hotel.'), (19, 'Your air-conditioned room is waiting, Wi-Fi included.'), (21, 'The restaurant serves dinner by reservation, except on Sundays.'), (25, 'Still on the road? Your code opens the gate and your room.')], 'choisir': 'Book this room', 'hj': 'One night here, hour by hour', 'et': [('14:00', '2 pm', 'Drop your bags', 'Renovated, air-conditioned room with desk, TV and free Wi-Fi.', 'chambre-sup', 0), ('19:00', '7 pm', 'Have dinner without the car', 'Pizzas, pasta, salads and daily specials, indoors or on the covered terrace. Booking required, last orders 9 pm, closed on Sundays.', 'terrasse', 1), ('23:00', '11 pm', 'Arrive late, no need to call', 'One code opens the gate, the night entrance and your room.', None, 0), ('06:30', '6.30 am', 'Fuel up', 'Buffet breakfast every day until 9.30 am, €10.90.', None, 0)], 'fin': 'See you tonight?', 'navs': 'Your evening'},
+}
+for _l, _v in PLUS.items(): T[_l].update(_v)
+
 def e(x): return html.escape(str(x), quote=True)
 
-def img(nom, alt, vite=False):
-    return f'<img src="/photos/{nom}.jpg" alt="{e(alt)}" ' + ('fetchpriority="high"' if vite else 'loading="lazy"') + ">"
+def img(nom, alt, vite=False, tailles="100vw"):
+    return (f'<img src="/photos/{nom}.jpg" srcset="/photos/{nom}-p.jpg 800w, /photos/{nom}.jpg 1600w" sizes="{tailles}" alt="{e(alt)}" ' + ('fetchpriority="high"' if vite else 'loading="lazy"') + ">")
 
+VERSION = "20261226b"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
 def tete(l, t, titre=None):
     noindex = '<meta name="robots" content="noindex,nofollow">' if ESSAI else ""
     return (f'<!DOCTYPE html><html lang="{l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-            f'<title>{e(titre or t["titre"])}</title><meta name="description" content="{e(t["desc"])}">{noindex}<meta name="theme-color" content="#0f4fa8"><link rel="icon" href="/site/icone.svg"><link rel="stylesheet" href="/site/site.css"></head><body>'
+            f'<title>{e(titre or t["titre"])}</title><meta name="description" content="{e(t["desc"])}">{noindex}<meta name="theme-color" content="#1463c8"><link rel="icon" href="/site/icone.svg"><link rel="preload" href="/site/bricolage.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/site/site.css?v={VERSION}"></head><body>'
             + (f'<div class="essai">{e(t["essai"])}</div>' if ESSAI else ""))
+
+# Fenetres et enseigne allumees la nuit : dessin pose exactement sur la photo « ciel » (reperes 1280 x 644)
+FENETRES = [(98, 309, 38, 62), (187, 303, 20, 70), (259, 294, 49, 73), (458, 276, 64, 83), (579, 272, 65, 83), (827, 275, 61, 81), (1053, 290, 51, 73), (248, 418, 76, 28), (403, 392, 144, 46)]
+def _lampe(x, y, w, h, o):  # une fenetre eclairee : lumiere plus forte en haut, montants sombres
+    n = max(1, round(w / 34)); g = "".join(f'<path d="M{x + w * k / n:.0f} {y}v{h}" stroke="#000" stroke-width="2.5"/>' for k in range(1, n))
+    return f'<g opacity="{o}"><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="url(#w)"/>{g}</g>'
+PORTES = [(682, 404, 110, 90, .95), (816, 388, 92, 54, .9), (922, 398, 62, 54, .8), (998, 398, 80, 54, .8)]
+FEUX = ('<svg class="feux" viewBox="0 0 1280 644" aria-hidden="true"><defs><linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f5d9a8"/><stop offset="1" stop-color="#dca765"/></linearGradient></defs>'
+        + "".join(_lampe(*f, o) for f, o in zip(FENETRES, (.8, .3, .85, .75, 0, .9, .55, .5, .7))) + "".join(_lampe(*p) for p in PORTES) + "</svg>")
+_ETOILE = "l4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z"
+NUIT = FEUX + ('<svg class="lueur" viewBox="0 0 1280 644" aria-hidden="true"><defs><radialGradient id="k"><stop offset="0" stop-color="#ff9d35" stop-opacity=".5"/><stop offset="1" stop-color="#ff9d35" stop-opacity="0"/></radialGradient>'
+        '<radialGradient id="g"><stop offset="0" stop-color="#1c8dff" stop-opacity=".5"/><stop offset="1" stop-color="#1c8dff" stop-opacity="0"/></radialGradient></defs>'
+        '<ellipse fill="url(#g)" cx="738" cy="225" rx="250" ry="170"/><ellipse fill="url(#k)" cx="870" cy="480" rx="400" ry="110"/></svg>'
+        '<svg viewBox="0 0 1280 644" aria-hidden="true"><defs><clipPath id="a"><circle cx="737" cy="273" r="102"/></clipPath></defs><path class="arc fin" clip-path="url(#a)" d="M656 208L700 164M674 208L728 153M700 208L765 156M728 206L690 164M770 206L716 154M796 206L752 153M818 208L780 165M650 207H828"/>'
+        '<g class="eclat"><path class="arc" d="M636 250A103 103 0 0 1 838 250"/><path class="etoile" d="M710 165' + _ETOILE + 'M762 168' + _ETOILE + '"/><text class="signe" x="648" y="250" textLength="178" lengthAdjust="spacingAndGlyphs">HOTEL</text></g></svg>')
 
 def accueil(l="fr"):
     t = T[l]; res = RESERVER.format(l=l); n = t["nav"]
-    langues = "".join(f'<a href="{"/" if k == "fr" else "/" + k}" lang="{k}"{" aria-current=page" if k == l else ""}>{k.upper()}</a>' for k in T)
-    ch = "".join(f'<article><div class="im">{img(p, nom)}</div><h3>{e(nom)}</h3><p>{e(d)}</p><p class="prix">{e(t["des"].format(prix))}</p></article>' for nom, p, prix, d in t["ch"])
+    langues = "".join(f'<a href="{"/" if k == "fr" else "/" + k}" lang="{k}" hreflang="{k}"{" aria-current=page" if k == l else ""}>{k.upper()}</a>' for k in T)
     dl = lambda x: "<dl>" + "".join(f"<dt>{e(a)}</dt><dd>{e(b)}</dd>" for a, b in x) + "</dl>"
     adultes = "".join(f'<option{" selected" if i == 2 else ""}>{i}</option>' for i in range(1, 6))
-    un, deux = ("104,90 €", "144,90 €") if l != "en" else ("€104.90", "€144.90")
-    return tete(l, t) + f'''<header class="haut"><b>Hôtel La Rocade</b><nav><a href="#chambres">{e(n[0])}</a><a href="#restaurant">{e(n[1])}</a><a href="#etape">{e(n[2])}</a><a href="#venir">{e(n[3])}</a></nav><span class="l">{langues}</span><a class="bt" href="#reserver">{e(t["reserver"])}</a></header>
-<main><section class="une"><div class="ph">{img("facade", t["alt"][0], True)}</div><div class="c"><div><h1>{e(t["h1"])}</h1><p>{e(t["intro"])}</p></div>
-<form id="reserver" action="{res}" method="get"><label for="du">{e(t["du"])}<input id="du" name="start_date" type="date" required></label><label for="au">{e(t["au"])}<input id="au" name="end_date" type="date" required></label>
-<label for="ad">{e(t["pers"])}<select id="ad" name="adults">{adultes}</select></label><input type="hidden" name="children" value="0"><button class="bt">{e(t["voir"])}</button><small>{e(t["appel"])} <a href="tel:{TEL_LIEN}">{TEL}</a></small></form></div></section>
-<section class="av"><div class="b"><div class="c">{"".join(f"<div><b>{e(a)}</b>{e(b)}</div>" for a, b in t["av"])}</div></div></section>
-<section class="b" id="chambres"><div class="c"><h2>{e(t["hch"])}</h2><p>{e(t["pch"])}</p><div class="ch">{ch}</div><p class="pl">{e(t["plus"])}</p></div></section>
-<section class="b nuit" id="restaurant"><div class="c duo"><div class="im">{img("terrasse", t["alt"][1])}</div><div><h2>{e(t["hr"])}</h2><p>{e(t["pr"])}</p>{dl(t["dl"])}<a class="bt" href="tel:{TEL_LIEN}">{e(t["tab"])}</a></div></div></section>
-<section class="b etape" id="etape"><div class="c"><div><h2>{e(t["he"])}</h2><p>{e(t["pe"])}</p><a class="bt" href="tel:{TEL_LIEN}">{e(t["dem"])}</a></div><div class="t"><div><strong>{un}</strong>{e(t["un"])}</div><div><strong>{deux}</strong>{e(t["deux"])}</div></div></div></section>
-<section class="b" id="venir"><div class="c duo"><div><h2>{e(t["hv"])}</h2>{dl(t["dv"])}<a class="bt" href="{e(CARTE)}" rel="noopener" target="_blank">{e(t["iti"])}</a></div><div class="im">{img("ciel", t["alt"][0])}</div></div></section></main>
-<footer><div class="b"><div class="c">Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers. <a href="/mentions-legales">{e(t["ml"])}</a></div></div></footer>
-<div class="bas"><a class="bt tel" href="tel:{TEL_LIEN}">{e(t["appeler"])}</a><a class="bt" href="#reserver">{e(t["reserver"])}</a></div><script src="/site/site.js"></script></body></html>'''
+    un, deux = ("104,90 €", "144,90 €") if l != "en" else ("€104.90", "€144.90")
+    vite = "".join(f'<button type="button" data-v="{k}" aria-pressed="false">{e(x)}</button>' for k, x in zip(("soir", "demain", "weekend"), t["vite"]))
+    nb = "".join(f'<button type="button" data-n="{i}" aria-pressed="false">{i}</button>' for i in range(1, 6))
+    pans = "".join(f'<article class="pan{" ouvert" if i == 0 else ""}" data-p="{pers}">{img(p, nom, tailles="(max-width:760px) 100vw, 60vw")}<h3><button type="button" aria-expanded="{"true" if i == 0 else "false"}">{e(nom)}</button></h3>'
+                   f'<div class="det"><strong>{e(nom)}</strong><span class="prix">{e(t["des"].format(prix))}</span><p>{e(d)}</p><button class="bt clair" form="resa">{e(t["choisir"])}</button></div></article>'
+                   for i, ((nom, p, prix, d), pers) in enumerate(zip(t["ch"], (2, 2, 3, 4))))
+    etapes = "".join(f'<li><time datetime="{iso}">{e(h)}</time><div><h3>{e(a)}</h3><p>{e(b)}</p>' + (f'<a class="bt clair" href="tel:{TEL_LIEN}">{e(t["tab"])}</a>' if table else "") + "</div>"
+                     + (f'<div class="im">{img(p, a, tailles="(max-width:760px) 100vw, 40vw")}</div>' if p else "") + "</li>" for iso, h, a, b, p, table in t["et"])
+    return tete(l, t) + f'''<header class="haut"><b>Hôtel La Rocade</b><nav><a href="#chambres">{e(n[0])}</a><a href="#soiree">{e(t["navs"])}</a><a href="#etape">{e(n[2])}</a><a href="#venir">{e(n[3])}</a></nav><span class="l">{langues}</span><a class="bt clair" href="tel:{TEL_LIEN}">{TEL}</a></header>
+<main><section class="scene"><canvas id="ciel" aria-hidden="true"></canvas><div class="mots"><h1>{e(t["h1"])}</h1><p>{e(t["intro"])}</p></div>
+<div class="heure"><label for="h">{e(t["heure"])}</label><output id="hs" for="h">19 h</output><input id="h" type="range" min="0" max="23.5" step="0.5" value="19" data-m="{e(json.dumps(t["msg"], ensure_ascii=False))}"><p id="hm" aria-live="polite">{e(t["msg"][4][1])}</p></div>
+<div class="hotel">{img("ciel", t["alt"][0], True)}{NUIT}</div>
+<form class="resa" id="resa" action="{res}" method="get"><div class="vite">{vite}</div><label for="du">{e(t["du"])}<input id="du" name="start_date" type="date" required></label><label for="au">{e(t["au"])}<input id="au" name="end_date" type="date" required></label>
+<label for="ad">{e(t["pers"])}<select id="ad" name="adults">{adultes}</select></label><input type="hidden" name="children" value="0"><button class="bt">{e(t["voir"])}</button></form></section>
+<section class="av">{"".join(f"<div><b>{e(a)}</b>{e(b)}</div>" for a, b in t["av"])}</section>
+<section class="b chambres" id="chambres"><div class="c"><div class="tete"><h2>{e(t["hch"])}</h2><div class="nb" role="group" aria-label="{e(t["nous"])}"><span>{e(t["nous"])}</span>{nb}</div></div><p class="note cinq" hidden>{e(t["cinq"])}</p><div class="pans">{pans}</div><p class="note">{e(t["pch"])} {e(t["plus"])}</p></div></section>
+<section class="b jour" id="soiree"><div class="c"><h2>{e(t["hj"])}</h2><ol class="etapes">{etapes}</ol></div></section>
+<section class="b" id="etape"><div class="c pro"><div><h2>{e(t["he"])}</h2><p>{e(t["pe"])}</p><a class="bt" href="tel:{TEL_LIEN}">{e(t["dem"])}</a></div><dl><div><dt>{e(t["un"])}</dt><dd>{un}</dd></div><div><dt>{e(t["deux"])}</dt><dd>{deux}</dd></div></dl></div></section>
+<section class="b venir" id="venir"><div class="c"><div><h2>{e(t["hv"])}</h2><a class="bt" href="{e(CARTE)}" rel="noopener" target="_blank">{e(t["iti"])}</a></div>{dl(t["dv"])}</div></section>
+<section class="fin"><div class="im">{img("facade", t["alt"][0])}</div><div class="b"><div class="c"><h2>{e(t["fin"])}</h2><a class="bt" href="#resa">{e(t["voir"])}</a></div></div></section></main>
+<footer><div class="c"><span>Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers</span><a href="tel:{TEL_LIEN}">{TEL}</a><a href="/mentions-legales">{e(t["ml"])}</a></div></footer>
+<div class="bas"><a class="bt tel" href="tel:{TEL_LIEN}">{e(t["appeler"])}</a><a class="bt" href="#resa">{e(t["reserver"])}</a></div><script src="/site/site.js?v={VERSION}"></script></body></html>'''
 
 def mentions():
-    return tete("fr", T["fr"], "Mentions légales - Hôtel La Rocade") + '''<header class="haut"><b><a href="/">Hôtel La Rocade</a></b></header><main class="b"><div class="c"><h2>Mentions légales</h2>
+    return tete("fr", T["fr"], "Mentions légales - Hôtel La Rocade") + '''<header class="haut plein"><b><a href="/">Hôtel La Rocade</a></b></header><main class="simple"><div><h2>Mentions légales</h2>
 <dl><dt>Éditeur</dt><dd>SASU PIC 09, 18 impasse Lavoisier, 09100 Pamiers</dd><dt>Téléphone</dt><dd>''' + TEL + '''</dd><dt>Hébergeur</dt><dd>Infomaniak Network SA, Genève, Suisse</dd></dl>
 <h3>Vos données</h3><p>Ce site ne pose aucun cookie de suivi et ne garde aucune information sur vous. Quand vous choisissez vos dates, vous passez sur la page de réservation de l'hôtel, qui a ses propres conditions.</p></div></main></body></html>'''
 
 PROTECTIONS = (("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "strict-origin-when-cross-origin"), ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
                ("Strict-Transport-Security", "max-age=31536000"), ("Content-Security-Policy", "default-src 'self'; img-src 'self' https://res.cloudinary.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' https://www.hotelrocade.com"))
 
-def adresse_photo(nom, l=1600): return f"https://res.cloudinary.com/amenitiz/image/upload/w_{l},c_limit,f_jpg,q_auto:good/{liste_photos()[nom]}"
+def adresse_photo(nom):  # « xxx-p » = petite taille pour les telephones
+    base, l = (nom[:-2], 800) if nom.endswith("-p") else (nom, 2000 if nom in ("ciel", "facade") else 1600)
+    return f"https://res.cloudinary.com/amenitiz/image/upload/w_{l},c_limit,f_jpg,q_auto:good/{liste_photos()[base]}"
+def noms_photos(): return [n + x for n in liste_photos() for x in ("", "-p")]
 
 def liste_photos():
     with open(os.path.join(ICI, "photos.json")) as h: return json.load(h)
@@ -107,20 +142,20 @@ def reponse(h, m, ch):
     if ch == "/mentions-legales": return env(200, mentions())
     if ch == "/robots.txt": return env(200, "User-agent: *\n" + ("Disallow: /\n" if ESSAI else "Allow: /\n"), "text/plain; charset=utf-8")
     if ch == "/sante": return env(200, json.dumps(ETAT), "application/json", "no-store")
-    fichiers = {"/site/site.css": "text/css; charset=utf-8", "/site/site.js": "text/javascript; charset=utf-8", "/site/jost.woff2": "font/woff2", "/site/icone.svg": "image/svg+xml"}
+    fichiers = {"/site/site.css": "text/css; charset=utf-8", "/site/site.js": "text/javascript; charset=utf-8", "/site/bricolage.woff2": "font/woff2", "/site/icone.svg": "image/svg+xml", "/site/toit.webp": "image/webp"}
     if ch in fichiers:
         with open(os.path.join(ICI, ch[6:]), "rb") as f: return env(200, f.read(), fichiers[ch], "public, max-age=86400" if ch.endswith("woff2") else "public, max-age=300")
-    if ch.startswith("/photos/") and ch.endswith(".jpg") and ch[8:-4] in liste_photos():
+    if ch.startswith("/photos/") and ch.endswith(".jpg") and ch[8:-4] in noms_photos():
         nom = ch[8:-4]
         try:
             with open(os.path.join(PHOTOS, nom + ".jpg"), "rb") as f: return env(200, f.read(), "image/jpeg", "public, max-age=604800")
         except OSError: return env(302, "", cache="no-store", plus=(("Location", adresse_photo(nom)),))
-    env(404, tete("fr", T["fr"], "Page introuvable") + '<main class="b"><h2>Cette page n\'existe pas</h2><p><a href="/">Retour à l\'accueil</a></p></main></body></html>')
+    env(404, tete("fr", T["fr"], "Page introuvable") + '<main class="simple"><h2>Cette page n\'existe pas</h2><p><a href="/">Retour à l\'accueil</a></p></main></body></html>')
 
 def controler():
     """Recopie les photos qui manquent et verifie que les 3 langues s'affichent. Ne plante jamais."""
     os.makedirs(PHOTOS, exist_ok=True); manque = []
-    for nom in liste_photos():
+    for nom in noms_photos():
         f = os.path.join(PHOTOS, nom + ".jpg")
         if os.path.exists(f) and os.path.getsize(f) > 5000: continue
         try:
@@ -133,7 +168,7 @@ def controler():
     for l in T:
         try: pages[l] = "</html>" in accueil(l)
         except Exception as x: pages[l] = f"{type(x).__name__}: {x}"[:80]
-    ETAT.update(photos=len(liste_photos()) - len(manque), manque=manque, pages=pages, controle=time.strftime("%d/%m %H:%M"))
+    ETAT.update(photos=len(noms_photos()) - len(manque), manque=manque, pages=pages, controle=time.strftime("%d/%m %H:%M"))
 
 def boucle():
     while True:
