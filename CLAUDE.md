@@ -120,3 +120,8 @@
 - Après un changement de `site.css` ou `site.js` : changer `VERSION` dans `site_rocade.py`.
 - Toujours `ESSAI = True` : rien sur hotelrocade.com sans l'accord d'Ivo. Pas de photo de la piscine ni des plats : à demander à Ivo. Ne jamais mettre de faux avis.
 - Téléphone D'ABORD (Ivo, 26/12 : plus de 70 % des clients réservent en route, au dernier moment) : titre, hôtel et réservation doivent tenir sur le premier écran d'un téléphone, avec un gros bouton « Ce soir » et l'appel en une touche. À revérifier à chaque changement du site.
+
+## 26/12/2026 : imprimer SANS ordinateur (Ivo : gratuit, sans boîtier ni câble)
+- `app/impression_directe.py` : prêt mais ENDORMI (pas de `/data/impressions/directe.json`). Envoie le PDF tel quel au port 9100 de la Brother si l'ordinateur est absent depuis 10 min. Jamais essayé sur une vraie imprimante.
+- Manque la liaison Cœur ↔ hôtel. Vu à Pamiers : Livebox « configuration Pro » (version G03.R11.C01_08 = Livebox 7 Wifi 7) ; Orange documente un VPN nomade L2TP/IPsec sur les Livebox 5, 6 et 7 Pro. Mot de passe administrateur jamais trouvé : c'est Ivo qui le tape. Autre piste : Tailscale (déjà sur l'ordinateur de Pamiers) sur un appareil toujours allumé, par exemple un Synology s'il y en a un (son logiciel de caméras est installé).
+- Ne jamais ouvrir le port d'une imprimante sur internet.

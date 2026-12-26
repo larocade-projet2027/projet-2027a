@@ -214,11 +214,13 @@ def tache(r, mode, envoyer_mail, pour_ivo, signaler):
     except Exception as x: nouveaux = refuses = 0; pb = [f"La boîte {r.get('gmail_adresse')} n'a pas pu être lue : {str(x)[:150]}"]
     f = os.path.join(DOSSIER, "echecs-boite.json"); n = (lire(f, 0) + 1) if pb else 0; ecrire(f, n)
     signaler("impressions-boite", pb if n >= 5 else [], r, "Imprimante Rocade : boîte mail illisible", "Le Cœur réessaie toutes les 2 minutes.")
+    try: __import__("impression_directe").tour()  # 26/12/2026 : sans ordinateur (endormi tant que la liaison n'est pas installee)
+    except Exception as x: print("impression directe :", type(x).__name__, x)
     tr = travaux(); change = False
     # Un e-mail de confirmation par lot, quand tout le lot est fini
     for lot in sorted({t["lot"] for t in tr}):
         ts = [t for t in tr if t["lot"] == lot]
-        if any(t["etat"] == "a_imprimer" for t in ts) or all(t.get("annonce") for t in ts): continue
+        if any(t["etat"] in ("a_imprimer", "envoi_direct") for t in ts) or all(t.get("annonce") for t in ts): continue
         ok = [t for t in ts if t["etat"] == "imprime"]; ko = [t for t in ts if t["etat"] == "erreur"]
         lignes = [f"✅ {t['nom']}" + (f" ({t['copies']} exemplaires)" if t["copies"] > 1 else "") for t in ok] + [f"❌ {t['nom']} : {t['info']}" for t in ko]
         lieu = POSTES.get(ts[0].get("poste") if "poste" in ts[0] else PAMIERS, "imprimante inconnue")
