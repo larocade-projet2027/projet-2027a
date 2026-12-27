@@ -144,6 +144,18 @@ def prevision(cat):
     for f in sorted(lot, key=lambda x: x.get("number") or ""):
         d = vf(f"invoices/{f['id']}.json"); ch = chambre(d)
         if not ch: out.append({"modele": d.get("number"), "erreur": "pas de ligne Chambre"}); continue
+        # Departement (27/12/2026) : un sejour de la facture modele qui finit AVANT le debut de la periode = cliente partie
+        # (ex. « Sejour du 02/11 au 17/11 ») : on ne la recopie pas sur tout le mois suivant.
+        if cat == "CD":
+            m_fin = re.findall(r"au (\d\d)/(\d\d)/(\d{4})", d.get("title") or "")
+            if m_fin:
+                jj, mm, aa = m_fin[-1]
+                try: fin_modele = date(int(aa), int(mm), int(jj))
+                except ValueError: fin_modele = None
+                if fin_modele and fin_modele < debut:
+                    out.append({"modele": d.get("number"), "chambre": ch.get("name"), "personne": ch.get("description"), "nuits": 0, "lignes": [], "total": 0,
+                                "repas_selon": f"❌ retiré : séjour fini le {fin_modele.strftime('%d/%m/%Y')} (partie avant la période)"})
+                    continue
         q0 = float(ch.get("quantity") or 0) or 1
         lignes = []
         for p in d.get("positions") or []:
