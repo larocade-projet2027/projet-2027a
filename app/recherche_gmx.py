@@ -118,6 +118,9 @@ def envoyer(r, d, i, brut, sans_pj=False, mails=None):
             if not sans_pj and b and taille + len(b) < 12_000_000 and (t == "application/pdf" or n.lower().endswith((".pdf", ".jpg", ".jpeg", ".png"))):
                 ma, _, mi = (t if "/" in t else "application/octet-stream").partition("/")
                 jointes.append((b, ma, mi, f"{k}-{n}"[:120])); taille += len(b)
+    try: rates = (__import__("gmx").lire(__import__("gmx").ETAT, {}).get("recherche") or {}).get("rates", 0) if not brut else 0
+    except Exception: rates = 0
+    if rates: lignes.insert(2, f"ATTENTION : {rates} dossier(s) ou e-mail(s) pas lus, la recherche n'est pas complète.")
     if not mails: lignes.append("Rien trouvé. (Le texte brut est gardé sur le serveur.)")
     m.set_content("\n".join(lignes)[:400000])
     for b, ma, mi, n in jointes: m.add_attachment(b, maintype=ma, subtype=mi, filename=n)

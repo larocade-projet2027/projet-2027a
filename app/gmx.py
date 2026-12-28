@@ -132,29 +132,43 @@ def releve(r):
     return f"{nd} dossier(s), {len(items)} e-mail(s) des 2 derniers jours, {n} nouveau(x)"
 
 
-def chercher(r, mots):
-    """Recherche dans tous les dossiers (recus et envoyes) : 25 e-mails au plus par dossier, 30 Mo au plus en tout."""
+def chercher(r, mots, duree=240):
+    """Recherche dans tous les dossiers (recus et envoyes) : 25 e-mails au plus par dossier, 30 Mo au plus en tout.
+    28/12/2026 : d'abord expediteur, destinataire et titre (rapide) ; le texte entier seulement si rien n'est trouve.
+    Un dossier qui cale est saute (connexion refaite) et compte dans l'etat ; jamais plus de `duree` secondes."""
     import recherche_gmx as G
-    out, taille = [], 0
-    for c in comptes(r):
-        M = ouvrir(c["adresse"], c["mdp"])
-        try:
-            for d in dossiers(M, True):
-                if taille > 30_000_000: break
-                if M.select(d, readonly=True)[0] != "OK": continue
-                ids = set()
-                for m in mots:
-                    if not re.fullmatch(r"[\w@.\-]{3,60}", m, re.A): continue
-                    x = (M.search(None, "TEXT", f'"{m}"')[1] or [b""])[0]
-                    ids |= {int(i) for i in (x.split() if x else [])}
-                for i in sorted(ids)[-25:]:
+    mots = [m for m in mots if re.fullmatch(r"[\w@.\-]{3,60}", m, re.A)]
+    out, taille, fin, rates, vus = [], 0, time.time() + duree, 0, 0
+    for profond in (False, True):
+        if out or not mots: break
+        for c in comptes(r):
+            M = ouvrir(c["adresse"], c["mdp"])
+            try:
+                for d in dossiers(M, True):
                     if taille > 30_000_000: break
-                    for x in M.fetch(str(i), "(BODY.PEEK[]<0.8000000>)")[1] or []:
-                        if not isinstance(x, tuple): continue
-                        taille += len(x[1])
-                        try: out.append(G.analyser(email.message_from_bytes(x[1], policy=email.policy.default), c["adresse"], d.strip('"')))
+                    if time.time() > fin: rates += 1; continue
+                    try:
+                        if M.select(d, readonly=True)[0] != "OK": rates += 1; continue
+                        ids = set()
+                        for m in mots:
+                            q = ("TEXT", f'"{m}"') if profond else ("OR", "FROM", f'"{m}"', "OR", "TO", f'"{m}"', "SUBJECT", f'"{m}"')
+                            x = (M.search(None, *q)[1] or [b""])[0]
+                            ids |= {int(i) for i in (x.split() if x else [])}
+                        for i in sorted(ids)[-25:]:
+                            if taille > 30_000_000: break
+                            for x in M.fetch(str(i), "(BODY.PEEK[]<0.8000000>)")[1] or []:
+                                if not isinstance(x, tuple): continue
+                                taille += len(x[1])
+                                try: out.append(G.analyser(email.message_from_bytes(x[1], policy=email.policy.default), c["adresse"], d.strip('"')))
+                                except Exception: rates += 1
+                        vus += 1
+                    except (OSError, imaplib.IMAP4.error):
+                        rates += 1
+                        try: M.shutdown()
                         except Exception: pass
-        finally: fermer(M)
+                        M = ouvrir(c["adresse"], c["mdp"])
+            finally: fermer(M)
+    noter(recherche={"dossiers": vus, "rates": rates, "trouves": len(out), "quand": datetime.now().strftime("%d/%m %H:%M")})
     return out
 
 
@@ -193,7 +207,7 @@ def tache(r, mode, envoyer_mail, pour, signaler):
     try:
         t = G.faire_direct(r) if pret(r) else ""
         if t: out.append(t)
-    except Exception as x: out.append("recherche : " + propre(x))
+    except Exception as x: out.append("recherche : " + propre(x)); noter(recherche={"erreur": propre(x), "quand": datetime.now().strftime("%d/%m %H:%M")})
     t = F.secours(r, envoyer_mail, pour)
     if t: out.append(t)
     signaler("gmx", pb, r, "les boîtes GMX", "Le mot de passe GMX a peut-être changé. L'ordinateur de Pamiers, s'il est allumé, continue de les lire.")
@@ -202,4 +216,4 @@ def tache(r, mode, envoyer_mail, pour, signaler):
 
 def etat(r):
     e = lire(ETAT, {})
-    return {"direct": pret(r), "comptes": len(comptes(r)), **{k: e.get(k) for k in ("quand", "dossiers", "lus", "envoi", "essais", "erreur")}}
+    return {"direct": pret(r), "comptes": len(comptes(r)), **{k: e.get(k) for k in ("quand", "dossiers", "lus", "envoi", "essais", "erreur", "recherche")}}
