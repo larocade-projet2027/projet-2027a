@@ -10,6 +10,8 @@ DEMANDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recherches",
 FAITES = os.path.join(DATA, "gmx-recherches.json")
 AUTORISES = {"cordes81170@gmail.com", "pic09100@gmail.com", "comptabilite.larocade@gmail.com"}  # boites d'Ivo seulement
 
+DEPART = time.time()  # 28/12/2026 : une recherche commencee avant un redemarrage du Coeur est reprise tout de suite
+
 def lire(f, d):
     try:
         with open(f) as h: return json.load(h)
@@ -26,7 +28,7 @@ def demande():
     if not d.get("id") or not d.get("mots"): return {}
     st = lire(FAITES, {}).get(d["id"], {})
     if st.get("fait"): return {}
-    if st.get("donne") and time.time() - st["donne"] < 1800: return {}  # deja donnee il y a moins de 30 min
+    if st.get("donne", 0) > DEPART and time.time() - st["donne"] < 1800: return {}  # deja donnee il y a moins de 30 min
     tout = lire(FAITES, {}); tout.setdefault(d["id"], {})["donne"] = time.time(); ecrire(FAITES, tout)
     return {"id": d["id"], "mots": [m for m in d["mots"] if re.fullmatch(r"[\w@.\-]{3,60}", m)]}
 
