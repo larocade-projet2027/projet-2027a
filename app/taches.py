@@ -33,7 +33,8 @@ TACHES = [
     ("prepacd", "Factures Département : préparation", lambda d: d.day == 27, ["11:25"], "essai"),
     ("envoicd", "Factures Département : envoi", lambda d: d == dernier_jour(d), ["09:15"], "essai"),
     ("veille", "Surveillance des réponses attendues (Sandra / Chorus Pro…)", lambda d: True, [f"{h:02d}:23" for h in range(8, 22)], "reel"),
-    ("soiree", "Factures Soirée étape et sociétés (arrivées du jour)", lambda d: True, ["20:52", "21:12"], "reel"),
+    # 28/12/2026 : remplace « soiree » (Soiree etape a 20 h 52) : toutes les factures du jour, toutes les 5 min
+    ("factures", "Factures des clients de La Rocade : le Cœur vérifie avant 14 h que tout est prêt, puis contrôle chaque facture toutes les 5 min", lambda d: True, ["13:30", "13:45"] + [f"{h:02d}:{m:02d}" for h in range(14, 24) for m in range(2, 60, 5)], "reel"),
     ("courrier", "Secrétaire : toutes les boîtes mail, tri et rapport des e-mails intéressants (toutes les heures 8 h-20 h + 2 fois la nuit)", lambda d: True, [f"{h:02d}:30" for h in range(8, 21)] + ["01:30", "04:30"], "reel"),
     ("collecte", "Collecteur 2027 : relève des boîtes (toutes les 15 minutes)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (11, 26, 41, 56)], "reel"),
     ("agoda", "Agoda → Amenitiz : chaque e-mail de réservation Agoda lu et la réservation créée dans Amenitiz par le robot (toutes les 15 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (2, 17, 32, 47)], "reel"),
@@ -623,6 +624,7 @@ def tache_telsms(r, mode):
     return "⚠️ " + " ; ".join(pb) if pb else "✅ Téléphone SMS relié"
 
 FONCTIONS["telsms"] = tache_telsms
+FONCTIONS["factures"] = lambda r, mode: __import__("controle_factures").tache(r, mode, envoyer_mail, POUR_IVO)
 FONCTIONS["smsclients"] = lambda r, mode: __import__("sms_auto").tache(r, mode, envoyer_mail, POUR_IVO, signaler)
 
 def lancer(cle, r):

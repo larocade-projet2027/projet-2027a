@@ -51,6 +51,13 @@ function MAJ-Depuis-Coeur {
   }
 }
 
+# 28/12/2026 : montants des arrivees du jour, pour que le Coeur controle les factures (app/controle_factures.py)
+function Montants-Facture($r, $faites) {
+  $d = $null; if ($faites.ContainsKey([string]$r.id)) { $d = $faites[[string]$r.id] }
+  return @{ total = [double]$r.total; du = [double]$r.du; taxe = [double]$r.taxe; chTtc = [double]$r.chTtc; exTtc = [double]$r.exTtc; extras = [string]$r.extras; comAmz = [string]$r.comAmz;
+    factureId = $(if ($d) { [string]$d.id } else { '' }); manuel = $(if ($d -and $d.manuel) { $true } else { $false }) }
+}
+
 function Attribuer-Chambres {
   if ($script:coeurPauseJusqu -and (Get-Date) -lt $script:coeurPauseJusqu) { return }
   MAJ-Depuis-Coeur
@@ -62,12 +69,14 @@ function Attribuer-Chambres {
   $resas = @(Get-Reservations)
   if ($resas.Count -eq 0) { return }
   $coms = Get-Comments
+  $faites = @{}; try { if (Get-Command Vf-Done -ErrorAction SilentlyContinue) { $faites = Vf-Done } } catch { }
   $liste = New-Object System.Collections.ArrayList
   foreach ($r in $resas) {
     $t = if ($coms.ContainsKey($r.id)) { [string]$coms[$r.id].t } else { [string]$r.comAmz }
     [void]$liste.Add(@{ id = [string]$r.id; nom = [string]$r.nom; entreprise = [string]$r.entreprise; ci = $r.ci.ToString('yyyy-MM-dd'); co = $r.co.ToString('yyyy-MM-dd');
       chambres = [string]$r.chambres; chNum = [string]$r.chNum; commentaire = $t; statut = [string]$r.statut; source = [string]$r.source;
-      tel = $(if ([Math]::Abs(($r.ci.Date - (Get-Date).Date).TotalDays) -le 2) { [string]$r.tel } else { '' }) })
+      tel = $(if ([Math]::Abs(($r.ci.Date - (Get-Date).Date).TotalDays) -le 2) { [string]$r.tel } else { '' });
+      fact = $(if ($r.ci.Date -eq (Get-Date).Date) { Montants-Facture $r $faites } else { $null }) })
   }
   $reservees = @()
   $rf = Join-Path $dataDir 'chambres-reservees.txt'
@@ -75,7 +84,7 @@ function Attribuer-Chambres {
       $p = $_.Split(';'); try { $p[0].Trim() + ';' + ([DateTime]::Parse($p[1].Trim())).ToString('yyyy-MM-dd') } catch { $null } } | Where-Object { $_ }) }
   try {
     $cle = (Get-Content (Join-Path $root 'pont-cle.txt') -Raw).Trim()
-    $corps = [Text.Encoding]::UTF8.GetBytes((@{ resas = $liste; reservees = $reservees } | ConvertTo-Json -Depth 5 -Compress))
+    $corps = [Text.Encoding]::UTF8.GetBytes((@{ resas = $liste; reservees = $reservees; montants = $true } | ConvertTo-Json -Depth 5 -Compress))
     $rep = Invoke-RestMethod -Uri 'https://200-234-73-222.sslip.io/api/pont/resas' -Method Post -Body $corps -ContentType 'application/json; charset=utf-8' -Headers @{ 'X-Cle-Pont' = $cle } -TimeoutSec 10
     $script:coeurOkLe = Get-Date; $script:coeurPauseJusqu = $null
     foreach ($e in @($rep.ecrire)) {

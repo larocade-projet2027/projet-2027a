@@ -872,7 +872,34 @@ try {
     $script:VfBuildSEOrig = ${function:Vf-BuildSE}
     function Vf-BuildSE($r, [string]$com, $rooms, [string]$roomTxt, [int]$nuits, [double]$paidAmz) {
       $script:vfSePrix = $(if ($r.ci -ge [datetime]'2027-01-01') { 104.90 } else { 103.90 })
-      & $script:VfBuildSEOrig $r $com $rooms $roomTxt $nuits $paidAmz
+      # 28/12/2026 : plusieurs chambres dans la reservation : le prix d'une Soiree etape pour CHAQUE chambre, +40 EUR seulement si 2 personnes dans la meme
+      $nbc = 0; foreach ($m in [regex]::Matches([string]$r.chambres, '(\d+)\s*x\s')) { $nbc += [int]$m.Groups[1].Value }
+      if ($nbc -lt 2 -or $r.ci -lt [datetime]'2026-12-28') { return (& $script:VfBuildSEOrig $r $com $rooms $roomTxt $nuits $paidAmz) }
+      $pers = [Math]::Max(1, [int][Math]::Round([int][Math]::Round([double]$r.taxe / $vfTaxeUnit) / [double]$nuits))
+      $script:vfSePrix = $nbc * $script:vfSePrix - ([Math]::Min($nbc, $pers) - 1) * 40
+      $b = & $script:VfBuildSEOrig $r $com $rooms $roomTxt $nuits $paidAmz
+      $b.positions[0].description = ([string]$b.positions[0].description) -replace ' - \d+ personnes \(2e lit \+ repas inclus\)', (' - ' + $nbc + ' chambres, ' + $pers + ' personnes')
+      Vf-Signer $b
+      return $b
+    }
+    function Vf-Signer($b) {
+      $b.sig = (($b.positions | ForEach-Object { $_.name + '|' + $_.quantity + '|' + $_.total_price_gross + '|' + $_.description }) -join ';') + '#' + $b.invoice.status + $b.invoice.paid
+    }
+    # 28/12/2026 : tous les types de chambre ecrits sur la facture ; chambre deja payee a Agoda (« paye Agoda » dans le commentaire) jamais redemandee au client
+    $script:VfBuildOrig = ${function:Vf-Build}
+    function Vf-Build($r, [string]$com) {
+      if ($r.ci -lt [datetime]'2026-12-28') { return (& $script:VfBuildOrig $r $com) }
+      if ((Vf-Norm $com) -match '\bpaye?e?\s+(par\s+)?agoda' -and $r -is [hashtable]) {
+        $r = $r.Clone(); $r.source = 'Agoda'
+        if (([double]$r.total - [double]$r.du) -lt [double]$r.chTtc) { $r.du = [Math]::Round([Math]::Max(0.0, [double]$r.total - [double]$r.chTtc), 2) }
+      }
+      $b = & $script:VfBuildOrig $r $com
+      $ty = @(([string]$r.chambres -split ',\s*(?=\d+\s*x\s)') | ForEach-Object {
+        $q = $(if ($_ -match '^\s*(\d+)\s*x') { [int]$matches[1] } else { 1 })
+        $n = ((($_ -replace '^\s*\d+\s*x\s*', '') -replace '^\s*\d+\.\s*', '').Trim() -replace '^Chambres\b', 'Chambre') -replace 'ures$', 'ure'
+        if ($q -gt 1) { [string]$q + ' x ' + $n } else { $n } })
+      if ($ty.Count -gt 1 -and [string]$b.positions[0].name -notmatch 'tape$') { $b.positions[0].name = $ty -join ' + '; Vf-Signer $b }
+      return $b
     }
   }
 } catch { Log ('ERREUR prix Soiree etape 2027 : ' + $_.Exception.Message) }

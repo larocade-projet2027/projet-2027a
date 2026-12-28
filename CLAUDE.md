@@ -133,3 +133,11 @@
 - Planning Amenitiz : ordre avec `lignes` (type + chambre), donné seulement à l'extension 3.15 ou plus (`/api/amz/jobs3?multi=1`).
 - Contrôle : `/sante` → `chambres.plusieurs_chambres` (`chambres_manquantes` doit être 0).
 - SMS : un code écrit juste après une chambre (« 143 code 2275V + 148 ») n'est jamais envoyé pour une chambre écrite après lui.
+
+## Le Cœur contrôle lui-même les factures de La Rocade (Ivo, 28/12/2026 : « le Cœur se contrôle lui-même, pas toi »)
+- `app/controle_factures.py`, tâche `factures` : 13 h 30 et 13 h 45 (tout est prêt ?), puis toutes les 5 min de 14 h à 23 h 57. Remplace l'ancienne tâche `soiree`.
+- `attribution.ps1` envoie les montants des arrivées du jour (`fact`). Le Cœur recalcule chambre(s), petit déjeuner, taxe, Soirée étape, déjà payé, et compare avec la vraie facture lue dans VosFactures. Il voit aussi : facture absente, chambre pas écrite, facture en double.
+- Absente à 14 h 10 → redemandée une fois à Pamiers (`vf_forcer.json`) ; toujours absente 25 min après, ou fausse depuis 10 min → e-mail à Ivo, une fois par problème, puis « réglé ». Le Cœur ne change JAMAIS une facture déjà faite.
+- État sans donnée client : `/sante` → `factures_controle`. Si une règle de prix change : la changer dans `accueil.ps1` / `vosfactures.ps1` ET dans `attendu()`.
+- Enveloppe de `Vf-Build` dans `accueil.ps1` (arrivées depuis le 28/12/2026) : tous les types de chambre écrits ; « payé Agoda » = chambre jamais redemandée au client ; Soirée étape à plusieurs chambres = un prix par chambre, + 40 € seulement pour une 2e personne dans la même chambre.
+- Pas encore contrôlé : lignes « Repas » (commandes de la table), impression papier, factures de La Métairie.
