@@ -265,6 +265,22 @@ while ($true) {
       [IO.File]::WriteAllText($cm, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8); Log 'Icône « Commandes restaurant » posée sur le Bureau'
     }
   } catch { Log ('ERREUR icône Commandes restaurant : ' + $_.Exception.Message) }
+  # Accès à distance (28/12/2026, Ivo : diriger les 3 ordinateurs de n'importe lequel) : Bureau à distance Chrome
+  try {
+    $bur = [Environment]::GetFolderPath('Desktop')
+    $pu = Join-Path $root 'piloter-ordinateurs.url'; $pm = Join-Path $dataDir 'piloter-icone.txt'
+    if ((Test-Path $pu) -and -not (Test-Path $pm)) {
+      Copy-Item $pu (Join-Path $bur 'Diriger les ordinateurs.url') -Force
+      [IO.File]::WriteAllText($pm, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8); Log 'Icône « Diriger les ordinateurs » posée sur le Bureau'
+    }
+    # Icône d'installation : là tant que le programme de Google n'est pas installé, enlevée ensuite
+    $ab = Join-Path $root 'acces-distance.bat'; $ai = Join-Path $bur 'Installer acces a distance.bat'
+    if ((Test-Path $ab) -and (Test-Path (Join-Path $root 'acces-distance.ps1'))) {
+      $adOk = [bool](Get-Service -Name 'chromoting' -ErrorAction SilentlyContinue)
+      if (-not $adOk -and -not (Test-Path $ai)) { Copy-Item $ab $ai -Force; Log 'Icône « Installer accès à distance » posée sur le Bureau' }
+      elseif ($adOk -and (Test-Path $ai) -and ((Get-Service -Name 'chromoting').Status -eq 'Running')) { Remove-Item $ai -Force; Log 'Accès à distance en marche : icône d''installation enlevée' }
+    }
+  } catch { Log ('ERREUR icônes accès à distance : ' + $_.Exception.Message) }
   # ---------- Mise à jour automatique par le Cœur (Ivo, 12/12/2026) ----------
   # Toutes les 10 minutes : liste des programmes sur https://200-234-73-222.sslip.io/bras/liste.json ;
   # ce qui a changé est téléchargé, vérifié (empreinte + syntaxe des .ps1), l'ancienne version gardée (.avant-maj),
