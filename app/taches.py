@@ -40,9 +40,9 @@ TACHES = [
     ("agoda", "Agoda → Amenitiz : chaque e-mail de réservation Agoda lu et la réservation créée dans Amenitiz par le robot (toutes les 15 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in (2, 17, 32, 47)], "reel"),
     ("relances", "Relances des factures impayées (Qonto + e-mails aux clients)", lambda d: d.weekday() < 5, ["10:17"], "essai"),
     ("cles", "Coffre des codes (VosFactures, Gmail) : contrôle et réparation", lambda d: True, [f"{h:02d}:07" for h in range(24)], "reel"),
-    ("robotcodes", "Robot des codes des chambres prêt (ordinateur de La Rocade allumé, robot installé)", lambda d: True, ["11:47", "20:47"], "reel"),
+    ("robotcodes", "Robot des codes des chambres prêt (ordinateur de La Rocade allumé, robot installé)", lambda d: True, ["08:07", "20:47"], "reel"),
     ("prospection", "Prospection entreprises La Rocade : 1er e-mail, relances du 11/01 et du 02/02/2027, réponses surveillées", lambda d: True, ["09:35", "14:35"], "reel"),
-    ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi (robot relancé si besoin)", lambda d: d.weekday() in (0, 4), ["13:50", "14:20", "15:20", "16:20"], "reel"),
+    ("codes", "Codes des chambres (Lock Manager) faits et imprimés le lundi et le vendredi (robot relancé si besoin)", lambda d: d.weekday() in (0, 4), ["09:50", "10:25", "11:10", "11:50", "13:50"], "reel"),
     ("telsms", "Téléphone SMS de l'hôtel (httpSMS) : relié, allumé, SMS bien partis — contrôle 4 fois par jour", lambda d: True, ["08:57", "12:57", "17:57", "19:42"], "reel"),
     ("smsclients", "SMS aux clients du jour (chambre, code, infos) : envoi à partir de 14 h, contrôle dès 9 h", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(9, 23) for m in (4, 14, 24, 34, 44, 54)], "reel"),
     ("gmx", "Boîtes GMX lues directement par le Cœur, sans ordinateur (toutes les 15 min) + secours d'envoi des factures 115", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in range(0, 60, 5)], "reel"),
@@ -477,7 +477,7 @@ def tache_agoda(r, mode):
 
 # ---------- Codes des chambres (Lock Manager, ordinateur de Pamiers) ----------
 # Le pont de Pamiers envoie C:\\CommandeQR\\data\\codes-chambres.json (sans les chiffres des codes).
-# Le lundi et le vendredi, si les codes du jour ne sont pas faits a 13 h 50, Ivo est prevenu tout de suite.
+# Le lundi et le vendredi, si les codes du jour ne sont pas faits a 9 h 50 (robot lance a 9 h depuis le 28/12/2026), Ivo est prevenu tout de suite.
 CODES = os.path.join(DATA, "codes-chambres.json")
 
 def recevoir_codes(f):

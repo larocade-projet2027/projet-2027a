@@ -1,5 +1,5 @@
 ﻿# Robot des codes des chambres - Hôtel La Rocade (Lock Manager 6.1)
-# Lancé par le gardien (accueil-gardien.ps1) chaque LUNDI et VENDREDI à partir de 13 h 17, ou à la demande
+# Lancé par le gardien (accueil-gardien.ps1) chaque LUNDI et VENDREDI à partir de 9 h (28/12/2026 : tout imprimé avant 10 h), ou à la demande
 # (fichier data\codes-robot-maintenant.txt : vide = toutes les chambres ; "139 142" = seulement ces chambres ;
 #  "LIRE 142 147" = LECTURE SEULE des codes de ces chambres, meme faits a la main (24/12/2026), pour les SMS du Coeur ;
 #  "ESSAI 100" = essai sur la chambre 100, du jour au lendemain, sans impression).
@@ -8,7 +8,7 @@
 # data\codes-chambres.json (lu par le pont -> alerte du serveur).
 # Ne tape jamais de mot de passe, n'annule jamais un code, ne touche jamais aux bungalows.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-24c'
+$VERSION = '2026-12-28a'
 $root = 'C:\CommandeQR'
 $data = Join-Path $root 'data'
 $logFile = Join-Path $data 'codes-robot.log'
@@ -520,36 +520,44 @@ function Lire-Liste {
   return @($out | Sort-Object y)
 }
 function Imprimer-Paquets([string[]]$chambres, [int]$paquets) {
+  # 28/12/2026 : liste lue au point pres (Lire-Liste-Essais) et parcourue une seule fois par paquet, de haut en bas ;
+  # une feuille manquee est refaite une 2e fois. Avant : lecture approximative, beaucoup de feuilles manquaient (14/12).
   $pasImprimees = @{}
   if (-not $chambres.Count -or $paquets -lt 1) { return $pasImprimees }
-  $jourTxt = (Get-Date).ToString('dd.MM.')
-  if (-not (Ouvrir-Liste)) { Log ('Liste Check-INFO : tri par date impossible ; lu = ' + $script:listeBrute); foreach ($c in $chambres) { $pasImprimees[$c] = $paquets }; return $pasImprimees }
+  Clic (TX $OFF_SELECTION[0]) (TY $OFF_SELECTION[1]); Start-Sleep -Seconds 2
+  Clic (TX $OFF_CHECKINFO[0]) (TY $OFF_CHECKINFO[1]); Start-Sleep -Seconds 4
+  $auj = (Get-Date).Date
+  $limite = (TY ($OFF_LISTE_Y0 + $OFF_LISTE_H)) - (P 45)   # les 2 dernieres lignes ne reagissent pas au clic droit
   for ($pq = 1; $pq -le $paquets; $pq++) {
     Log ('Impression du paquet ' + $pq + '/' + $paquets)
-    foreach ($ch in $chambres) {
-      $fait = $false
-      for ($defil = 0; $defil -le 12 -and -not $fait; $defil++) {
-        $vis = @(Lire-Liste)
-        $ligne = @($vis | Where-Object { $_.chambre -eq $ch -and $_.reserve -like ($jourTxt + '*') }) | Select-Object -First 1
-        $limite = (TY ($OFF_LISTE_Y0 + $OFF_LISTE_H)) - (P 45)   # les 2 dernières lignes ne réagissent pas au clic droit
-        if ($ligne -and $ligne.y -lt $limite) {
+    $reste = New-Object System.Collections.ArrayList; foreach ($c in $chambres) { [void]$reste.Add([string]$c) }
+    for ($tour = 1; $tour -le 2 -and $reste.Count; $tour++) {
+      $tri = $false; try { $tri = Trier-Recents } catch { Log ('Liste : ' + $_.Exception.Message) }
+      if (-not $tri) { Log ('Liste Check-INFO : tri par date impossible (tour ' + $tour + ')'); continue }
+      $vues = @{}   # une fiche qui ne s'ouvre pas ne bloque pas les autres
+      $defil = 0
+      while ($defil -le 30 -and $reste.Count) {
+        $vis = @(Lire-Liste-Essais | Where-Object { $_ })
+        if (-not $vis.Count) { Log 'Liste : une ligne n''est pas lisible'; break }
+        $ligne = @($vis | Where-Object { $_.chambre -and $reste.Contains([string]$_.chambre) -and -not $vues.ContainsKey([string]$_.chambre) -and $_.reserve.Date -eq $auj -and $_.y -lt $limite }) | Select-Object -First 1
+        if ($ligne) {
+          $ch = [string]$ligne.chambre; $vues[$ch] = 1
           ClicDroit (TX $OFF_NOM_X) $ligne.y; Start-Sleep -Seconds 3
           $jaune = $false; for ($w = 0; $w -lt 6 -and -not $jaune; $w++) { $jaune = Est-Jaune (TX $OFF_JAUNE_TEST[0]) (TY $OFF_JAUNE_TEST[1]); if (-not $jaune) { Pause 600 } }
-          if (-not $jaune) { Log ($ch + ' : fiche jaune pas ouverte depuis la liste'); break }
-          $nb = Capture (TX 435) (TY 92) (P 55) (P 26); $num = Chiffres (Lire-Image $nb); $nb.Dispose()
-          if ($num -and $num -ne $ch) { Log ($ch + ' : la fiche ouverte est celle de ' + $num + ' -> pas imprimee'); Clic (TX $OFF_FERMER_JAUNE[0]) (TY $OFF_FERMER_JAUNE[1]); Start-Sleep -Seconds 2; break }
-          Clic (TX $OFF_IMPRIMER[0]) (TY $OFF_IMPRIMER[1]); Start-Sleep -Seconds 4
+          if (-not $jaune) { Log ($ch + ' : fiche jaune pas ouverte depuis la liste'); continue }
+          $num = [string](Lire-Fiche).chambre
+          if (-not $num) { $nb = Capture (TX 435) (TY 92) (P 55) (P 26); $num = Chiffres (Lire-Image $nb); $nb.Dispose() }
+          if ($num -and $num -ne $ch) { Log ($ch + ' : la fiche ouverte est celle de ' + $num + ' -> pas imprimee') }
+          else { Clic (TX $OFF_IMPRIMER[0]) (TY $OFF_IMPRIMER[1]); Start-Sleep -Seconds 4; $reste.Remove($ch) }
           Clic (TX $OFF_FERMER_JAUNE[0]) (TY $OFF_FERMER_JAUNE[1]); Start-Sleep -Seconds 2
-          $fait = $true
-        } elseif ($ligne -or $vis.Count) {
-          # la chambre n'est pas (assez haut) à l'écran : on descend la liste d'une ligne
-          Clic (TX $OFF_LISTE_FLECHE_BAS[0]) (TY $OFF_LISTE_FLECHE_BAS[1]); Pause 700
-        } else { break }
+          continue
+        }
+        if ($vis[-1].reserve.Date -lt $auj -and -not @($vis | Where-Object { $_.reserve.Date -eq $auj -and $_.y -ge $limite }).Count) { break }   # plus de codes d'aujourd'hui plus bas
+        for ($k = 0; $k -lt 3; $k++) { Clic (TX $OFF_LISTE_FLECHE_BAS[0]) (TY $OFF_LISTE_FLECHE_BAS[1]) }
+        Pause 500; $defil++
       }
-      if (-not $fait) { $pasImprimees[$ch] = 1 + [int]$pasImprimees[$ch]; Log ($ch + ' : PAS imprimee dans le paquet ' + $pq) }
-      # on remonte en haut de la liste pour la chambre suivante (re-tri = retour en haut)
-      if (-not (Ouvrir-Liste-Haut)) { }
     }
+    foreach ($ch in $reste) { $pasImprimees[$ch] = 1 + [int]$pasImprimees[$ch]; Log ($ch + ' : PAS imprimee dans le paquet ' + $pq) }
     Start-Sleep -Seconds 12   # petit temps entre deux paquets
   }
   return $pasImprimees

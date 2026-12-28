@@ -144,3 +144,7 @@
 
 ## Ranger des PDF sur le Bureau d'un ordinateur de La Métairie (Ivo, 28/12/2026)
 - E-mail (connecteur Gmail, cordes81170) à comptabilite.larocade@gmail.com, objet « BUREAU METAIRIE RECEPTION – Nom du dossier » (ou « BUREAU METAIRIE ETAGE – … »), PDF en pièces jointes : `imprimante.ps1` (2026-12-28a) les range dans ce dossier du Bureau, sans imprimer. Première ligne du texte `session: Nom Windows` = seulement le Bureau de cette session (obligatoire pour des documents personnels ; sessions vues : `/sante` → `imprimantes_metairie`).
+
+## Codes des chambres de La Rocade faits le MATIN (Ivo, 28/12/2026)
+- Lundi et vendredi, le robot (`codes-robot.ps1`) part à 9 h (avant : 13 h 17) : tout doit être imprimé avant 10 h, validé par l'équipe dès 14 h. Le Cœur contrôle à 9 h 50, 10 h 25, 11 h 10, 11 h 50 et 13 h 50 (tâche `codes`) et relance le robot ; robot prêt contrôlé à 8 h 07.
+- Impression 2026-12-28a : liste lue au point près, une feuille manquée est refaite une fois.
