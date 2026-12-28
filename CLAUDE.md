@@ -152,3 +152,6 @@
 ## Diriger les 3 ordinateurs de n'importe lequel (Ivo, 28/12/2026)
 - Bureau à distance Chrome (gratuit, Google), compte cordes81170 : « Metairie-etage » et « HotelMetairie reception » déjà en place, Pamiers installé par Ivo le 28/12/2026 à 15 h 31 (affiché « DESKTOP-K6P91AR »).
 - Le gardien pose deux icônes : « Installer acces a distance » (Pamiers seulement, enlevée quand le service `chromoting` tourne ; `app/bras/acces-distance.ps1`) et « Diriger les ordinateurs » (les 3 ordinateurs). Le code à 6 chiffres est tapé par Ivo, jamais demandé ni noté.
+
+## Chambre 161 = bungalow familial (Ivo, 28/12/2026)
+- Un lit double + 2 lits superposés + un berceau : 4 personnes plus un bébé. Amenitiz l'affiche « Low Cost Double » (1 adulte) : c'est faux, ne jamais dire qu'elle est trop petite pour une famille.
