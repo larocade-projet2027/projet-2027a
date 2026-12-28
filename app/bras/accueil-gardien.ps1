@@ -265,6 +265,14 @@ while ($true) {
       [IO.File]::WriteAllText($cm, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8); Log 'Icône « Commandes restaurant » posée sur le Bureau'
     }
   } catch { Log ('ERREUR icône Commandes restaurant : ' + $_.Exception.Message) }
+  # Icône du Bureau « Nouveau site La Rocade » (28/12/2026, Ivo) : posée une seule fois (étage de La Métairie)
+  try {
+    $su = Join-Path $root 'site-rocade.url'; $sm = Join-Path $dataDir 'site-rocade-icone.txt'
+    if ((Test-Path $su) -and -not (Test-Path $sm)) {
+      Copy-Item $su (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Nouveau site La Rocade.url') -Force
+      [IO.File]::WriteAllText($sm, (Get-Date).ToString('yyyy-MM-dd HH:mm'), $utf8); Log 'Icône « Nouveau site La Rocade » posée sur le Bureau'
+    }
+  } catch { Log ('ERREUR icône Nouveau site La Rocade : ' + $_.Exception.Message) }
   # Accès à distance (28/12/2026, Ivo : diriger les 3 ordinateurs de n'importe lequel) : Bureau à distance Chrome
   try {
     $bur = [Environment]::GetFolderPath('Desktop')

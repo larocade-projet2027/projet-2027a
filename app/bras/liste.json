@@ -16,6 +16,7 @@
   {"nom": "installer-fond.bat", "chemin": "installer-fond.bat", "ordinateurs": ["DESKTOP-K6P91AR", "DESKTOP-TKO2OLM", "HOTELMETAIRIE"], "si_present": false},
   {"nom": "lien-coeur.ps1", "chemin": "lien-coeur.ps1", "ordinateurs": ["DESKTOP-K6P91AR", "DESKTOP-TKO2OLM", "HOTELMETAIRIE"], "si_present": false},
   {"nom": "commandes-restaurant.url", "chemin": "commandes-restaurant.url", "ordinateurs": ["DESKTOP-TKO2OLM"], "si_present": false},
+  {"nom": "site-rocade.url", "chemin": "site-rocade.url", "ordinateurs": ["DESKTOP-TKO2OLM"], "si_present": false},
   {"nom": "acces-distance.ps1", "chemin": "acces-distance.ps1", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": false},
   {"nom": "acces-distance.bat", "chemin": "acces-distance.bat", "ordinateurs": ["DESKTOP-K6P91AR"], "si_present": false},
   {"nom": "piloter-ordinateurs.url", "chemin": "piloter-ordinateurs.url", "ordinateurs": ["DESKTOP-K6P91AR", "DESKTOP-TKO2OLM", "HOTELMETAIRIE"], "si_present": false},
