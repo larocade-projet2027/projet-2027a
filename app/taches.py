@@ -513,7 +513,7 @@ def ordre_codes():
     return {}
 def ordre_codes_fait(i):
     st = lire(CODES_ORDRE, {"faits": []}); st.setdefault("faits", []).append(str(i)[:60]); st["faits"] = st["faits"][-200:]
-    if st.get("en_attente", {}).get("id") == i: st["en_attente"] = None
+    if (st.get("en_attente") or {}).get("id") == i: st["en_attente"] = None   # 28/12/2026 : None faisait planter, l'ordre revenait sans fin
     ecrire(CODES_ORDRE, st)
 def donner_ordre_codes(ordre=""):
     st = lire(CODES_ORDRE, {"faits": []}); i = datetime.now().strftime("coeur-%Y%m%d-%H%M")
