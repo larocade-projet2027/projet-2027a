@@ -47,6 +47,7 @@ TACHES = [
     ("smsclients", "SMS aux clients du jour (chambre, code, infos) : envoi à partir de 14 h, contrôle dès 9 h", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(9, 23) for m in (4, 14, 24, 34, 44, 54)], "reel"),
     ("gmx", "Boîtes GMX lues directement par le Cœur, sans ordinateur (toutes les 15 min) + secours d'envoi des factures 115", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in range(0, 60, 5)], "reel"),
     ("impressions", "Imprimante Rocade : e-mails « IMPRIMANTE ROCADE » lus et PDF imprimés sur la Brother de Pamiers (toutes les 2 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in range(1, 60, 2)], "reel"),
+    ("resaivo", "Réservations dictées à Claude : créées dans Amenitiz par le robot (toutes les 2 min)", lambda d: True, [f"{h:02d}:{m:02d}" for h in range(24) for m in range(0, 60, 2)], "reel"),
 ]
 
 def etat(): return lire(FICH, {})
@@ -627,6 +628,7 @@ def tache_telsms(r, mode):
     return "⚠️ " + " ; ".join(pb) if pb else "✅ Téléphone SMS relié"
 
 FONCTIONS["telsms"] = tache_telsms
+FONCTIONS["resaivo"] = lambda r, mode: __import__("resa_ivo").tache(r, mode, envoyer_mail, POUR_IVO)
 FONCTIONS["factures"] = lambda r, mode: __import__("controle_factures").tache(r, mode, envoyer_mail, POUR_IVO)
 FONCTIONS["smsclients"] = lambda r, mode: __import__("sms_auto").tache(r, mode, envoyer_mail, POUR_IVO, signaler)
 

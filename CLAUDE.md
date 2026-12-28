@@ -164,3 +164,8 @@
 - `app/paiement_qonto.py`, page `/paiement` (code à 6 chiffres) : dit si les liens de paiement sont activés dans Qonto, crée un lien d'essai de 1 € SEULEMENT quand Ivo appuie, un seul ouvert à la fois, « payé » seulement si Qonto le confirme avec le bon montant. Clé Qonto : Réglages n° 5. État : `/sante` → `paiement_qonto`.
 - Rien n'est relié au site des clients. L'activation dans Qonto (contrat avec Mollie) est faite par Ivo lui-même.
 - Qonto encaisse par Mollie, qui peut garder environ 20 % des paiements par carte pendant 60 à 180 jours. Stancer refusé par Ivo (trop de plaintes). Piste pour la suite : CAWL (Crédit Agricole ou LCL).
+
+## Réservations dictées par Ivo (28/12/2026 : « tu me fais une réservation pour la chambre 148… »)
+- Claude envoie un e-mail privé au Cœur (même chemin que « CODE PORTE »), objet « RESERVATION ROCADE », une ligne par information : `nom:`, `prenom:` (ou Société), `chambre:` (celle dite par Ivo, sinon le Cœur choisit), `arrivee: AAAA-MM-JJ`, `depart: AAAA-MM-JJ`, `personnes: 1`, `soiree etape: oui` (prix calculé) ou `prix:` (total du séjour), `note:`. Jamais de nom de client dans ce dépôt.
+- `app/resa_ivo.py`, tâche `resaivo` (toutes les 2 min) → robot Chrome par `/api/amz/jobs2?ivo=1` (extension 3.16 ou plus), créée une seule fois. La chambre dite par Ivo n'est jamais changée. Ivo reçoit « ✅ faite » ou « ⚠️ pas faite ». État sans donnée client : `/sante` → `resa_ivo`.
+- Seulement La Rocade. Une arrivée passée est refusée : après minuit, mettre la date du jour et le dire à Ivo.

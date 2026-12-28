@@ -370,9 +370,9 @@ async function amzCreerPage(j) {
     const ir = (pref.individual_rooms.find(r => String(r.number) === String(j.chambre)) || pref.individual_rooms.find(r => !bungalow(r)));
     // 3. creation (sans e-mail au client)
     const corps = { booking: { arrival_date: j.arrivee, departure_date: j.depart, rate_plan_id: 1217,
-      client: { first_name: j.prenom || '-', last_name: j.nom + ' ' + (j.organisme === 'CD' ? 'Conseil Départemental' : j.organisme === 'PREF' ? 'Préfecture' : j.organisme === 'AGODA' ? 'Agoda' : '115'), client_type: 'human' },
+      client: { first_name: j.prenom || '-', last_name: j.organisme === 'IVO' ? j.nom : j.nom + ' ' + (j.organisme === 'CD' ? 'Conseil Départemental' : j.organisme === 'PREF' ? 'Préfecture' : j.organisme === 'AGODA' ? 'Agoda' : '115'), client_type: 'human' },
       rooms: [{ room_id: pref.id, individual_room_id: ir.id, arrival_date: j.arrivee, departure_date: j.depart,
-        total_adult: Math.min(j.adultes || 1, pref.max_adults || 2), total_children: 0, children_ages: [], total_price_override: (j.organisme === 'AGODA' && j.prix) ? Number(j.prix) : null, extras: [] }],
+        total_adult: Math.min(j.adultes || 1, pref.max_adults || 2), total_children: 0, children_ages: [], total_price_override: (/^(AGODA|IVO)$/.test(j.organisme) && j.prix) ? Number(j.prix) : null, extras: [] }],
       email_dispatch: { confirmation: false, payment_link: false, sepa: false, confirmation_language: '' } }, new_manual_booking: true };
     // 20/12/2026 : Agoda = prix paye par Agoda (si Amenitiz refuse ce prix, on recree au prix normal)
     const envoyer = () => json('/fr/api/v1/manual_bookings/v2/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': meta.content }, body: JSON.stringify(corps) });
@@ -387,7 +387,7 @@ async function robotPec(SERVEUR, CLE) {
   if (robotPecOccupe) return;
   robotPecOccupe = true;
   try {
-    const r = await fetch(SERVEUR + '/api/amz/jobs2?cle=' + encodeURIComponent(CLE), { cache: 'no-store' });
+    const r = await fetch(SERVEUR + '/api/amz/jobs2?ivo=1&cle=' + encodeURIComponent(CLE), { cache: 'no-store' });
     if (!r.ok) return;
     const jobs = (await r.json()).jobs || [];
     if (!jobs.length) return;
@@ -404,7 +404,8 @@ async function robotPec(SERVEUR, CLE) {
       // commentaire sur la page Accueil de Pamiers (lu par les factures, la feuille du menage et le Coeur)
       if (res.ok && res.ref) {
         // le numero au debut du commentaire = la chambre vraiment donnee par Amenitiz (14/12/2026)
-        const com = res.chambre ? String(j.commentaire || '').replace(/^\s*(\d{3}|\?)/, res.chambre) : j.commentaire;
+        // 28/12/2026 : chambre dite par Ivo (chambre_fixe) -> jamais changee ; le Coeur remet ensuite la ligne du planning dessus
+        const com = res.chambre && !j.chambre_fixe ? String(j.commentaire || '').replace(/^\s*(\d{3}|\?)/, res.chambre) : j.commentaire;
         try { await fetch('http://localhost:8767/api/commentaire?hotel=rocade', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: res.ref, texte: com }) }); } catch (e) {}
       }
       console.log('[Projet 2027] robot 115/Département', j.nom, res);
