@@ -16,11 +16,11 @@ if(du){
  $$('.nb button').forEach(b=>b.addEventListener('click',()=>{const n=+b.dataset.n;nb(n);ouvre(pans.find(p=>+p.dataset.p>=n)||pans.at(-1))}));
  const bas=$('.bas');new IntersectionObserver(x=>bas.classList.toggle('cache',x[0].isIntersecting),{threshold:.6}).observe($('#resa'));
  ad.addEventListener('change',()=>nb(+ad.value));nb(+ad.value);
- // Entre minuit et 6 h : « tout de suite » (la nuit en cours) ou « ce soir » (la nuit suivante). ?nuit=1.5 sur le site d'essai = voir la page comme a 1 h 30.
+ // Entre minuit et 7 h : « tout de suite » (la nuit en cours) ou « ce soir » (la nuit suivante). ?nuit=1.5 sur le site d'essai = voir la page comme a 1 h 30.
  const zn=$('#nuit'),fo=$('#resa'),hm=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).split(':').map(Number);
  const es=$('.essai')&&parseFloat(new URLSearchParams(location.search).get('nuit')),hN=()=>es>=0&&es<24?[Math.floor(es),Math.round(es%1*60)]:hm();
  const montre=o=>{zn.hidden=!o;fo.classList.toggle('choix',o)};
- const nuit=()=>{const[H,M]=hN();if(H>=6)return montre(false);const lg=document.documentElement.lang,jour=n=>{const[y,m,j]=plus(auj(),n).split('-').map(Number);return new Intl.DateTimeFormat(lg,{weekday:'long'}).format(new Date(y,m-1,j))};
+ const nuit=()=>{const[H,M]=hN();if(H>=7)return montre(false);const lg=document.documentElement.lang,jour=n=>{const[y,m,j]=plus(auj(),n).split('-').map(Number);return new Intl.DateTimeFormat(lg,{weekday:'long'}).format(new Date(y,m-1,j))};
   const mm=String(M).padStart(2,'0'),v={h:lg==='fr'?(H?H+' h ':'minuit ')+(M?mm:''):lg==='en'?(H||12)+'.'+mm+' am':H+':'+mm,a:jour(0),b:jour(1)};
   zn.querySelectorAll('[data-t]').forEach(x=>x.textContent=x.dataset.t.replace(/\{(\w)\}/g,(_,k)=>v[k].trim()));montre(true)};
  const etape=o=>{zn.querySelector('.tel').hidden=!o;zn.querySelectorAll('.q,.deux,.deux+.lien').forEach(x=>x.hidden=o)};

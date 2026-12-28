@@ -157,5 +157,5 @@
 - Un lit double + 2 lits superposés + un berceau : 4 personnes plus un bébé. Amenitiz l'affiche « Low Cost Double » (1 adulte) : c'est faux, ne jamais dire qu'elle est trop petite pour une famille.
 
 ## Réserver après minuit pour la nuit en cours (Ivo, 28/12/2026)
-- Site d'essai, de 0 h à 6 h (heure de Paris) : le client choisit « Tout de suite » (jusqu'à midi le jour même) ou « Ce soir » (14 h → midi le lendemain). `NUIT_T` dans `site_rocade.py`, `#nuit` dans `site.js` ; voir la page comme la nuit : `/?nuit=1.5` (site d'essai seulement).
+- Site d'essai, de 0 h à 7 h (heure de Paris) : le client choisit « Tout de suite » (jusqu'à midi le jour même) ou « Ce soir » (14 h → midi le lendemain). `NUIT_T` dans `site_rocade.py`, `#nuit` dans `site.js` ; voir la page comme la nuit : `/?nuit=1.5` (site d'essai seulement).
 - Le moteur Amenitiz refuse la nuit commencée la veille (0 résultat, vérifié le 28/12). « Tout de suite » renvoie donc au téléphone. À CONSTRUIRE quand Ivo aura choisi le paiement en ligne : chambre libre choisie par le Cœur, paiement, puis code par SMS tout de suite.
