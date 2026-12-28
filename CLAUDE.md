@@ -150,5 +150,5 @@
 - Impression 2026-12-28b : liste lue au point près, remontée tout en haut à chaque paquet, une feuille manquée est refaite une fois. Ordre `IMPRIMER 149 151 x3` = 3 feuilles de chaque chambre (codes du jour).
 
 ## Diriger les 3 ordinateurs de n'importe lequel (Ivo, 28/12/2026)
-- Bureau à distance Chrome (gratuit, Google), compte cordes81170 : « Metairie-etage » et « HotelMetairie reception » déjà en place ; Pamiers à installer sous le nom « Rocade-Pamiers ».
+- Bureau à distance Chrome (gratuit, Google), compte cordes81170 : « Metairie-etage » et « HotelMetairie reception » déjà en place, Pamiers installé par Ivo le 28/12/2026 à 15 h 31 (affiché « DESKTOP-K6P91AR »).
 - Le gardien pose deux icônes : « Installer acces a distance » (Pamiers seulement, enlevée quand le service `chromoting` tourne ; `app/bras/acces-distance.ps1`) et « Diriger les ordinateurs » (les 3 ordinateurs). Le code à 6 chiffres est tapé par Ivo, jamais demandé ni noté.
