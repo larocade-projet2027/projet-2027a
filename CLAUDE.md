@@ -159,3 +159,8 @@
 ## Réserver après minuit pour la nuit en cours (Ivo, 28/12/2026)
 - Site d'essai, de 0 h à 7 h (heure de Paris) : le client choisit « Tout de suite » (jusqu'à midi le jour même) ou « Ce soir » (14 h → midi le lendemain). `NUIT_T` dans `site_rocade.py`, `#nuit` dans `site.js` ; voir la page comme la nuit : `/?nuit=1.5` (site d'essai seulement).
 - Le moteur Amenitiz refuse la nuit commencée la veille (0 résultat, vérifié le 28/12). « Tout de suite » renvoie donc au téléphone. À CONSTRUIRE quand Ivo aura choisi le paiement en ligne : chambre libre choisie par le Cœur, paiement, puis code par SMS tout de suite.
+
+## Paiement en ligne : essai avec Qonto (Ivo, 28/12/2026 : « ce n'est pas la solution finale »)
+- `app/paiement_qonto.py`, page `/paiement` (code à 6 chiffres) : dit si les liens de paiement sont activés dans Qonto, crée un lien d'essai de 1 € SEULEMENT quand Ivo appuie, un seul ouvert à la fois, « payé » seulement si Qonto le confirme avec le bon montant. Clé Qonto : Réglages n° 5. État : `/sante` → `paiement_qonto`.
+- Rien n'est relié au site des clients. L'activation dans Qonto (contrat avec Mollie) est faite par Ivo lui-même.
+- Qonto encaisse par Mollie, qui peut garder environ 20 % des paiements par carte pendant 60 à 180 jours. Stancer refusé par Ivo (trop de plaintes). Piste pour la suite : CAWL (Crédit Agricole ou LCL).
