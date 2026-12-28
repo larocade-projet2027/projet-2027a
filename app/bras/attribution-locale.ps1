@@ -75,16 +75,24 @@ function Attribuer-Chambres-Local {
       if ($mode -eq 'actif') { Save-Comment $r.id ((($amzCh -join ' + ') + ' (planning Amenitiz) ' + $t).Trim()); Log ('Attribution : ' + $nomA + ' -> chambre ' + ($amzCh -join ' + ') + ' (déjà choisie dans Amenitiz)') }
       continue
     }
-    $chaine = $null
-    if ($ch -match 'premium') { $chaine = @(,$PREM) + @(,$TRI) + @(,$FAM) + @(,$F5) }
-    elseif ($ch -match 'pmr') { $chaine = @(,$PMR) + @(,$FAM) + @(,$F5) }
-    elseif ($ch -match 'sup') { $chaine = @(,$SUP) + @(,$TRI) + @(,$FAM) + @(,$F5) }
-    elseif ($ch -match 'tripl') { $chaine = @(,$TRI) + @(,$FAM) + @(,$F5) }
-    elseif ($ch -match 'famil') { $chaine = @(,$FAM) + @(,$F5) }
-    if (-not $chaine) { continue }
-    $nb = 1; if ($ch -match '^\s*(\d+)') { $nb = [int]$matches[1] }
+    # 28/12/2026 : plusieurs types dans une reservation (« 1 x Premium, 1 x Superieure ») : une chambre pour CHAQUE chambre reservee
+    $demandes = New-Object System.Collections.ArrayList
+    foreach ($m in [regex]::Matches($ch, '(\d+)\s*x\s+(.+?)\s*(?=,\s*\d+\s*x\s|$)')) { for ($i = 0; $i -lt [int]$m.Groups[1].Value; $i++) { [void]$demandes.Add($m.Groups[2].Value) } }
+    if ($demandes.Count -eq 0) { [void]$demandes.Add($ch) }
+    $chaines = New-Object System.Collections.ArrayList
+    foreach ($d in $demandes) {
+      $chaine = $null
+      if ($d -match 'premium') { $chaine = @(,$PREM) + @(,$TRI) + @(,$FAM) + @(,$F5) }
+      elseif ($d -match 'pmr') { $chaine = @(,$PMR) + @(,$FAM) + @(,$F5) }
+      elseif ($d -match 'sup') { $chaine = @(,$SUP) + @(,$TRI) + @(,$FAM) + @(,$F5) }
+      elseif ($d -match 'tripl') { $chaine = @(,$TRI) + @(,$FAM) + @(,$F5) }
+      elseif ($d -match 'famil') { $chaine = @(,$FAM) + @(,$F5) }
+      if ($chaine) { [void]$chaines.Add($chaine) }
+    }
+    $nb = $demandes.Count
+    if ($chaines.Count -lt $nb) { continue }
     $pris = @()
-    for ($i = 0; $i -lt $nb; $i++) {
+    foreach ($chaine in $chaines) {
       $choix = $null
       foreach ($g in $chaine) {
         $cands = @($g | Where-Object { ($pris -notcontains $_) -and (& $libre $_ $r.ci.Date $r.co.Date) })

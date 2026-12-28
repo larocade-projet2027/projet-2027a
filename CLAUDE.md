@@ -126,3 +126,10 @@
 - Manque la liaison Cœur ↔ hôtel. Vu à Pamiers : Livebox « configuration Pro » (version G03.R11.C01_08 = Livebox 7 Wifi 7) ; Orange documente un VPN nomade L2TP/IPsec sur les Livebox 5, 6 et 7 Pro. Mot de passe administrateur jamais trouvé : c'est Ivo qui le tape. Autre piste : Tailscale (déjà sur l'ordinateur de Pamiers) sur un appareil toujours allumé, par exemple un Synology s'il y en a un (son logiciel de caméras est installé).
 - Ne jamais ouvrir le port d'une imprimante sur internet.
 - 5 imprimantes prévues à La Rocade (Ivo, 26/12) : Brother du bureau (celle d'aujourd'hui), `ROCADE-FACTURES` (réception), `ROCADE-TICKETS-RECEPTION`, `ROCADE-TICKETS-BAR`, `ROCADE-5` (réserve). Tickets : `impression_directe.ajouter_ticket(poste, nom, texte)`. Reste à faire quand elles seront là : adresses dans `directe.json`, puis brancher les commandes du restaurant et les factures dessus.
+
+## Plusieurs chambres dans une réservation (Ivo, 28/12/2026 : « le Cœur attribue une seule chambre, la première »)
+- Amenitiz écrit « 1 x 1. Chambre Premium, 1 x 2. Chambres Supérieures ». `chambres.types_demandes` donne un type par chambre réservée ; chaque chambre reçoit son numéro (« 143 + 148 »). Avant, seul le premier « 1 x » était lu.
+- Commentaire incomplet et client pas encore arrivé → complété tout seul, une seule fois (`/data/chambres/completes.json`). Client déjà là, ou chambre enlevée à la main ensuite → jamais changé, Ivo est prévenu (`manque-…`).
+- Planning Amenitiz : ordre avec `lignes` (type + chambre), donné seulement à l'extension 3.15 ou plus (`/api/amz/jobs3?multi=1`).
+- Contrôle : `/sante` → `chambres.plusieurs_chambres` (`chambres_manquantes` doit être 0).
+- SMS : un code écrit juste après une chambre (« 143 code 2275V + 148 ») n'est jamais envoyé pour une chambre écrite après lui.

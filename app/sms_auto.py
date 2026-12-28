@@ -120,7 +120,9 @@ def codes_ecrits(t, nums):
     for m in re.finditer(r"(?i)\bcodes?\b(?:\s*(?:chambre|ch\.?)?\s*\d{3}(?!\d))?[^\d\n]{0,15}?(\d{4})(?![\d.,€])", t): vus[m.start(1)] = m[1]
     ns = [str(n) for n in nums]; pos = sorted(vus); dif = {vus[p] for p in pos}
     if not ns or not pos: return {}
-    if len(dif) == 1: return {n: vus[pos[0]] for n in ns}
+    if len(dif) == 1:   # 28/12/2026 : « 143 code 2275V + 148 » : ce code est celui de la 143 seulement
+        avant = [n for n in ns if re.search(rf"(?<!\d){n}(?!\d)", t[:pos[0]])]
+        return {n: vus[pos[0]] for n in avant or ns}
     out, avant = {}, 0
     for p in pos:   # « 101 1111V 148 2222V » : la chambre ecrite juste avant chaque code
         pres = [n for n in re.findall(r"(?<!\d)(\d{3})(?!\d)", t[avant:p]) if n in ns]; avant = p + 4

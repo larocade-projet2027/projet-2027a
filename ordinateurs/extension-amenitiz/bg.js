@@ -420,7 +420,7 @@ async function robotPec(SERVEUR, CLE) {
 let robotLignesOccupe = false;
 
 // Execute dans la page Amenitiz : met la reservation « ref » sur la ligne « chambre »
-async function amzLignePage(ref, chambre) {
+async function amzLignePage(ref, chambre, lignes) {
   try {
     const jeton = (document.querySelector('meta[name="csrf-token"]') || {}).content;
     if (!jeton || /sign_in/.test(location.href)) return { ok: false, info: 'Chrome n\'est pas connecté à Amenitiz' };
@@ -433,6 +433,31 @@ async function amzLignePage(ref, chambre) {
       if (String(x.reference) === String(ref)) { b = x; break; }
     }
     if (!b) return { ok: false, info: 'réservation introuvable dans Amenitiz' };
+    if (lignes && lignes.length > 1) {
+      // 28/12/2026 : plusieurs chambres dans la réservation : chacune sur sa ligne, d'abord celles du même type
+      const brs = b.booked_rooms || [];
+      if (brs.length !== lignes.length) return { ok: false, info: brs.length + ' chambres dans Amenitiz, ' + lignes.length + ' chez nous : laissé tel quel' };
+      const propre = x => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const reste = lignes.slice(), aFaire = [];
+      const prendre = (br, va) => { const i = reste.findIndex(va); if (i < 0) return false; aFaire.push([br, reste.splice(i, 1)[0].chambre]); return true; };
+      let libres = brs.filter(br => !prendre(br, l => l.chambre === String(br.individual_room_display)));
+      libres = libres.filter(br => !prendre(br, l => propre(l.type) === propre(br.room_name)));
+      libres.forEach(br => prendre(br, () => true));
+      const faits = [];
+      for (const [br, ch] of aFaire) {
+        if (String(br.individual_room_display) === ch) continue;
+        const c = await (await fetch('/fr/api/v1/booked_rooms/' + br.id + '/switch_candidates', { headers: { Accept: 'application/json' } })).json();
+        let id = null;
+        (function f(o) { if (id || !o || typeof o !== 'object') return; if (Array.isArray(o)) return o.forEach(f);
+          if (o.id && String(o.number ?? o.name ?? o.label ?? o.display ?? '').trim() === ch) { id = o.id; return; } Object.values(o).forEach(f); })(c);
+        if (!id) return { ok: false, info: 'ligne ' + ch + ' introuvable dans Amenitiz' };
+        const q = await fetch('/fr/api/v1/calendar/booked_rooms/' + br.id + '/switch', { method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': jeton }, body: JSON.stringify({ individual_room_id: id }) });
+        if (!q.ok) return { ok: false, info: 'Amenitiz a répondu ' + q.status + ' pour la ' + ch };
+        faits.push((br.individual_room_display || 'aucune') + ' → ' + ch);
+      }
+      return { ok: true, info: faits.length ? 'lignes ' + faits.join(', ') : 'déjà sur les bonnes lignes' };
+    }
     if ((b.booked_rooms || []).length !== 1) return { ok: false, info: 'plusieurs chambres dans la réservation : laissé tel quel' };
     const br = b.booked_rooms[0];
     if (String(br.individual_room_display) === String(chambre)) return { ok: true, info: 'déjà sur la ligne ' + chambre };
@@ -455,7 +480,7 @@ async function robotLignes(SERVEUR, CLE) {
   if (robotLignesOccupe) return;
   robotLignesOccupe = true;
   try {
-    const r = await fetch(SERVEUR + '/api/amz/jobs3?cle=' + encodeURIComponent(CLE), { cache: 'no-store' });
+    const r = await fetch(SERVEUR + '/api/amz/jobs3?multi=1&cle=' + encodeURIComponent(CLE), { cache: 'no-store' });
     if (!r.ok) return;
     const jobs = (await r.json()).jobs || [];
     if (!jobs.length) return;
@@ -466,7 +491,7 @@ async function robotLignes(SERVEUR, CLE) {
       await waitLoaded(tab.id);
       for (const j of jobs) {
         let res;
-        try { const out = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: amzLignePage, args: [j.ref, j.chambre] }); res = (out && out[0] && out[0].result) || { ok: false, info: 'pas de réponse de la page' }; }
+        try { const out = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: amzLignePage, args: [j.ref, j.chambre, j.lignes || null] }); res = (out && out[0] && out[0].result) || { ok: false, info: 'pas de réponse de la page' }; }
         catch (e) { res = { ok: false, info: String(e && e.message || e).slice(0, 200) }; }
         console.log('[Projet 2027] planning', j.qui, j.chambre, res);
         await fetch(SERVEUR + '/api/amz/resultat', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ cle: CLE, action: j.cle, ok: res.ok, info: res.info }) });

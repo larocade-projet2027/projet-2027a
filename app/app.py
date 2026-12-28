@@ -539,7 +539,7 @@ class App(BaseHTTPRequestHandler):
             ac = lire(os.path.join(DATA, "accueil-etat.json"), {})
             ch_e = lire(os.path.join(DATA, "chambres", "etat.json"), {}); ch_r = lire(os.path.join(DATA, "chambres", "robot.json"), {})
             rc = lire(os.path.join(DATA, "pec", "robots-contact.json"), {})
-            chs = {"quand": ch_e.get("quand"), "reservations": ch_e.get("nb"), "ordres_planning": len(ch_e.get("ordres", [])), "ecrits": len(ch_e.get("ecrits", [])),
+            chs = {"quand": ch_e.get("quand"), "reservations": ch_e.get("nb"), "ordres_planning": len(ch_e.get("ordres", [])), "ecrits": len(ch_e.get("ecrits", [])), "plusieurs_chambres": ch_e.get("multi"),
                    "robot": [{"quand": v.get("quand"), "ok": v.get("ok"), "info": v.get("info", "")[:60], "essais": v.get("essais")} for v in list(ch_r.values())[-5:]],
                    "robots_vus": {k: time.strftime("%d/%m %H:%M", time.localtime(v)) for k, v in rc.items()}}
             try:
@@ -939,7 +939,7 @@ class App(BaseHTTPRequestHandler):
         if ch == "/api/amz/jobs3":
             # 10/12/2026 : mettre chaque reservation sur la ligne de sa vraie chambre dans le planning Amenitiz
             import chambres as C
-            return J({"jobs": C.jobs()[:5]})
+            return J({"jobs": C.jobs(multi="multi=1" in self.path)[:5]})
         if ch == "/api/amz/jobs4":
             # 10/12/2026 : chercher dans toutes les reservations Amenitiz (meme passees) un client 115 introuvable
             e = P.lire(P.chemin("etat.json"), {}); rc = P.lire(P.chemin("recherches.json"), {})

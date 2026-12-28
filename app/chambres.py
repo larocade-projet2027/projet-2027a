@@ -68,6 +68,32 @@ def chaine_pour(typ):
     if "famil" in c: return [FAM, F5]
     return None
 
+# ----- Plusieurs chambres dans UNE reservation (Ivo, 28/12/2026 : « le client reserve 2, 3, 4 ou 5 chambres et le Coeur n'en donne qu'une ») -----
+# Amenitiz ecrit « 1 x 1. Chambre Premium, 1 x 2. Chambres Supérieures » : avant, seul le premier « 1 x » etait lu.
+def types_demandes(chambres):
+    """Un type par chambre reservee : « 1 x Premium, 2 x Superieure » -> [Premium, Superieure, Superieure]."""
+    out = []
+    for n, t in re.findall(r"(\d+)\s*x\s+(.+?)\s*(?=,\s*\d+\s*x\s|$)", (chambres or "").strip()): out += [t] * min(int(n), 31)
+    return out or [(chambres or "").strip()]
+def repartir(types, nums):
+    """Associe les numeros deja donnes aux types reserves -> [numero ou None, ...] dans l'ordre des types."""
+    pose = [None] * len(types); reste = list(nums)
+    def tour(va):
+        for i, t in enumerate(types):
+            if pose[i] is None:
+                n = next((n for n in reste if va(chaine_pour(t), n)), None)
+                if n is not None: pose[i] = n; reste.remove(n)
+    tour(lambda c, n: bool(c) and n in c[0])                     # le bon type
+    tour(lambda c, n: bool(c) and any(n in g for g in c))        # chambre plus grande
+    tour(lambda c, n: True)                                      # ce qu'Ivo a decide a la main
+    return pose
+def avec_chambres(texte, ajout):
+    """« 143 (attribuée…) » + [150] -> « 143 + 150 (attribuée…) ». Code de porte ecrit : la nouvelle chambre va a la fin (ce code n'est pas le sien)."""
+    texte = (texte or "").strip(); plus = " + ".join(map(str, ajout))
+    if re.search(r"(?i)\bcodes?\b|(?<!\d)\d{4}\s?v(?![a-z])", texte): return f"{texte} + {plus}"
+    m = re.match(r"\d{3}(?!\d|[.,]\d)(?:\s*(?:\+|,|/|&|et)\s*\d{3}(?!\d|[.,]\d))*", texte)
+    return f"{m[0]} + {plus}{texte[m.end():]}" if m and numeros(m[0]) else f"{texte} + {plus}"
+
 # ----- Prolongation = MEME chambre (Ivo, 24/12/2026 : « on ne va pas les demenager ») -----
 def _active(r): return "_ci" in r and not re.search(r"cancel|annul", (r.get("statut") or "").lower())
 def _nums(r): return numeros(r.get("commentaire", "")) or numeros(r.get("chNum", ""))
@@ -128,15 +154,29 @@ def decider(resas, reservees, auj=None):
     ecrire(chemin("sejours.json"), [{"cle": _nom_cle(r), "ci": r["_ci"].isoformat(), "co": r["_co"].isoformat(), "n": _nums(r)}
                                     for r in resas if _active(r) and r["_co"] >= auj - timedelta(days=3) and _nom_cle(r)])
     ecrits, ordres, pb = [], [], []
+    def choisir(r, types, pose, plan):
+        """Complete « pose » : une chambre libre pour chaque type reserve ; None s'il n'y en a plus."""
+        pose = list(pose)
+        # les types les moins souples d'abord (une Triple ne doit pas etre prise par une Superieure de la meme reservation)
+        for i in sorted([i for i, n in enumerate(pose) if n is None], key=lambda i: len(chaine_pour(types[i]) or [])):
+            choix = None
+            for g in chaine_pour(types[i]) or [[n for n in plan]]:
+                cands = [n for n in g if n not in pose and libre(n, r["_ci"], r["_co"])]
+                if cands:
+                    choix = cands[0] if g is PREM else sorted(cands, key=lambda n: (usure.get(n, date(2000, 1, 1)), g.index(n)))[0]; break
+            if choix: pose[i] = choix; occ.append((choix, r["_ci"], r["_co"]))
+        return pose
     # Le client prolonge garde sa chambre : un client PAS ENCORE ARRIVE prevu dans cette chambre est mis ailleurs.
     for r in [r for r in resas if _active(r) and r["_co"] > auj]:
         p = precedent(r, resas); n = _nums(r)
         if not p or len(n) != 1 or _nums(p) != n: continue
         for x in resas:
             if x is r or not _active(x) or x["_ci"] <= max(auj, r["_ci"]) or not (x["_ci"] < r["_co"] and r["_ci"] < x["_co"]): continue
-            if numeros(x.get("commentaire", "")) != n or _nom_cle(x) == _nom_cle(r) or any(e["id"] == x["id"] for e in ecrits): continue
+            nx = numeros(x.get("commentaire", ""))
+            if n[0] not in nx or _nom_cle(x) == _nom_cle(r) or any(e["id"] == x["id"] for e in ecrits): continue
             nomx = (x.get("nom") or x.get("entreprise") or "?").strip(); choix = None
-            for g in chaine_pour(x.get("chambres", "")) or []:
+            tx = types_demandes(x.get("chambres", "")); px = repartir(tx, nx)
+            for g in chaine_pour(tx[px.index(n[0])] if n[0] in px else tx[0]) or []:
                 cands = [c for c in g if c != n[0] and libre(c, x["_ci"], x["_co"])]
                 if cands: choix = sorted(cands, key=lambda c: (usure.get(c, date(2000, 1, 1)), g.index(c)))[0]; break
             if not choix:
@@ -159,35 +199,52 @@ def decider(resas, reservees, auj=None):
             for x in a_moi:
                 if x in occ: occ.remove(x)
             # 24/12/2026 (Ivo) : prolongation -> meme chambre, on ne demenage pas le client
-            p = precedent(r, resas) if re.match(r"\s*1\s*x", r.get("chambres") or "1 x") and _active(r) else None
+            p = precedent(r, resas) if len(types_demandes(r.get("chambres"))) == 1 and _active(r) else None
             if p and not pris_ce_soir(_nums(p)[0], r, resas):
                 n = _nums(p)[0]; occ.append((n, r["_ci"], r["_co"]))
                 ecrits.append({"id": r["id"], "texte": f"{n} (prolongation, même chambre) {r.get('commentaire') or ''}".strip(), "nom": nom}); continue
-            chaine = chaine_pour(r.get("chambres", ""))
-            if not chaine and plan:  # type sans regle (low cost...) : on garde la chambre du planning seulement si elle est libre chez nous
+            types = types_demandes(r.get("chambres")); chaines = [chaine_pour(t) for t in types]
+            if not any(chaines) and plan:  # type sans regle (low cost...) : on garde la chambre du planning seulement si elle est libre chez nous
                 if all(libre(n, r["_ci"], r["_co"]) for n in plan):
                     occ.extend(a_moi)
                     ecrits.append({"id": r["id"], "texte": (" + ".join(map(str, plan)) + " (planning Amenitiz) " + (r.get("commentaire") or "")).strip(), "nom": nom}); continue
                 pb.append({"cle": f"plan-occupe-{r['id']}", "texte": f"🛏️ {nom} ({r['_ci']:%d/%m}-{r['_co']:%d/%m}) : Amenitiz l'a mis en {', '.join(map(str, plan))}, mais cette chambre est occupée sur notre page. À régler à la main."}); continue
-            if not chaine: continue
-            m = re.match(r"\s*(\d+)", r.get("chambres", "")); nb = int(m.group(1)) if m else 1
-            pris = []
-            for _ in range(nb):
-                choix = None
-                for g in chaine:
-                    cands = [n for n in g if n not in pris and libre(n, r["_ci"], r["_co"])]
-                    if cands:
-                        choix = cands[0] if g is PREM else sorted(cands, key=lambda n: (usure.get(n, date(2000, 1, 1)), g.index(n)))[0]
-                        break
-                if choix: pris.append(choix); occ.append((choix, r["_ci"], r["_co"]))
-            if len(pris) < nb:
-                pb.append({"cle": f"aucune-{r['id']}", "texte": f"🛏️ Aucune chambre libre pour {nom} ({r['_ci']:%d/%m}-{r['_co']:%d/%m}, {r.get('chambres')}) : à régler à la main."}); continue
-            ecrits.append({"id": r["id"], "texte": (" + ".join(map(str, pris)) + " (attribuée par le Cœur) " + (r.get("commentaire") or "")).strip(), "nom": nom})
-            nums = pris
-        # Planning Amenitiz : une reservation d'une seule chambre doit etre sur la ligne de sa vraie chambre
-        plan = numeros(r.get("chNum", ""))
-        if len(nums) == 1 and plan != nums and re.match(r"\s*1\s*x", r.get("chambres") or "1 x"):
+            if not any(chaines): continue
+            pris = choisir(r, types, [None] * len(types), plan)
+            if None in pris:
+                occ.extend(x for x in a_moi if x not in occ)
+                eu = [n for n in pris if n]
+                pb.append({"cle": f"aucune-{r['id']}", "texte": f"🛏️ Aucune chambre libre pour {nom} ({r['_ci']:%d/%m}-{r['_co']:%d/%m}, {r.get('chambres')}) : à régler à la main." if not eu else
+                           f"🛏️ {nom} ({r['_ci']:%d/%m}-{r['_co']:%d/%m}) a réservé {len(types)} chambres ({r.get('chambres')}) : {', '.join(map(str, eu))} donnée(s), il en manque {pris.count(None)}, plus rien de libre. À régler à la main."})
+                if not eu: continue
+                nums = eu
+            else: nums = pris
+            ecrits.append({"id": r["id"], "texte": (" + ".join(map(str, nums)) + " (attribuée" + ("s" if len(nums) > 1 else "") + " par le Cœur) " + (r.get("commentaire") or "")).strip(), "nom": nom})
+            r["commentaire"] = ecrits[-1]["texte"]
+            if None in pris: continue
+        elif _active(r) and len(nums) < len(types_demandes(r.get("chambres"))):
+            # 28/12/2026 : il manque des chambres. Client pas encore arrive -> le Coeur complete (une fois) ; deja la, ou enleve a la main -> on previent Ivo.
+            types = types_demandes(r.get("chambres")); faits = lire(chemin("completes.json"), {}); k = f"{r['id']}-{len(types)}"
+            manque = len(types) - len(nums); plan = [n for n in numeros(r.get("chNum", "")) if n not in nums]
+            pris = None
+            if r["_ci"] >= auj and k not in faits:
+                for n in plan:
+                    if (n, r["_ci"], r["_co"]) in occ: occ.remove((n, r["_ci"], r["_co"]))
+                pose = repartir(types, nums); pris = choisir(r, types, pose, plan)
+                ajout = [n for n, avant in zip(pris, pose) if n and not avant]
+                if ajout:
+                    r["commentaire"] = avec_chambres(r["commentaire"], ajout); nums = nums + ajout; manque -= len(ajout)
+                    ecrits.append({"id": r["id"], "texte": r["commentaire"], "nom": nom, "force": True})
+                if not manque: faits[k] = datetime.now().isoformat(timespec="minutes"); ecrire(chemin("completes.json"), dict(list(faits.items())[-1000:]))
+            if manque:
+                pb.append({"cle": f"manque-{r['id']}-{len(nums)}", "texte": f"🛏️ {nom} ({r['_ci']:%d/%m}-{r['_co']:%d/%m}) a réservé {len(types)} chambres ({r.get('chambres')}), mais notre page n'en montre que {len(nums)} ({', '.join(map(str, nums))}). À vérifier."}); continue
+        # Planning Amenitiz : chaque chambre de la reservation doit etre sur la ligne de sa vraie chambre
+        plan = numeros(r.get("chNum", "")); types = types_demandes(r.get("chambres"))
+        if len(nums) == 1 and plan != nums and len(types) == 1:
             ordres.append({"cle": f"ligne-{r['id']}-{nums[0]}", "ref": str(r["id"]), "chambre": str(nums[0]), "qui": nom, "avant": ",".join(map(str, plan)) or "aucune"})
+        elif len(types) > 1 and len(nums) == len(types) and set(plan) != set(nums):
+            ordres.append({"cle": f"ligne-{r['id']}-" + "-".join(map(str, sorted(nums))), "ref": str(r["id"]), "chambre": " + ".join(map(str, nums)), "qui": nom, "avant": ",".join(map(str, plan)) or "aucune",
+                           "lignes": [{"type": t, "chambre": str(n)} for t, n in zip(types, repartir(types, nums))]})
     return ecrits, ordres, pb
 
 
@@ -228,7 +285,7 @@ def recevoir(f):
     journal = lire(chemin("journal.json"), [])
     for e in ecrits: journal.append({"quand": datetime.now().strftime("%d/%m %H:%M"), "texte": f"{e['nom']} -> {e['texte'][:40]}"})
     ecrire(chemin("journal.json"), journal[-300:])
-    ecrire(chemin("etat.json"), {"recu": time.time(), "quand": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(resas), "ordres": ordres, "problemes": pb, "ecrits": ecrits})
+    ecrire(chemin("etat.json"), {"recu": time.time(), "quand": datetime.now().strftime("%d/%m/%Y %H:%M"), "nb": len(resas), "ordres": ordres, "problemes": pb, "ecrits": ecrits, "multi": etat_multi(resas)})
     faits = lire(chemin("ordres-faits.json"), {})
     ecr = [dict({"id": e["id"], "texte": e["texte"]}, **({"force": True} if e.get("force") else {})) for e in ecrits]
     par_id = {str(r.get("id")): r for r in resas}
@@ -275,11 +332,18 @@ def doublons(resas):
         vus.setdefault(k, []).append({"id": r.get("id"), "ci": ci, "co": co})
     return pb
 
-def jobs():
+def etat_multi(resas):
+    """Pour /sante (aucune donnee client) : reservations de plusieurs chambres, presentes ou a venir."""
+    m = [(len(types_demandes(r.get("chambres"))), len(numeros(r.get("commentaire", "")))) for r in resas if _active(r) and r["_co"] > date.today()]
+    m = [x for x in m if x[0] > 1]
+    return {"reservations": len(m), "completes": sum(b >= a for a, b in m), "chambres_manquantes": sum(max(0, a - b) for a, b in m)}
+
+def jobs(multi=False):
     e = lire(chemin("etat.json"), {}); robot = lire(chemin("robot.json"), {})
     cl = [{"cle": "claude-" + str(o["id"]), "ref": str(o.get("ref")), "chambre": str(o.get("chambre")), "qui": "ordre de Claude", "avant": "?"}
           for o in ordres_claude() if o.get("type") == "ligne"]
-    return [o for o in cl + e.get("ordres", []) if not (robot.get(o["cle"]) or {}).get("ok") and (robot.get(o["cle"]) or {}).get("essais", 0) < 3]
+    # « lignes » (plusieurs chambres) : seulement pour l'extension 3.15 ou plus, l'ancienne ne sait pas le faire
+    return [o for o in cl + e.get("ordres", []) if (multi or not o.get("lignes")) and not (robot.get(o["cle"]) or {}).get("ok") and (robot.get(o["cle"]) or {}).get("essais", 0) < 3]
 
 def resultat(cle, ok, info):
     robot = lire(chemin("robot.json"), {})
