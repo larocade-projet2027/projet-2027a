@@ -261,9 +261,21 @@ function Sync-Commentaires {
 }
 
 # ---------- Réservations manuelles (téléphone) faites sur cette page ----------
+# 28/12/2026 : la liste lue est remise à plat (Windows la rend parfois « liste dans une liste ») ; chaque numéro une seule fois
+function Man-Plat($x) {
+  $vus = @{}; $file = New-Object System.Collections.Stack; $file.Push($x); $res = @()
+  while ($file.Count -gt 0) {
+    $e = $file.Pop()
+    if ($null -eq $e) { continue }
+    if ($e -is [array]) { for ($i = $e.Count - 1; $i -ge 0; $i--) { $file.Push($e[$i]) }; continue }
+    if (-not $e.id -and $e.PSObject.Properties['value']) { $file.Push(@($e.value)); continue }
+    if ($e.id -and $e.arrivee -and -not $vus.ContainsKey([string]$e.id)) { $vus[[string]$e.id] = 1; $res += $e }
+  }
+  return $res
+}
 function Load-ManRaw {
   if (-not (Test-Path $manFile)) { return @() }
-  try { return @(Get-Content $manFile -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { Log ('ERREUR lecture réservations manuelles : ' + $_.Exception.Message); return @() }
+  try { return @(Man-Plat (Get-Content $manFile -Raw -Encoding UTF8 | ConvertFrom-Json)) } catch { Log ('ERREUR lecture réservations manuelles : ' + $_.Exception.Message); return @() }
 }
 function Save-ManRaw($arr) {
   if (Test-Path $manFile) { Copy-Item $manFile ($manFile + '.sauvegarde') -Force }
@@ -283,7 +295,7 @@ function Lien-Preparer {
     foreach ($k in @('rocade', 'metairie')) {
       Use-Hotel $k
       if (-not (Test-Path $manFile)) { continue }
-      $arr = @(Get-Content $manFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
+      $arr = @(Man-Plat (Get-Content $manFile -Raw -Encoding UTF8 | ConvertFrom-Json))
       $coms = Get-Comments; $sent = Get-Sent; $chg = 0
       $autre = $null
       if ($env:COMPUTERNAME -ne $syncMaitre[$k]) { $fa = Join-Path $bureau ('Partage hotels\_commentaires\' + $k + '-' + $syncMaitre[$k] + '.json'); if (Test-Path $fa) { $autre = Get-Content $fa -Raw -Encoding UTF8 | ConvertFrom-Json } }
@@ -335,7 +347,7 @@ function Lien-Reprendre {
       }
     }
     # fichier illisible : on n'y touche pas (sinon on effacerait les réservations)
-    $arr = @(); if (Test-Path $manFile) { $arr = @(Get-Content $manFile -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ }) }
+    $arr = @(); if (Test-Path $manFile) { $arr = @(Man-Plat (Get-Content $manFile -Raw -Encoding UTF8 | ConvertFrom-Json)) }
     $n = 0
     foreach ($m in @($x.man)) {
       if (-not $m -or $locaux -contains ($k + ':' + [string]$m.id)) { continue }
