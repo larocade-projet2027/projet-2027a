@@ -147,4 +147,4 @@
 
 ## Codes des chambres de La Rocade faits le MATIN (Ivo, 28/12/2026)
 - Lundi et vendredi, le robot (`codes-robot.ps1`) part à 9 h (avant : 13 h 17) : tout doit être imprimé avant 10 h, validé par l'équipe dès 14 h. Le Cœur contrôle à 9 h 50, 10 h 25, 11 h 10, 11 h 50 et 13 h 50 (tâche `codes`) et relance le robot ; robot prêt contrôlé à 8 h 07.
-- Impression 2026-12-28a : liste lue au point près, une feuille manquée est refaite une fois.
+- Impression 2026-12-28b : liste lue au point près, remontée tout en haut à chaque paquet, une feuille manquée est refaite une fois. Ordre `IMPRIMER 149 151 x3` = 3 feuilles de chaque chambre (codes du jour).

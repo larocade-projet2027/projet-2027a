@@ -8,7 +8,7 @@
 # data\codes-chambres.json (lu par le pont -> alerte du serveur).
 # Ne tape jamais de mot de passe, n'annule jamais un code, ne touche jamais aux bungalows.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-28a'
+$VERSION = '2026-12-28b'
 $root = 'C:\CommandeQR'
 $data = Join-Path $root 'data'
 $logFile = Join-Path $data 'codes-robot.log'
@@ -485,7 +485,7 @@ function Creer-Code([string]$cle, [string]$chambre, [int]$n, [int]$copies, [Date
 
 # ---------- Impression en PAQUETS (vendredi / samedi / dimanche, ou lundi ... jeudi) ----------
 # Liste « Check-INFO » triée par « Réservé » (plus récents en haut) : clic droit sur la colonne Nom -> fiche jaune -> imprimer.
-$OFF_SELECTION = @(239, 45); $OFF_CHECKINFO = @(94, 45); $OFF_TRI_RESERVE = @(445, 135); $OFF_LISTE_FLECHE_BAS = @(580, 362)
+$OFF_SELECTION = @(239, 45); $OFF_CHECKINFO = @(94, 45); $OFF_TRI_RESERVE = @(445, 135); $OFF_LISTE_FLECHE_BAS = @(580, 362); $OFF_LISTE_FLECHE_HAUT = @(580, 135)
 $OFF_LISTE_X0 = 15; $OFF_LISTE_Y0 = 145; $OFF_LISTE_L = 570; $OFF_LISTE_H = 218; $OFF_NOM_X = 125
 function Ouvrir-Liste {
   Clic (TX $OFF_SELECTION[0]) (TY $OFF_SELECTION[1]); Start-Sleep -Seconds 2
@@ -620,13 +620,25 @@ function Lire-Liste-Essais {
   }
   return $null
 }
+function Haut-De-Liste {
+  # 28/12/2026 : apres un tri, Lock Manager laisse la liste a l'endroit de la derniere fiche ouverte : on remonte jusqu'en haut
+  $avant = ''
+  for ($i = 0; $i -lt 40; $i++) {
+    $v = @(Lire-Liste-Essais | Where-Object { $_ }); if (-not $v.Count) { throw 'liste des codes : une ligne n''est pas lisible' }
+    $ici = [string]$v[0].chambre + ' ' + $v[0].reserve.ToString('yyyyMMddHHmm') + ' ' + [string]$v[-1].chambre + ' ' + $v[-1].reserve.ToString('yyyyMMddHHmm')
+    if ($ici -eq $avant) { return }
+    $avant = $ici
+    for ($k = 0; $k -lt 8; $k++) { Clic (TX $OFF_LISTE_FLECHE_HAUT[0]) (TY $OFF_LISTE_FLECHE_HAUT[1]) }
+    Pause 500
+  }
+}
 function Trier-Recents {
   # Clique l'en-tete « Reserve » jusqu'a avoir les codes les plus recents en haut
   for ($t = 0; $t -lt 4; $t++) {
     Clic (TX $OFF_TRI_RESERVE[0]) (TY $OFF_TRI_RESERVE[1]); Start-Sleep -Seconds 2
     $dates = @(Lire-Liste-Essais | Where-Object { $_ } | ForEach-Object { $_.reserve })
     if (-not $dates.Count) { throw 'liste des codes : une ligne n''est pas lisible' }
-    if ($dates.Count -ge 3 -and $dates[0] -gt $dates[-1]) { return $true }
+    if ($dates.Count -ge 3 -and $dates[0] -gt $dates[-1]) { Haut-De-Liste; return $true }
   }
   return $false
 }
@@ -718,7 +730,7 @@ $dow = [int]$jour.DayOfWeek   # 0 dimanche ... 5 vendredi
 if ($dow -ge 5 -or $dow -eq 0) { $n = (8 - $dow) % 7; if ($n -eq 0) { $n = 1 } } else { $n = 5 - $dow }
 $copies = $n
 $liste = $CHAMBRES
-if ($imprMode) { $liste = @($demande -replace '^IMPRIMER', '' -split '[\s,;]+' | Where-Object { $_ -match '^\d{3}$' }); $copies = 2 }
+if ($imprMode) { $liste = @($demande -replace '^IMPRIMER', '' -split '[\s,;]+' | Where-Object { $_ -match '^\d{3}$' }); $copies = 2; if ($demande -match '\bx([1-5])\b') { $copies = [int]$Matches[1] } }   # « IMPRIMER 149 151 x3 » = 3 feuilles de chaque
 elseif ($essaiMode) { $liste = @($demande -replace '^ESSAI', '' -split '[\s,;]+' | Where-Object { @('161','162','163','164','165','166','167','100') -contains $_ }); if (-not $liste.Count) { $liste = @('161') }; $copies = 1 }
 elseif ($demande) { $liste = @($demande -split '[\s,;]+' | Where-Object { $CHAMBRES -contains $_ }) }
 
