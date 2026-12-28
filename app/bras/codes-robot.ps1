@@ -8,7 +8,7 @@
 # data\codes-chambres.json (lu par le pont -> alerte du serveur).
 # Ne tape jamais de mot de passe, n'annule jamais un code, ne touche jamais aux bungalows.
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-28b'
+$VERSION = '2026-12-28c'
 $root = 'C:\CommandeQR'
 $data = Join-Path $root 'data'
 $logFile = Join-Path $data 'codes-robot.log'
@@ -374,12 +374,15 @@ function Position-Ligne([string]$cle) {
   }
   throw ('Ligne de la chambre ' + $chambre + ' introuvable a l''ecran')
 }
-function Code-Deja-Valable([int]$y, [int]$n) {
+function Code-Deja-Valable([int]$y, [int]$n, [switch]$Final) {
   # Case de la moitié gauche du jour de fin : « ==== » noir s'il y a déjà un code
   $x = TX ($OFF_AUJ_X + $LARG_JOUR * $n - 13.6)
   try { $im = Capture ($x - (P 60)) ($y - (P 30)) (P 120) (P 60); $im.Save((Join-Path $imgDir ('case-' + $y + '.png')), [Drawing.Imaging.ImageFormat]::Png); $im.Dispose() } catch {}
   $nb = Pixels-Sombres $x $y (P 9) (P 5)
   Log ('  controle case fin (x=' + $x + ', y=' + $y + ') pixels sombres=' + $nb)
+  # 28/12/2026 (chambre 101 oubliee) : « ==== » = 31 a 38 pixels ; beaucoup plus = case seulement surlignee en bleu par Lock Manager.
+  # Dans ce cas on continue : la petite fenetre verte (SECURITE 1) dit s'il y a vraiment deja un code.
+  if ($nb -gt 80) { Log '  case surlignee (pas un code) : on verifie avec la petite fenetre'; return [bool]$Final }
   return ($nb -ge 4)
 }
 
@@ -757,7 +760,7 @@ try {
     if ($imprMode) { break }
     if ($resultats[$ch].etat -eq 'fait' -and $ch -ne '105' -and $ch -ne '106') {
       $y = Position-Ligne $ch
-      if (-not (Code-Deja-Valable $y $n)) { $resultats[$ch].etat = 'a verifier (barre pas vue)'; Log ($ch + ' : barre du code pas vue au controle final') }
+      if (-not (Code-Deja-Valable $y $n -Final)) { $resultats[$ch].etat = 'a verifier (barre pas vue)'; Log ($ch + ' : barre du code pas vue au controle final') }
     }
   }
   # Impression en paquets : chaque paquet contient une feuille de chaque chambre faite aujourd'hui
