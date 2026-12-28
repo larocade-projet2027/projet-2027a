@@ -508,6 +508,9 @@ def ordre_codes():
             if f.startswith("codes") and f.endswith(".json"):
                 o = json.load(open(os.path.join(C.ORDRES, f), encoding="utf-8"))
                 for x in (o if isinstance(o, list) else [o]):
+                    # 28/12/2026 : "le": "AAAA-MM-JJ HH:MM" = ordre donne a partir de cette heure, le jour meme seulement
+                    le = str(x.get("le", "")) if isinstance(x, dict) else ""
+                    if le and not (le <= datetime.now().strftime("%Y-%m-%d %H:%M") <= le[:10] + " 20:00"): continue
                     if isinstance(x, dict) and x.get("id") and x["id"] not in faits: return {"id": str(x["id"]), "ordre": str(x.get("ordre", ""))[:60]}
     except Exception: pass
     return {}
