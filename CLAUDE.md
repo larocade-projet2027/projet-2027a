@@ -141,3 +141,6 @@
 - État sans donnée client : `/sante` → `factures_controle`. Si une règle de prix change : la changer dans `accueil.ps1` / `vosfactures.ps1` ET dans `attendu()`.
 - Enveloppe de `Vf-Build` dans `accueil.ps1` (arrivées depuis le 28/12/2026) : tous les types de chambre écrits ; « payé Agoda » = chambre jamais redemandée au client ; Soirée étape à plusieurs chambres = un prix par chambre, + 40 € seulement pour une 2e personne dans la même chambre.
 - Pas encore contrôlé : lignes « Repas » (commandes de la table), impression papier, factures de La Métairie.
+
+## Ranger des PDF sur le Bureau d'un ordinateur de La Métairie (Ivo, 28/12/2026)
+- E-mail (connecteur Gmail, cordes81170) à comptabilite.larocade@gmail.com, objet « BUREAU METAIRIE RECEPTION – Nom du dossier » (ou « BUREAU METAIRIE ETAGE – … »), PDF en pièces jointes : `imprimante.ps1` (2026-12-28a) les range dans ce dossier du Bureau, sans imprimer. Première ligne du texte `session: Nom Windows` = seulement le Bureau de cette session (obligatoire pour des documents personnels ; sessions vues : `/sante` → `imprimantes_metairie`).

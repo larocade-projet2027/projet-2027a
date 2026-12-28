@@ -766,8 +766,8 @@ class App(BaseHTTPRequestHandler):
         if not I.cle_ok(pc, cle): return J({"ok": False}, 403)
         if ch == "/api/imprimante/travaux":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-            I.contact(pc, q.get("imprimante", [""])[0], q.get("imprimantes", [""])[0].split("|"), q.get("version", [""])[0])
-            return J(I.pour_pont(pc))
+            I.contact(pc, q.get("imprimante", [""])[0], q.get("imprimantes", [""])[0].split("|"), q.get("version", [""])[0], q.get("session", [""])[0])
+            return J(I.pour_pont(pc, q.get("bureau", [""])[0] == "1", q.get("session", [""])[0]))
         if ch == "/api/imprimante/pdf":
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); b = I.pdf(q.get("id", [""])[0], pc)
             return self.envoyer(200, b, "application/pdf") if b else J({}, 404)

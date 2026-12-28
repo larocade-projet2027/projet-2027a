@@ -4,7 +4,7 @@
 # Premiere fois : il cree sa cle secrete (data\imprimante-cle.txt, jamais dans le depot) et s'inscrit aupres du Coeur.
 # Lance et surveille par le gardien (accueil-gardien.ps1) ; une seule copie a la fois. Journal : data\imprimante.log
 $ErrorActionPreference = 'Stop'
-$VERSION = '2026-12-25a'
+$VERSION = '2026-12-28a'
 $SERVEUR = 'https://200-234-73-222.sslip.io'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $data = Join-Path $root 'data'
@@ -225,10 +225,24 @@ function Tour() {
   $rd = LecteurPdf
   $noms = (@($liste | ForEach-Object { [string]$_.Name }) -join '|')
   $lect = 'aucun'; if ($rd) { $lect = [IO.Path]::GetFileNameWithoutExtension($rd) }
-  $q = '?imprimante=' + [Uri]::EscapeDataString($nomImp) + '&imprimantes=' + [Uri]::EscapeDataString($noms) + '&version=' + [Uri]::EscapeDataString($VERSION + ' ' + $lect)
+  $q = '?imprimante=' + [Uri]::EscapeDataString($nomImp) + '&imprimantes=' + [Uri]::EscapeDataString($noms) + '&version=' + [Uri]::EscapeDataString($VERSION + ' ' + $lect) + '&bureau=1&session=' + [Uri]::EscapeDataString([string]$env:USERNAME)
   $jobs = @(((Client).DownloadString($SERVEUR + '/api/imprimante/travaux' + $q) | ConvertFrom-Json) | ForEach-Object { $_ })
   # Toutes les 5 minutes, meme sans document : garder l'imprimante eveillee et " en ligne "
   if ($imp -and (Get-Date) -ge $script:reveilProchain) { $script:reveilProchain = (Get-Date).AddMinutes(5); try { Reveiller $imp } catch { Log ('ERREUR reveil : ' + $_.Exception.Message) } }
+  # 28/12/2026 (Ivo) : documents a ranger dans un dossier du Bureau (pas a imprimer)
+  foreach ($j in @($jobs | Where-Object { $_ -and $_.dossier })) {
+    $id = [string]$j.id; if ($id -notmatch '^[\w\-]+$') { continue }
+    try {
+      $b = (Client).DownloadData($SERVEUR + '/api/imprimante/pdf?id=' + $id)
+      if ((Sha $b) -ne [string]$j.sha) { Log ('ERREUR ' + $id + ' : PDF abime au telechargement, nouvel essai plus tard'); continue }
+      $doss = Join-Path ([Environment]::GetFolderPath('Desktop')) (([string]$j.dossier) -replace '[^\w\- ()]', '_')
+      if (-not (Test-Path $doss)) { New-Item -ItemType Directory -Path $doss | Out-Null }
+      $nom = ([string]$j.nom) -replace '[^\w\-. ()]', '_'; if ($nom -notmatch '\.pdf$') { $nom = $nom + '.pdf' }
+      [IO.File]::WriteAllBytes((Join-Path $doss $nom), $b)
+      Log ('Range sur le Bureau : ' + $id); Etat $id 'RANGE sur le Bureau'
+    } catch { Log ('ERREUR ' + $id + ' : ' + $_.Exception.Message); try { Etat $id ('ERREUR : ' + $_.Exception.Message) } catch {} }
+  }
+  $jobs = @($jobs | Where-Object { $_ -and -not $_.dossier })
   if ($jobs.Count -eq 0) { return }
   if (-not $imp) { foreach ($j in $jobs) { if ($j) { Etat ([string]$j.id) 'ATTENTE : aucune imprimante installee sur cet ordinateur' } }; return }
   # Document a imprimer : on reveille l'imprimante tout de suite, puis on imprime MEME si Windows la croit hors ligne
