@@ -350,7 +350,15 @@ def diagnostic():
             if etat != "non" and num: v["-".join(map(str, nums)) or "?"] = court(A.etat_httpsms(r, num, 6)) + [{"type_numero": "mobile France" if re.match(r"\+33[67]", num) else "étranger +" + num[1:3]}]
     except Exception as e: v["erreur"] = re.sub(r"\d{4,}", "…", str(e))[:120]
     _DIAG.update(t=time.time(), v=v); return v
-def resume(): return dict(lire("etat.json", {}), derniers_sms=diagnostic(), demandes=lire("demandes.json", {}))
+def du_jour():
+    """Clients d'AUJOURD'HUI, sans nom ni numero : date, chambre, etat et ce qui manque."""
+    j = date.today().isoformat()
+    try: return [{"arrivee": j, "chambres": nums, "etat": etat, "detail": detail} for _, etat, detail, nums in clients()]
+    except Exception as e: return [{"arrivee": j, "erreur": type(e).__name__}]
+def resume():
+    # Les anciennes demandes (ex. 25/12) ne sont plus montrees apres 2 jours : lues le 29/12, elles ont ete prises pour les arrivees du jour.
+    limite = (date.today() - timedelta(days=2)).isoformat()
+    return dict(lire("etat.json", {}), aujourdhui=du_jour(), derniers_sms=diagnostic(), demandes={k: v for k, v in lire("demandes.json", {}).items() if k >= limite})
 
 def enregistrer_codes(f):
     """Formulaire de la page /sms. Renvoie un message d'erreur ou ""."""
