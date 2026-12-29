@@ -282,6 +282,11 @@ def sejours_115(debut, fin):
         for n in x["mots"]:
             for quand, d in coupe.get(n, []):
                 if quand > x["dernier"]: x["nuits"] = {j for j in x["nuits"] if j < d}
+    # 29/12/2026 (Ivo) : client qu'Ivo a dit parti (ordre « depart ») -> plus de nuits a partir de ce jour, sauf e-mail 115 plus recent
+    partis = P.partis_par_ivo()
+    for x in pers.values():
+        ds = [d for d in (partis.get(m) for m in x["mots"]) if d and d >= "2026-12-29" and x["dernier"][:10] < d]
+        if ds: x["nuits"] = {j for j in x["nuits"] if str(j) < min(ds)}
     # clients 115 presents sur notre page Accueil sans aucune fiche (clients fixes)
     presents, _ = P.clients()
     for c in presents:
