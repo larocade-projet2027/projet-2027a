@@ -31,6 +31,23 @@ if(du){
  const change=()=>auj()!==t&&(location.reload(),true);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)change()});setInterval(change,60000);fo.addEventListener('submit',x=>{if(auj()!==t){x.preventDefault();location.reload()}});
 }
+// ---------- Promotions a duree limitee (reglees par Ivo) : l'heure de fin vient du serveur, jamais de l'horloge du client ----------
+const of=$('#offres');
+if(of){
+ const t=JSON.parse(of.dataset.t),lg=document.documentElement.lang,mis=(s,o)=>s.replace(/\{(\w)\}/g,(_,k)=>o[k]);let L=[],fin=0,lu=0;
+ const heure=x=>{const[a,b]=x.split(':').map(Number);return lg==='en'?((a%12)||12)+(b?'.'+String(b).padStart(2,'0'):'')+(a<12?' am':' pm'):lg==='es'?a+':'+String(b).padStart(2,'0'):a+' h'+(b?' '+String(b).padStart(2,'0'):'')};
+ const jour=x=>new Intl.DateTimeFormat(lg,{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(x+'T00:00Z')),z=n=>String(n).padStart(2,'0');
+ const reste=s=>s>=86400?Math.floor(s/86400)+' '+t.j+' '+Math.floor(s%86400/3600)+' '+t.h:s>=3600?Math.floor(s/3600)+' '+t.h+' '+z(Math.floor(s%3600/60)):s>=600?Math.floor(s/60)+' '+t.min:Math.floor(s/60)+' '+t.min+' '+z(s%60)+' '+t.s;
+ const el=(b,c,x)=>{const y=document.createElement(b);if(c)y.className=c;if(x)y.textContent=x;return y},prixNormal=new Map($$('.prix[data-ch]').map(x=>[x,x.textContent]));
+ const temps=()=>{const now=performance.now()/1000;if(L.some(x=>x.fin<=now)&&now-lu>1)return lire();L.forEach(x=>{const r=mis(t.reste,{r:reste(Math.max(0,Math.floor(x.fin-now)))});x.v.forEach(y=>{if(y.textContent!==r)y.textContent=r})})};
+ const pose=d=>{const now=performance.now()/1000;prixNormal.forEach((v,k)=>k.textContent=v);
+  L=d.promos.map(p=>{const x={fin:now+p.reste,v:[]},o=el('div','offre'),g=el('p'),c=el('strong','cpt');g.append(el('b','',p.titre));if(p.prix)g.append(' '+mis(t.prix,{p:p.prix,a:p.avant}));x.v.push(c);o.append(g,c);
+   const q=[];if(p.revient)q.push(mis(t.tous,{x:heure(p.h1),y:heure(p.h2),d:jour(p.au)}));if($('.essai'))q.push(t.essai);if(q.length)o.append(el('small','',q.join('. ')));
+   const k=p.prix&&$('.prix[data-ch="'+p.chambre+'"]');if(k){const y=el('span','cpt');k.replaceChildren(el('s','',p.avant+' €'),' ',el('b','',p.prix+' €'),y);x.v.push(y)}
+   x.o=o;return x});of.replaceChildren(...L.map(x=>x.o));of.hidden=!L.length;temps()};
+ const lire=()=>{lu=performance.now()/1000;fetch('/offres/'+lg,{cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()).then(pose).catch(()=>{L=L.filter(x=>x.fin>performance.now()/1000);if(!L.length)of.hidden=true})};
+ lire();setInterval(()=>{if(!document.hidden){if(performance.now()/1000-lu>60)lire();else temps()}},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)lire()});
+}
 // ---------- Ciel vivant au-dessus de l'hotel : vraie heure et vraie saison de Pamiers ----------
 const cv=$('#ciel'),r=$('#h');
 if(cv&&r){

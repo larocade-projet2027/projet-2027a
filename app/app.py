@@ -548,7 +548,7 @@ class App(BaseHTTPRequestHandler):
             cc = lire(os.path.join(DATA, "codes-chambres.json"), {})
             chs["codes_portes"] = {"fait_le": cc.get("fait_le"), "robot": (cc.get("robot") or {}).get("etat"), "journal": (cc.get("robot") or {}).get("journal", [])[-3:],
                                    "ordre_en_attente": (lire(os.path.join(DATA, "codes-ordre.json"), {}).get("en_attente") or {}).get("id")}
-            return self.envoyer(200, json.dumps({"ok": True, "factures_controle": __import__("controle_factures").etat(), "resa_ivo": __import__("resa_ivo").etat(),"site_rocade": __import__("site_rocade").ETAT, "channex": __import__("passerelle").etat(lire(REGLAGES, {})), "paiement_qonto": __import__("paiement_qonto").etat(), "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", [])), "departs_claude": lire(os.path.join(DATA, "pec", "departs-claude.json"), {})}, "problemes": e.get("problemes", []), "version": e.get("version"), "gmx": __import__("gmx").etat(lire(REGLAGES, {})), "recherche_gmx": __import__("recherche_gmx").etat(), "fichier_pamiers": __import__("recherche_fichier").etat(),
+            return self.envoyer(200, json.dumps({"ok": True, "factures_controle": __import__("controle_factures").etat(), "resa_ivo": __import__("resa_ivo").etat(),"site_rocade": __import__("site_rocade").ETAT, "vente": __import__("vente").etat(), "channex": __import__("passerelle").etat(lire(REGLAGES, {})), "paiement_qonto": __import__("paiement_qonto").etat(), "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", [])), "departs_claude": lire(os.path.join(DATA, "pec", "departs-claude.json"), {})}, "problemes": e.get("problemes", []), "version": e.get("version"), "gmx": __import__("gmx").etat(lire(REGLAGES, {})), "recherche_gmx": __import__("recherche_gmx").etat(), "fichier_pamiers": __import__("recherche_fichier").etat(),
                                                  "imprimantes_metairie": __import__("impressions").resume(), "restaurant_demo": __import__("restaurant").etat_demo(), "sms_clients": __import__("sms_auto").resume(), "lien_pages": __import__("partage_pages").resume(),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
@@ -581,6 +581,9 @@ class App(BaseHTTPRequestHandler):
         if ch in ("/carte", "/menu.json", "/api/admin/menu", "/api/admin/stock"): return self.route_carte(m, ch)
         if ch == "/tarifs": return self.page_tarifs(m, r)
         if ch == "/paiement": return self.page_paiement(m, r)
+        if ch == "/gerer":
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gerer.html"), "rb") as h: return self.envoyer(200, h.read())
+        if ch == "/gerer.json": return self.gerer(m)
         if ch == "/taches": return self.page_taches(m)
         if ch == "/coeur": return self.page_coeur()
         if ch == "/pec": return self.page_pec(m)
@@ -710,6 +713,18 @@ class App(BaseHTTPRequestHandler):
             try: msg = P.action(self.formulaire(), r)
             except Exception as x: msg = "⚠️ " + str(x)[:300]
         self.envoyer(200, page("Prix et disponibilités", P.page(r, q, msg)))
+
+    def gerer(self, m):
+        # 29/12/2026 : « Mes prix », notre petit programme a la place d'Amenitiz (voir vente.py)
+        import vente
+        J = lambda c, v: self.envoyer(c, json.dumps(v, ensure_ascii=False), "application/json; charset=utf-8")
+        if m != "POST" or not (self.headers.get("Content-Type") or "").startswith("application/json"): return J(405, {"erreur": "Demande inconnue"})
+        try:
+            d = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 20000)))
+            msg = "" if d.get("quoi") == "voir" else vente.action(d)
+            return J(200, {"message": msg, "vue": vente.vue(d)})
+        except vente.Refus as x: return J(400, {"erreur": str(x)})
+        except Exception as x: return J(500, {"erreur": "Problème inattendu (" + type(x).__name__ + "). Rien n'a été changé."})
 
     def page_paiement(self, m, r):
         # 28/12/2026 : paiement en ligne Qonto, essai seulement (voir paiement_qonto.py)

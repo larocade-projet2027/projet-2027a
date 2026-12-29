@@ -169,3 +169,11 @@
 - Claude envoie un e-mail privé au Cœur (même chemin que « CODE PORTE »), objet « RESERVATION ROCADE », une ligne par information : `nom:`, `prenom:` (ou Société), `chambre:` (celle dite par Ivo, sinon le Cœur choisit), `arrivee: AAAA-MM-JJ`, `depart: AAAA-MM-JJ`, `personnes: 1`, `soiree etape: oui` (prix calculé) ou `prix:` (total du séjour), `note:`. Jamais de nom de client dans ce dépôt.
 - `app/resa_ivo.py`, tâche `resaivo` (toutes les 2 min) → robot Chrome par `/api/amz/jobs2?ivo=1` (extension 3.16 ou plus), créée une seule fois. La chambre dite par Ivo n'est jamais changée. Ivo reçoit « ✅ faite » ou « ⚠️ pas faite ». État sans donnée client : `/sante` → `resa_ivo`.
 - Seulement La Rocade. Une arrivée passée est refusée : après minuit, mettre la date du jour et le dire à Ivo.
+
+## « Mes prix » : notre petit programme à la place d'Amenitiz (Ivo, 29/12/2026)
+- Demande d'Ivo : très simple, tout sur UNE page, un bouton par action, jamais 20 pages ; ajouter les fonctions (statistiques, etc.) seulement quand il les demande.
+- `app/vente.py` + `app/gerer.html`, page `/gerer` (code à 6 chiffres) : prix par type de chambre et par nuit, type ou numéro ouvert / fermé, pourcentage Booking / Expedia / Agoda, promotions, « Annuler » (15 derniers changements). Données dans `/data/vente` (copie automatique, réparation toute seule). État : `/sante` → `vente`.
+- N'agit QUE sur le nouveau site d'essai (`vente.pour_site`, `/offres/fr|es|en`). Rien ne part vers Amenitiz ni les plateformes, et rien n'en vient sauf les chambres occupées (`occupation.json`). Le bouton « Réserver » ouvre toujours Amenitiz, à SES prix.
+- Prix de départ : tarifs 2027 d'Ivo (hiver / été). Un prix hors de 40 à 400 € est refusé.
+- Promotions : heures répétées chaque jour (fin après minuit possible), prix spécial pour la nuit de ce soir ou cadeau. Le compte à rebours vient du serveur et l'offre dit toujours si elle revient les autres jours : ne JAMAIS afficher une fausse urgence (pratique commerciale trompeuse). Chambre complète ou fermée → promotion cachée. Ancien prix barré = vrai prix de ce soir.
+- À CONSTRUIRE avant de quitter Amenitiz : réservation sur notre site avec paiement, facture et code, passerelle (WuBook interrogé le 29/12, ou Channex), import de toutes les réservations futures, puis période d'essai en double. Ne rien couper sans l'accord d'Ivo.

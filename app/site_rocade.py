@@ -3,6 +3,7 @@
 # Reserver ouvre le moteur actuel (Amenitiz) aux bonnes dates : prix et disponibilites reels, aucun risque de double reservation.
 # Photos : ce sont celles de l'hotel ; le Coeur les recopie une fois dans /data/site/photos (jamais dans ce depot) et les repare seul.
 import html, json, os, threading, time, urllib.request
+import vente
 ESSAI = True
 ICI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
 PHOTOS = "/data/site/photos"
@@ -16,7 +17,7 @@ T = {
  nav=["Chambres", "Restaurant", "Soirée étape", "Venir"], h1="Votre hôtel à Pamiers, au pied des Pyrénées", intro="Chambres rénovées et climatisées, restaurant le soir, piscine extérieure. Vous arrivez tard ? Un code ouvre le portail et votre chambre.",
  du="Arrivée", au="Départ", pers="Adultes", voir="Voir les chambres libres", appel="Ou appelez-nous au", reserver="Réserver", appeler="Appeler",
  av=[("Apéritif offert", "pour toute réservation en direct"), ("La 11e nuit offerte", "après 10 nuits payées dans l'année"), ("Wi-Fi gratuit", "dans toutes les chambres"), ("Arrivée de nuit", "grâce à votre code d'accès")],
- hch="Une chambre pour chaque voyage", pch="Prix de départ en 2027, par nuit et par chambre. Le prix exact de vos dates s'affiche à la réservation.", des="Dès {} €",
+ hch="Une chambre pour chaque voyage", pch="Prix de ce soir, par nuit et par chambre. Le prix exact de vos dates s'affiche à la réservation.", des="Ce soir : {} €", plein="Complet ce soir",
  ch=[("Chambre Supérieure", "chambre-sup", 84, "2 personnes, 21 m². Lit de 180 × 200, bureau, télévision, douche à l'italienne."), ("Chambre Premium", "chambre-premium", 94, "2 personnes, 24 m². Notre chambre la plus soignée, avec lit de 180 × 200 et bureau."), ("Chambre Triple", "chambre-triple", 94, "3 personnes, 24 m². Un lit double et un lit simple."), ("Chambre Familiale", "chambre-familiale", 104, "4 personnes, 29 m². Un lit double et deux lits simples, ou deux lits doubles.")],
  plus="Pour 5 personnes : chambre familiale de 60 m², dès 114 €. Chambre Supérieure PMR au rez-de-chaussée, 2 personnes, dès 94 €.",
  hr="Dînez sur place, sans reprendre la voiture", pr="Pizzas, pâtes, salades et plats du jour, servis en salle ou sur la terrasse couverte.",
@@ -28,7 +29,7 @@ T = {
  nav=["Habitaciones", "Restaurante", "Media pensión", "Llegar"], h1="Su hotel en Pamiers, al pie de los Pirineos", intro="Habitaciones renovadas con aire acondicionado, restaurante por la noche y piscina exterior. ¿Llega tarde? Un código abre el portal y su habitación.",
  du="Llegada", au="Salida", pers="Adultos", voir="Ver habitaciones libres", appel="O llámenos al", reserver="Reservar", appeler="Llamar",
  av=[("Aperitivo de regalo", "en cada reserva directa"), ("La 11.ª noche gratis", "tras 10 noches pagadas en el año"), ("Wifi gratis", "en todas las habitaciones"), ("Llegada nocturna", "con su código de acceso")],
- hch="Una habitación para cada viaje", pch="Precios iniciales de 2027, por noche y habitación. El precio exacto de sus fechas aparece al reservar.", des="Desde {} €",
+ hch="Una habitación para cada viaje", pch="Precios de esta noche, por habitación. El precio exacto de sus fechas aparece al reservar.", des="Esta noche: {} €", plein="Completo esta noche",
  ch=[("Habitación Superior", "chambre-sup", 84, "2 personas, 21 m². Cama de 180 × 200, escritorio, televisión y ducha a ras de suelo."), ("Habitación Premium", "chambre-premium", 94, "2 personas, 24 m². Nuestra habitación más cuidada, con cama de 180 × 200 y escritorio."), ("Habitación Triple", "chambre-triple", 94, "3 personas, 24 m². Una cama doble y una individual."), ("Habitación Familiar", "chambre-familiale", 104, "4 personas, 29 m². Una cama doble y dos individuales, o dos dobles.")],
  plus="Para 5 personas: habitación familiar de 60 m², desde 114 €. Habitación Superior adaptada en la planta baja, 2 personas, desde 94 €.",
  hr="Cene aquí, sin volver a coger el coche", pr="Pizzas, pasta, ensaladas y platos del día, en la sala o en la terraza cubierta.",
@@ -40,7 +41,7 @@ T = {
  nav=["Rooms", "Restaurant", "Half board", "Getting here"], h1="Your hotel in Pamiers, at the foot of the Pyrenees", intro="Renovated, air-conditioned rooms, an evening restaurant and an outdoor pool. Arriving late? One code opens the gate and your room.",
  du="Arrival", au="Departure", pers="Adults", voir="See available rooms", appel="Or call us on", reserver="Book", appeler="Call",
  av=[("Free aperitif", "with every direct booking"), ("11th night free", "after 10 paid nights in a year"), ("Free Wi-Fi", "in every room"), ("Night arrival", "with your access code")],
- hch="A room for every trip", pch="Starting prices for 2027, per room per night. The exact price for your dates shows when you book.", des="From €{}",
+ hch="A room for every trip", pch="Tonight's prices, per room. The exact price for your dates shows when you book.", des="Tonight: €{}", plein="Full tonight",
  ch=[("Superior Room", "chambre-sup", 84, "2 guests, 21 m². 180 × 200 bed, desk, TV and walk-in shower."), ("Premium Room", "chambre-premium", 94, "2 guests, 24 m². Our best-finished room, with a 180 × 200 bed and desk."), ("Triple Room", "chambre-triple", 94, "3 guests, 24 m². One double and one single bed."), ("Family Room", "chambre-familiale", 104, "4 guests, 29 m². One double and two singles, or two doubles.")],
  plus="For 5 guests: 60 m² family room, from €114. Accessible Superior Room on the ground floor, 2 guests, from €94.",
  hr="Dine here and leave the car parked", pr="Pizzas, pasta, salads and daily specials, served indoors or on the covered terrace.",
@@ -65,6 +66,11 @@ NUIT_T = {
             tel="Habitación ahora mismo, hasta el {a} a las 12:00. Para esta noche, la reserva se hace por teléfono.", retour="Cambiar"),
  "en": dict(q="It is {h}. When do you want to sleep?", oui="Right now", oui2="Room now, until {a} noon", soir="This evening", soir2="From {a} 2 pm to {b} noon", autre="Choose other dates",
             tel="A room right now, until {a} noon. For the current night, please book by phone.", retour="Change")}
+# 29/12/2026 (Ivo) : promotions a duree limitee, reglees dans /gerer. {p} prix, {a} ancien prix, {r} temps restant, {x} {y} heures, {d} dernier jour
+OFFRE_T = {
+ "fr": dict(prix="{p} € au lieu de {a} € ce soir", reste="Encore {r} pour réserver", tous="Tous les jours de {x} à {y}, jusqu'au {d}", h="h", min="min", s="s", j="j", essai="Exemple, pas encore réservable"),
+ "es": dict(prix="{p} € en lugar de {a} € esta noche", reste="Quedan {r} para reservar", tous="Todos los días de {x} a {y}, hasta el {d}", h="h", min="min", s="s", j="d", essai="Ejemplo, todavía no reservable"),
+ "en": dict(prix="€{p} instead of €{a} tonight", reste="{r} left to book", tous="Every day from {x} to {y}, until {d}", h="h", min="min", s="s", j="d", essai="Example, not bookable yet")}
 for _l, _v in PLUS.items(): T[_l].update(_v)
 
 def e(x): return html.escape(str(x), quote=True)
@@ -72,7 +78,7 @@ def e(x): return html.escape(str(x), quote=True)
 def img(nom, alt, vite=False, tailles="100vw"):
     return (f'<img src="/photos/{nom}.jpg" srcset="/photos/{nom}-p.jpg 800w, /photos/{nom}.jpg 1600w" sizes="{tailles}" alt="{e(alt)}" ' + ('fetchpriority="high"' if vite else 'loading="lazy"') + ">")
 
-VERSION = "20261228c"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
+VERSION = "20261229a"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
 def tete(l, t, titre=None):
     noindex = '<meta name="robots" content="noindex,nofollow">' if ESSAI else ""
     return (f'<!DOCTYPE html><html lang="{l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
@@ -95,7 +101,7 @@ NUIT = FEUX + ('<svg class="lueur" viewBox="0 0 1280 644" aria-hidden="true"><de
         '<g class="eclat"><path class="arc" d="M636 250A103 103 0 0 1 838 250"/><path class="etoile" d="M710 165' + _ETOILE + 'M762 168' + _ETOILE + '"/><text class="signe" x="648" y="250" textLength="178" lengthAdjust="spacingAndGlyphs">HOTEL</text></g></svg>')
 
 def accueil(l="fr"):
-    t = T[l]; res = RESERVER.format(l=l); n = t["nav"]
+    t = T[l]; res = RESERVER.format(l=l); n = t["nav"]; pr = vente.pour_site(l)["prix"]
     langues = "".join(f'<a href="{"/" if k == "fr" else "/" + k}" lang="{k}" hreflang="{k}"{" aria-current=page" if k == l else ""}>{k.upper()}</a>' for k in T)
     dl = lambda x: "<dl>" + "".join(f"<dt>{e(a)}</dt><dd>{e(b)}</dd>" for a, b in x) + "</dl>"
     adultes = "".join(f'<option{" selected" if i == 2 else ""}>{i}</option>' for i in range(1, 6))
@@ -103,8 +109,8 @@ def accueil(l="fr"):
     vite = "".join(f'<button type="button" data-v="{k}" aria-pressed="false">{e(x)}</button>' for k, x in zip(("soir", "demain", "weekend"), t["vite"]))
     nb = "".join(f'<button type="button" data-n="{i}" aria-pressed="false">{i}</button>' for i in range(1, 6))
     pans = "".join(f'<article class="pan{" ouvert" if i == 0 else ""}" data-p="{pers}">{img(p, nom, tailles="(max-width:760px) 100vw, 60vw")}<h3><button type="button" aria-expanded="{"true" if i == 0 else "false"}">{e(nom)}</button></h3>'
-                   f'<div class="det"><strong>{e(nom)}</strong><span class="prix">{e(t["des"].format(prix))}</span><p>{e(d)}</p><button class="bt clair" form="resa">{e(t["choisir"])}</button></div></article>'
-                   for i, ((nom, p, prix, d), pers) in enumerate(zip(t["ch"], (2, 2, 3, 4))))
+                   f'<div class="det"><strong>{e(nom)}</strong><span class="prix" data-ch="{c}">{e(t["des"].format(pr[c]) if pr[c] else t["plein"])}</span><p>{e(d)}</p><button class="bt clair" form="resa">{e(t["choisir"])}</button></div></article>'
+                   for i, ((nom, p, _, d), pers, c) in enumerate(zip(t["ch"], (2, 2, 3, 4), ("sup", "premium", "triple", "fam4"))))
     z = NUIT_T[l]
     nuit = (f'<div class="nuit" id="nuit" hidden><p class="q" data-t="{e(z["q"])}"></p><div class="deux"><button type="button" data-q="oui"><b>{e(z["oui"])}</b><span data-t="{e(z["oui2"])}"></span></button>'
             f'<button type="button" data-q="soir"><b>{e(z["soir"])}</b><span data-t="{e(z["soir2"])}"></span></button></div><button type="button" class="lien" data-q="autre">{e(z["autre"])}</button>'
@@ -115,7 +121,7 @@ def accueil(l="fr"):
 <main><section class="scene"><canvas id="ciel" aria-hidden="true"></canvas><div class="mots"><h1>{e(t["h1"])}</h1><p>{e(t["intro"])}</p></div>
 <div class="heure"><label for="h">{e(t["heure"])}</label><output id="hs" for="h">19 h</output><input id="h" type="range" min="0" max="23.5" step="0.5" value="19" data-m="{e(json.dumps(t["msg"], ensure_ascii=False))}"><p id="hm" aria-live="polite">{e(t["msg"][4][1])}</p></div>
 <div class="hotel">{img("ciel", t["alt"][0], True)}{NUIT}</div>
-<form class="resa" id="resa" action="{res}" method="get">{nuit}<div class="vite">{vite}</div><label for="du">{e(t["du"])}<input id="du" name="start_date" type="date" required></label><label for="au">{e(t["au"])}<input id="au" name="end_date" type="date" required></label>
+<form class="resa" id="resa" action="{res}" method="get"><div class="offres" id="offres" data-t="{e(json.dumps(OFFRE_T[l], ensure_ascii=False))}" hidden></div>{nuit}<div class="vite">{vite}</div><label for="du">{e(t["du"])}<input id="du" name="start_date" type="date" required></label><label for="au">{e(t["au"])}<input id="au" name="end_date" type="date" required></label>
 <label for="ad">{e(t["pers"])}<select id="ad" name="adults">{adultes}</select></label><input type="hidden" name="children" value="0"><button class="bt">{e(t["voir"])}</button></form></section>
 <section class="av">{"".join(f"<div><b>{e(a)}</b>{e(b)}</div>" for a, b in t["av"])}</section>
 <section class="b chambres" id="chambres"><div class="c"><div class="tete"><h2>{e(t["hch"])}</h2><div class="nb" role="group" aria-label="{e(t["nous"])}"><span>{e(t["nous"])}</span>{nb}</div></div><p class="note cinq" hidden>{e(t["cinq"])}</p><div class="pans">{pans}</div><p class="note">{e(t["pch"])} {e(t["plus"])}</p></div></section>
@@ -151,8 +157,9 @@ def reponse(h, m, ch):
         h.send_header("Content-Length", str(len(b))); h.end_headers()
         if m != "HEAD": h.wfile.write(b)
     if m not in ("GET", "HEAD"): return env(405, "")
-    if ch in ("/", "/fr"): return env(200, accueil())
-    if ch in ("/es", "/en"): return env(200, accueil(ch[1:]))
+    if ch in ("/", "/fr"): return env(200, accueil(), cache="no-cache")
+    if ch in ("/es", "/en"): return env(200, accueil(ch[1:]), cache="no-cache")
+    if ch in ("/offres/fr", "/offres/es", "/offres/en"): return env(200, json.dumps(vente.pour_site(ch[-2:]), ensure_ascii=False), "application/json; charset=utf-8", "no-store")
     if ch == "/mentions-legales": return env(200, mentions())
     if ch == "/robots.txt": return env(200, "User-agent: *\n" + ("Disallow: /\n" if ESSAI else "Allow: /\n"), "text/plain; charset=utf-8")
     if ch == "/sante": return env(200, json.dumps(ETAT), "application/json", "no-store")
@@ -178,6 +185,7 @@ def controler():
             with open(f + ".tmp", "wb") as h: h.write(b)
             os.replace(f + ".tmp", f)
         except Exception as x: manque.append(f"{nom}: {type(x).__name__}")
+    vente.controler()
     pages = {}
     for l in T:
         try: pages[l] = "</html>" in accueil(l)
