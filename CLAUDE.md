@@ -177,3 +177,9 @@
 - Prix de départ : tarifs 2027 d'Ivo (hiver / été). Un prix hors de 40 à 400 € est refusé.
 - Promotions : heures répétées chaque jour (fin après minuit possible), prix spécial pour la nuit de ce soir ou cadeau. Le compte à rebours vient du serveur et l'offre dit toujours si elle revient les autres jours : ne JAMAIS afficher une fausse urgence (pratique commerciale trompeuse). Chambre complète ou fermée → promotion cachée. Ancien prix barré = vrai prix de ce soir.
 - À CONSTRUIRE avant de quitter Amenitiz : réservation sur notre site avec paiement, facture et code, passerelle (WuBook interrogé le 29/12, ou Channex), import de toutes les réservations futures, puis période d'essai en double. Ne rien couper sans l'accord d'Ivo.
+
+## Réservation directe sur notre site (Ivo, 29/12/2026 : « oui, faites des essais »)
+- `app/direct.py`, pages `/reserver`, `/es/reserver`, `/en/reserver` du site d'essai : dates → chambres libres et prix total (chambre + taxe) → nom, portable, e-mail → numéro de chambre. ESSAI : rien ne part vers Amenitiz, aucun paiement, et le nom / téléphone / e-mail ne sont ni gardés ni écrits. L'essai bloque la chambre 24 h sur le site d'essai seulement (`/data/vente/essais.json`), visible et supprimable sur `/gerer`.
+- Occupation inconnue ou vieille de plus de 6 h → rien n'est proposé (téléphone). Numéro de téléphone incomplet refusé (ex. il manque un chiffre : le SMS du code ne partirait pas). Low Cost / bungalows jamais proposés. Contrôle toutes les heures : `/sante` → `site_rocade.direct`.
+- Avant la vraie vente : paiement, création dans Amenitiz, et compter aussi les réservations futures SANS numéro de chambre (absentes de `occupation.json`).
+- `/sante` → `sms_clients.aujourdhui` = arrivées du jour. `demandes` = anciennes demandes : ne JAMAIS les prendre pour les arrivées du jour (erreur du 29/12).

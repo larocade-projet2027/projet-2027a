@@ -156,7 +156,7 @@ def vue(d):
     for p in v["promos"]:
         w = fenetre(p, q); s = prochaine(p, q)
         pro.append({**p, "nom": NOMS[p["chambre"]] if p["genre"] == "prix" else p["texte"] or CADEAUX[p["cadeau"]][0], "reste": int((w[1] - q).total_seconds()) if w else 0, "prochaine": s.isoformat() if s and not w else None})
-    return {"lignes": lignes, "nuits": len(js), "plus": v["plus"], "promos": pro, "connu": occs[js[0]] is not None, "retour": os.path.exists(f("avant.json")), "auj": date.today().isoformat()}
+    return {"lignes": lignes, "nuits": len(js), "plus": v["plus"], "promos": pro, "essais": __import__("direct").vue(), "connu": occs[js[0]] is not None, "retour": os.path.exists(f("avant.json")), "auj": date.today().isoformat()}
 
 def action(d):
     quoi = d.get("quoi")
@@ -198,6 +198,8 @@ def action(d):
             except (TypeError, ValueError): raise Refus("Écrivez un nombre")
             if d.get("site") not in SITES or not 0 <= x <= 60: raise Refus("Le pourcentage doit être entre 0 et 60")
             v["plus"][d["site"]] = x; msg = f"{d['site']} : + {x} %"
+        elif quoi == "essai":   # reservation d'essai du site : supprimee, la chambre redevient libre sur le site d'essai
+            import direct; direct.supprimer(d.get("id")); return "Essai supprimé"
         elif quoi == "promo": nouvelle_promo(v, d); msg = "Promotion enregistrée"
         elif quoi in ("pause", "supprimer"):
             p = next((p for p in v["promos"] if p["id"] == d.get("id")), None)

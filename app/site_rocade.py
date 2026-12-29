@@ -2,7 +2,7 @@
 # Tant que ESSAI = True : bandeau jaune et moteurs de recherche ecartes, pour ne pas gener le site actuel (hotelrocade.com).
 # Reserver ouvre le moteur actuel (Amenitiz) aux bonnes dates : prix et disponibilites reels, aucun risque de double reservation.
 # Photos : ce sont celles de l'hotel ; le Coeur les recopie une fois dans /data/site/photos (jamais dans ce depot) et les repare seul.
-import html, json, os, threading, time, urllib.request
+import html, json, os, threading, time, urllib.parse, urllib.request
 import vente
 ESSAI = True
 ICI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
@@ -24,7 +24,7 @@ T = {
  dl=[("Le soir", "à partir de 19 h, sur réservation. Commandes jusqu'à 21 h"), ("Fermé", "le dimanche"), ("Petit-déjeuner", "buffet tous les jours de 6 h 30 à 9 h 30, 10,90 €")], tab="Réserver une table",
  he="Soirée étape pour les professionnels", pe="Dîner, nuit et petit-déjeuner compris. Tarifs à partir du 1er janvier 2027.", un="1 personne", deux="2 personnes, lits séparés", dem="Appeler pour réserver",
  hv="Facile à trouver à Pamiers", dv=[("Adresse", "18 impasse Lavoisier, 09100 Pamiers"), ("Téléphone", TEL), ("Animaux", "acceptés, 10 € par animal et par jour"), ("Taxe de séjour", "0,78 € par adulte et par nuit")], iti="Ouvrir l'itinéraire",
- alt=["Façade de l'hôtel La Rocade avec son enseigne", "Terrasse couverte devant le restaurant"], essai="Site d'essai. Les réservations se font sur le site actuel de l'hôtel.", ml="Mentions légales"),
+ alt=["Façade de l'hôtel La Rocade avec son enseigne", "Terrasse couverte devant le restaurant"], essai="Site d'essai : rien n'est vraiment réservé ici. Pour réserver : 06 60 89 84 17.", ml="Mentions légales"),
 "es": dict(titre="Hotel La Rocade en Pamiers: habitaciones, restaurante y piscina", desc="Hotel de 2 estrellas con restaurante y piscina exterior en Pamiers, Ariège. Habitaciones renovadas con aire acondicionado y llegada nocturna. Reserve directamente.",
  nav=["Habitaciones", "Restaurante", "Media pensión", "Llegar"], h1="Su hotel en Pamiers, al pie de los Pirineos", intro="Habitaciones renovadas con aire acondicionado, restaurante por la noche y piscina exterior. ¿Llega tarde? Un código abre el portal y su habitación.",
  du="Llegada", au="Salida", pers="Adultos", voir="Ver habitaciones libres", appel="O llámenos al", reserver="Reservar", appeler="Llamar",
@@ -36,7 +36,7 @@ T = {
  dl=[("Por la noche", "desde las 19:00, con reserva. Pedidos hasta las 21:00"), ("Cerrado", "los domingos"), ("Desayuno", "bufé todos los días de 6:30 a 9:30, 10,90 €")], tab="Reservar mesa",
  he="Media pensión para profesionales", pe="Cena, noche y desayuno incluidos. Tarifas desde el 1 de enero de 2027.", un="1 persona", deux="2 personas, camas separadas", dem="Llamar para reservar",
  hv="Fácil de encontrar", dv=[("Dirección", "18 impasse Lavoisier, 09100 Pamiers, Francia"), ("Teléfono", "+33 6 60 89 84 17"), ("Mascotas", "admitidas, 10 € por animal y día"), ("Tasa turística", "0,78 € por adulto y noche")], iti="Abrir la ruta",
- alt=["Fachada del hotel La Rocade con su letrero", "Terraza cubierta delante del restaurante"], essai="Sitio de prueba. Las reservas se hacen en el sitio actual del hotel.", ml="Aviso legal"),
+ alt=["Fachada del hotel La Rocade con su letrero", "Terraza cubierta delante del restaurante"], essai="Sitio de prueba: aquí no se reserva nada de verdad. Para reservar: +33 6 60 89 84 17.", ml="Aviso legal"),
 "en": dict(titre="Hôtel La Rocade in Pamiers: rooms, restaurant and pool", desc="Two-star hotel with restaurant and outdoor pool in Pamiers, Ariège. Renovated, air-conditioned rooms and late arrival by code. Book direct.",
  nav=["Rooms", "Restaurant", "Half board", "Getting here"], h1="Your hotel in Pamiers, at the foot of the Pyrenees", intro="Renovated, air-conditioned rooms, an evening restaurant and an outdoor pool. Arriving late? One code opens the gate and your room.",
  du="Arrival", au="Departure", pers="Adults", voir="See available rooms", appel="Or call us on", reserver="Book", appeler="Call",
@@ -48,7 +48,7 @@ T = {
  dl=[("Evenings", "from 7 pm, booking required. Last orders 9 pm"), ("Closed", "on Sundays"), ("Breakfast", "buffet every day, 6.30 to 9.30 am, €10.90")], tab="Book a table",
  he="Half board for business travellers", pe="Dinner, night and breakfast included. Rates from 1 January 2027.", un="1 guest", deux="2 guests, separate beds", dem="Call to book",
  hv="Easy to find", dv=[("Address", "18 impasse Lavoisier, 09100 Pamiers, France"), ("Phone", "+33 6 60 89 84 17"), ("Pets", "welcome, €10 per animal per day"), ("Tourist tax", "€0.78 per adult per night")], iti="Get directions",
- alt=["Front of Hôtel La Rocade with its sign", "Covered terrace in front of the restaurant"], essai="Trial site. Bookings are made on the hotel's current website.", ml="Legal notice"),
+ alt=["Front of Hôtel La Rocade with its sign", "Covered terrace in front of the restaurant"], essai="Trial site: nothing is really booked here. To book: +33 6 60 89 84 17.", ml="Legal notice"),
 }
 
 PLUS = {
@@ -78,7 +78,7 @@ def e(x): return html.escape(str(x), quote=True)
 def img(nom, alt, vite=False, tailles="100vw"):
     return (f'<img src="/photos/{nom}.jpg" srcset="/photos/{nom}-p.jpg 800w, /photos/{nom}.jpg 1600w" sizes="{tailles}" alt="{e(alt)}" ' + ('fetchpriority="high"' if vite else 'loading="lazy"') + ">")
 
-VERSION = "20261229a"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
+VERSION = "20261229b"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
 def tete(l, t, titre=None):
     noindex = '<meta name="robots" content="noindex,nofollow">' if ESSAI else ""
     return (f'<!DOCTYPE html><html lang="{l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
@@ -101,7 +101,7 @@ NUIT = FEUX + ('<svg class="lueur" viewBox="0 0 1280 644" aria-hidden="true"><de
         '<g class="eclat"><path class="arc" d="M636 250A103 103 0 0 1 838 250"/><path class="etoile" d="M710 165' + _ETOILE + 'M762 168' + _ETOILE + '"/><text class="signe" x="648" y="250" textLength="178" lengthAdjust="spacingAndGlyphs">HOTEL</text></g></svg>')
 
 def accueil(l="fr"):
-    t = T[l]; res = RESERVER.format(l=l); n = t["nav"]; pr = vente.pour_site(l)["prix"]
+    t = T[l]; res = ("/reserver" if l == "fr" else f"/{l}/reserver") if ESSAI else RESERVER.format(l=l); n = t["nav"]; pr = vente.pour_site(l)["prix"]
     langues = "".join(f'<a href="{"/" if k == "fr" else "/" + k}" lang="{k}" hreflang="{k}"{" aria-current=page" if k == l else ""}>{k.upper()}</a>' for k in T)
     dl = lambda x: "<dl>" + "".join(f"<dt>{e(a)}</dt><dd>{e(b)}</dd>" for a, b in x) + "</dl>"
     adultes = "".join(f'<option{" selected" if i == 2 else ""}>{i}</option>' for i in range(1, 6))
@@ -156,6 +156,14 @@ def reponse(h, m, ch):
         for k, v in PROTECTIONS + tuple(plus) + ((("X-Robots-Tag", "noindex, nofollow"),) if ESSAI else ()): h.send_header(k, v)
         h.send_header("Content-Length", str(len(b))); h.end_headers()
         if m != "HEAD": h.wfile.write(b)
+    if ch in ("/reserver", "/es/reserver", "/en/reserver") and ESSAI:   # 29/12/2026 : reservation directe, essai seulement (direct.py)
+        import direct
+        if m == "POST":
+            n = h.headers.get("Content-Length") or ""
+            if not n.isdigit() or int(n) > 5000 or not (h.headers.get("Content-Type") or "").startswith("application/x-www-form-urlencoded"): return env(400, "", cache="no-store")
+            brut = h.rfile.read(int(n)).decode("utf-8", "replace")
+        else: brut = urllib.parse.urlparse(h.path).query[:2000]
+        return env(200, direct.page(ch[1:3] if ch != "/reserver" else "fr", dict(urllib.parse.parse_qsl(brut, max_num_fields=20)), m == "POST"), cache="no-store")
     if m not in ("GET", "HEAD"): return env(405, "")
     if ch in ("/", "/fr"): return env(200, accueil(), cache="no-cache")
     if ch in ("/es", "/en"): return env(200, accueil(ch[1:]), cache="no-cache")
@@ -186,6 +194,8 @@ def controler():
             os.replace(f + ".tmp", f)
         except Exception as x: manque.append(f"{nom}: {type(x).__name__}")
     vente.controler()
+    try: ETAT["direct"] = {**__import__("direct").controler(), "controle": time.strftime("%d/%m %H:%M")}
+    except Exception as x: ETAT["direct"] = {"ok": False, "erreur": f"{type(x).__name__}: {x}"[:100]}
     pages = {}
     for l in T:
         try: pages[l] = "</html>" in accueil(l)
