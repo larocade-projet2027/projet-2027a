@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 DOSSIER = "/data/vente"
 OCCUPATION = "/data/chambres/occupation.json"
 V = threading.RLock(); ETAT = {}
-MINI, MAXI, LOIN = 40, 400, 730  # Booking + 18 % : commission de 15 % dite par Ivo le 29/12/2026 (1 / 0,85). Un prix en dehors est refuse (faute de frappe) ; 2 ans au plus
+MINI, MAXI, LOIN = 40, 400, 730  # + 18 % partout (Ivo, 29/12/2026) : couvre une commission de 15 % (1 / 0,85). Un prix en dehors est refuse (faute de frappe) ; 2 ans au plus
 TYPES = [  # id, nom, hiver (15/09 -> 14/06), ete (15/06 -> 14/09), numeros. Bungalows 161-167 : jamais vendus ici.
     ("sup", "Supérieure", 84, 94, [140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 154, 155, 156, 157]),
     ("premium", "Premium", 94, 114, [139, 143]), ("pmr", "Supérieure PMR", 94, 104, [105, 106]), ("triple", "Triple", 94, 104, [101, 102, 103]),
@@ -18,7 +18,7 @@ NOMS_SITE = {"fr": {"sup": "Chambre Supérieure", "premium": "Chambre Premium", 
              "en": {"sup": "Superior Room", "premium": "Premium Room", "pmr": "Accessible Superior Room", "triple": "Triple Room", "fam4": "Family Room", "fam5": "Family Room for 5"}}
 CADEAUX = {"pdj": ("Petit-déjeuner offert", "Desayuno de regalo", "Free breakfast"), "repas": ("Repas du soir offert", "Cena de regalo", "Free dinner"), "aperitif": ("Apéritif offert", "Aperitivo de regalo", "Free aperitif")}
 SITES = ("Booking", "Expedia", "Agoda")
-VIDE = {"prix": {}, "ferme": {}, "hs": {}, "plus": {"Booking": 18, "Expedia": 12, "Agoda": 12}, "promos": [], "n": 0}
+VIDE = {"prix": {}, "ferme": {}, "hs": {}, "plus": {s: 18 for s in SITES}, "promos": [], "n": 0}
 class Refus(Exception): pass
 
 # ---------- Fichier : ecrit d'un coup, avec une copie ; un fichier abime est remplace tout seul par la copie ----------
