@@ -192,3 +192,8 @@
 ## Tous les 115 / Département présents bloqués jusqu'au 01/05/2027 (Ivo, 30/12/2026)
 - Départ Amenitiz mis au 01/05/2027 pour les 15 séjours présents ce jour-là (`PROLONGES` dans `pec.py` : pas d'alerte « à vérifier »). Un vrai e-mail d'arrêt du 115 reste signalé. Les factures suivent les prises en charge, pas cette date.
 - Amenitiz refuse une réservation de plus de 365 nuits : 162 et 163 ont une petite réservation de suite (24/04 et 31/03 → 01/05). L'enregistrement d'une longue prolongation prend 1 à 2 minutes et peut enlever le numéro de chambre ; le Cœur le remet.
+
+## Expedia : chambre déjà payée et taxe de séjour (facture de la 146, 30/12/2026)
+- Expedia avec carte virtuelle (« Virtual card » dans le commentaire Amenitiz) = chambre payée par le client à Expedia : jamais redemandée. Expedia n'envoie pas la taxe : l'extension 3.18 lit le nombre d'adultes dans Amenitiz (`/api/personnes-manquantes`, `/api/personnes` → `data\personnes.json`), `Get-Reservations` ajoute la taxe ; la facture attend ce nombre 15 min au plus.
+- Le Cœur signale maintenant toute facture sans taxe de séjour. Le papier sorti de l'imprimante n'est toujours pas contrôlé.
+- Petits déjeuners : écrire « PDJ » dans le commentaire suffit (personnes x nuits).

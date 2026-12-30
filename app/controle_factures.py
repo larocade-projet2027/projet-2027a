@@ -87,6 +87,7 @@ def ecarts(r, f):
     for k, nom in (("chambre", "la Soirée étape" if a["se"] else "la chambre" if len(a["nums"]) < 2 else "les chambres"), ("pdj", "le petit déjeuner"), ("taxe", "la taxe de séjour")):
         if abs(s[k] - a[k]) > 0.02: pb.append((k, f"{nom} : {eur(s[k])} sur la facture, {eur(a[k])} attendu."))
     txt = " ".join([str(f.get("description") or "")] + [str(p.get("description") or "") for p in f.get("positions") or []])
+    if a["taxe"] <= 0 and s["taxe"] <= 0: pb.append(("taxe0", "il n'y a pas de taxe de séjour sur la facture."))
     manque = [str(n) for n in a["nums"] if not re.search(rf"(?<!\d){n}(?!\d)", txt)]
     if manque: pb.append(("numeros", f"la chambre {' et la '.join(manque)} n'est pas écrite sur la facture."))
     tot = nb(f.get("price_gross")); paye = nb(f.get("paid"))

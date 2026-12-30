@@ -32,6 +32,23 @@ async function synchroHotel(h, AMZ) {
     await fetch(LOCAL + '/api/import?h=' + h, { method: 'POST', headers: { 'X-LaRocade': 'extension', 'Content-Type': 'application/octet-stream' }, body: buf });
     await etat('OK', h);
   } catch (e) { /* page Accueil arrêtée : le gardien la relance */ }
+  try { await personnesExpedia(h, AMZ); } catch (e) { console.log('[La Rocade] adultes Expedia', e); }
+}
+
+// 30/12/2026 (chambre 146) : Expedia n'envoie pas la taxe de séjour. On lit le nombre d'adultes dans Amenitiz pour que la facture la compte.
+async function personnesExpedia(h, AMZ) {
+  const l = await (await fetch(LOCAL + '/api/personnes-manquantes?h=' + h, { method: 'POST', headers: { 'X-LaRocade': 'extension', 'Content-Type': 'text/plain' }, body: 'liste' })).json();
+  if (!Array.isArray(l)) return;
+  for (const ref of l) {
+    const t = await (await fetch(AMZ + '/fr/admin/inject-reservations?' + new URLSearchParams({ 'search[search_term]': ref }), { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/javascript, */*' } })).text();
+    for (const id of [...new Set([...t.matchAll(/booking_(\d+)/g)].map(m => m[1]))].slice(0, 3)) {
+      const b = (await (await fetch(AMZ + '/fr/api/v1/bookings/' + id, { credentials: 'include', headers: { Accept: 'application/json' } })).json()).data;
+      if (!b || String(b.reference) !== String(ref)) continue;
+      const n = (b.booked_rooms || []).reduce((s, x) => s + (Number(x.total_adult) || 0), 0);
+      if (n > 0) await fetch(LOCAL + '/api/personnes?h=' + h, { method: 'POST', headers: { 'X-LaRocade': 'extension', 'Content-Type': 'text/plain' }, body: ref + ';' + n });
+      break;
+    }
+  }
 }
 
 // Pause pendant que vous travaillez dans Amenitiz (sinon la lecture de l'autre hôtel casse votre réservation en cours)

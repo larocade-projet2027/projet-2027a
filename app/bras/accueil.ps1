@@ -158,6 +158,7 @@ function Get-Reservations {
   $col = @{}
   foreach ($k in $rows[$hi].Keys) { $col[([string]$rows[$hi][$k]).Trim().TrimEnd(':').Trim()] = $k }
   function G($r, $name) { if ($col.ContainsKey($name)) { return [string]$r[$col[$name]] } return '' }
+  $persLues = $null
   $list = New-Object System.Collections.ArrayList
   for ($i = $hi + 1; $i -lt $rows.Count; $i++) {
     $r = $rows[$i]
@@ -176,6 +177,19 @@ function Get-Reservations {
     # Reste à payer à l'hôtel = seulement la taxe de séjour et les extras ajoutés à l'hôtel.
     $chBk = To-Num (G $r 'Recettes chambres (taxes incl)')
     if (((G $r 'Source') -match '(?i)booking') -and $chBk -gt 0 -and $du -ge ($chBk - 0.01)) { $du = [Math]::Round([Math]::Max(0.0, $du - $chBk), 2) }
+    # Expedia avec carte virtuelle (30/12/2026, chambre 146) : le client a déjà payé Expedia, même si la carte n'est pas encore débitée.
+    # Et Expedia n'envoie pas la taxe de séjour : 0,78 € (La Métairie 1,05 €) par adulte et par nuit, à payer à l'hôtel (adultes lus par l'extension Chrome).
+    $estExp = ((G $r 'Source') -match '(?i)expedia')
+    if ($estExp -and ((G $r 'Commentaire de l''hôtel') -match '(?i)virtual card|carte virtuelle') -and $chBk -gt 0 -and $du -ge ($chBk - 0.01)) { $du = [Math]::Round([Math]::Max(0.0, $du - $chBk), 2) }
+    $taxeS = To-Num (G $r 'Taxe de séjour'); $pers = 0
+    if ($estExp -and $taxeS -le 0) {
+      if ($null -eq $persLues) { $persLues = Read-Json (Join-Path $dataDir 'personnes.json') $null }
+      if ($persLues) { try { $pers = [int]$persLues.$id } catch { $pers = 0 } }
+      if ($pers -gt 0) {
+        $taxeS = [Math]::Round($pers * [Math]::Max(1, [int]($co - $ci).TotalDays) * $(if ($script:hk -eq 'metairie') { 1.05 } else { 0.78 }), 2)
+        $total = [Math]::Round($total + $taxeS, 2); $du = [Math]::Round($du + $taxeS, 2)
+      }
+    }
     [void]$list.Add(@{
       id = $id; ci = $ci; co = $co; bk = $bk
       nom = $nom; entreprise = $ent
@@ -187,7 +201,7 @@ function Get-Reservations {
       comAmz = (G $r 'Commentaire de l''hôtel').Trim()
       chNum = (G $r 'Numéro de chambre').Trim()
       tel = (G $r 'Numéro de téléphone').Trim(); email = (G $r 'E-mail').Trim()
-      taxe = (To-Num (G $r 'Taxe de séjour')); chTtc = (To-Num (G $r 'Recettes chambres (taxes incl)')); exTtc = (To-Num (G $r 'Extra (taxes incl)'))
+      taxe = $taxeS; persManque = ($estExp -and $taxeS -le 0); chTtc = (To-Num (G $r 'Recettes chambres (taxes incl)')); exTtc = (To-Num (G $r 'Extra (taxes incl)'))
       adresse = (G $r 'Adresse').Trim(); ville = (G $r 'Ville').Trim(); cp = (G $r 'Code postal').Trim(); pays = (G $r 'Pays').Trim()
     })
   }
@@ -913,6 +927,15 @@ try {
       if ($ty.Count -gt 1 -and [string]$b.positions[0].name -notmatch 'tape$') { $b.positions[0].name = $ty -join ' + '; Vf-Signer $b }
       return $b
     }
+    # 30/12/2026 : Expedia n'envoie pas la taxe de sejour : on attend (15 min au plus) le nombre d'adultes avant de faire la facture
+    $script:VfCreateOrig = ${function:Vf-Create}; $script:vfAttente = @{}
+    function Vf-Create($r, [string]$com, $done) {
+      if ($r.persManque) {
+        if (-not $script:vfAttente.ContainsKey([string]$r.id)) { $script:vfAttente[[string]$r.id] = Get-Date }
+        if (((Get-Date) - $script:vfAttente[[string]$r.id]).TotalMinutes -lt 15) { return }
+      }
+      & $script:VfCreateOrig $r $com $done
+    }
   }
 } catch { Log ('ERREUR prix Soiree etape 2027 : ' + $_.Exception.Message) }
 
@@ -1048,6 +1071,24 @@ while ($listener.IsListening) {
         [IO.File]::WriteAllText((Join-Path $dataDir 'sessions.json'), ($o | ConvertTo-Json), $utf8)
       } catch {}
       Send $ctx 200 'application/json' '{"ok":true}'
+    }
+    elseif ($req.HttpMethod -eq 'POST' -and ($path -eq '/api/personnes-manquantes' -or $path -eq '/api/personnes')) {
+      # 30/12/2026 : nombre d'adultes des réservations Expedia (taxe de séjour), lu dans Amenitiz par l'extension
+      if ($req.Headers['X-LaRocade'] -ne 'extension') { Send $ctx 403 'application/json' '{"ok":false}'; continue }
+      if ($path -eq '/api/personnes-manquantes') {
+        $ids = @(Get-Reservations | Where-Object { $_.persManque -and $_.statut -ne 'cancelled' -and $_.co -ge (Get-Date).Date } | Sort-Object { $_.ci } | Select-Object -First 5 | ForEach-Object { [string]$_.id })
+        Send $ctx 200 'application/json' (ConvertTo-Json -InputObject @($ids) -Compress)
+      } else {
+        $t = (New-Object IO.StreamReader($req.InputStream, [Text.Encoding]::UTF8)).ReadToEnd()
+        if ($t -match '^(\d{5,15});([1-9]\d?)$') {
+          $pid2 = $matches[1]; $nb2 = [int]$matches[2]; $pf = Join-Path $dataDir 'personnes.json'; $h2 = [ordered]@{}
+          $j2 = Read-Json $pf $null; if ($j2) { foreach ($p2 in $j2.PSObject.Properties) { $h2[$p2.Name] = $p2.Value } }
+          $h2[$pid2] = $nb2; Write-Json $pf $h2
+          $script:caches[$script:hk] = $null; $script:vfLast = [DateTime]::MinValue
+          Log ('Taxe de séjour Expedia : réservation ' + $pid2 + ', ' + $nb2 + ' adulte(s)')
+        }
+        Send $ctx 200 'application/json' '{"ok":true}'
+      }
     }
     elseif ($req.HttpMethod -eq 'GET' -and $path -eq '/api/ext-version') {
       $v = ''
