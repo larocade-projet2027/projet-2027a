@@ -17,6 +17,8 @@ DATA = "/data/pec"
 EXPEDITEURS = {"115": ["herissonbellor.fr", "siao115", "dk.hb@wanadoo.fr", "sr.hb@orange.fr"], "CD": ["ariege.fr"], "PREF": ["ariege.gouv.fr"]}
 JOURS_LECTURE = 120  # premier passage : e-mails des 4 derniers mois
 
+PROLONGES = date(2027, 5, 1)  # Ivo, 30/12/2026 : tous les 115 / Departement presents sont bloques jusqu'a cette date (pas d'alerte « a verifier »)
+
 def chemin(*p): return os.path.join(DATA, *p)
 def lire(f, d):
     try:
@@ -456,7 +458,7 @@ def controler(r, lire_mails=True):
                 if depart < cible:
                     actions.append({"cle": f"recul-{c.get('id')}-{cible}", "id": c.get("id"), "qui": qui, "chambre": c["chambre"], "avant": fr(depart), "apres": fr(cible), "lien": lien,
                                     "pourquoi": "115 sans e-mail d'arrêt : prolongé jusqu'à la fin du mois (règle du 24/11)"})
-        elif c["organisme"] == "CD" and fin_pec and fin_pec >= auj and not (fin_pec <= depart <= fin_pec + timedelta(days=1)):
+        elif c["organisme"] == "CD" and depart != PROLONGES and fin_pec and fin_pec >= auj and not (fin_pec <= depart <= fin_pec + timedelta(days=1)):
             problemes.append({"cle": f"cd-{c.get('id')}-{fin_pec}-{depart}", "texte": f"Département : pour {qui} (chambre {c['chambre']}), la dernière date lue dans les e-mails est le {fr(fin_pec)}, mais le départ dans Amenitiz est le {fr(depart)}. À vérifier (fin de prise en charge ou prolongation ?)."})
     # Prises en charge recues pour quelqu'un qui n'est pas a l'hotel
     recherches = lire(chemin("recherches.json"), {}); chercher, trouves = [], []

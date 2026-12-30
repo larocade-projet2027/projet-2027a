@@ -188,3 +188,7 @@
 - Une fiche écrivait la date « 30-12-2026 » (tirets) : `lire_pdf_115` n'acceptait que les barres. `dates_barres` accepte maintenant `/`, `-` et `.`. Noms composés en majuscules : tout le nom de famille est gardé.
 - Fiche illisible (nom, arrivée ou fin) → alerte « RÉSERVATION PAS FAITE » à Ivo, jamais plus de silence.
 - « Jusqu'à nouvel ordre » = client stable : réservation longue (`fin_nouvel_ordre` : 30/12 → 01/05).
+
+## Tous les 115 / Département présents bloqués jusqu'au 01/05/2027 (Ivo, 30/12/2026)
+- Départ Amenitiz mis au 01/05/2027 pour les 15 séjours présents ce jour-là (`PROLONGES` dans `pec.py` : pas d'alerte « à vérifier »). Un vrai e-mail d'arrêt du 115 reste signalé. Les factures suivent les prises en charge, pas cette date.
+- Amenitiz refuse une réservation de plus de 365 nuits : 162 et 163 ont une petite réservation de suite (24/04 et 31/03 → 01/05). L'enregistrement d'une longue prolongation prend 1 à 2 minutes et peut enlever le numéro de chambre ; le Cœur le remet.
