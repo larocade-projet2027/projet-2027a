@@ -82,9 +82,13 @@ def corps(msg):
     txt = re.split(r"\n\s*(?:Le .{5,80} a écrit|De ?: |From: |-----)", txt)[0]
     return re.sub(r"[ \t\r]+", " ", txt).strip()[:4000], pdfs
 
+def dates_barres(t):
+    """30/12/2026 : le 115 ecrit parfois « 30-12-2026 » ou « 30.12.2026 » -> toujours « 30/12/2026 » (avant : fiche sautee sans rien dire)."""
+    return re.sub(r"(?<!\d)(\d{1,2})\s?([/.\-\u2010-\u2013])\s?(\d{1,2})\s?\2\s?(20\d\d)(?!\d)", lambda m: f"{int(m[1]):02d}/{int(m[3]):02d}/{m[4]}", t or "")
+
 def lire_pdf_115(t):
     """Fiche « Le 115 oriente a l'etablissement » : dates, personnes, observations."""
-    f = {}
+    f = {}; t = dates_barres(t)
     m = re.search(r"Du\s+(\d\d/\d\d/\d{4})\s+Au\s+(\d\d/\d\d/\d{4})", t)
     if m: f["du"], f["au"] = m.group(1), m.group(2)
     else:
@@ -97,7 +101,7 @@ def lire_pdf_115(t):
     if len(bloc) > 1:
         for l in re.split(r"Restauration", bloc[1])[0].splitlines():
             l = l.strip()
-            m = re.match(r"([A-ZÀ-Ü][A-ZÀ-Ü' -]+?)\s+([A-Za-zÀ-ÿ' -]+?)\s+(X|\d)\s*(X|\d)?\s+([\d.,]+)\s*$", l)
+            m = re.match(r"([A-ZÀ-Ü][A-ZÀ-Ü' -]*[A-ZÀ-Ü])\s+([A-Za-zÀ-ÿ' -]+?)\s+(X|\d)\s*(X|\d)?\s+([\d.,]+)\s*$", l)
             if m: personnes.append({"nom": m.group(1).strip(), "prenom": m.group(2).strip().title(), "age": m.group(5)})
     f["personnes"] = personnes
     # Repas pris en charge (bloc « Restauration » de la fiche) : petit dejeuner / dejeuner / diner (regle d'Ivo 12/12/2026 :
@@ -149,7 +153,7 @@ def scanner(r):
                     sujet = norm(e["objet"] + " " + txt)
                     e["arret"] = bool(re.search(MOTS_ARRET, sujet))
                     e["reclame_facture"] = bool(re.search(MOTS_FACTURE, sujet))
-                    e["dates"] = re.findall(r"(\d\d/\d\d/\d{4})", e["objet"] + " " + txt + " " + " ".join(e["pdf_texte"]))[:10]
+                    e["dates"] = re.findall(r"(\d\d/\d\d/\d{4})", dates_barres(e["objet"] + " " + txt + " " + " ".join(e["pdf_texte"])))[:10]
                     ids.add(mid); nouveaux.append(e)
     tout = sorted(connus + nouveaux, key=lambda e: e["quand"])[-1500:]
     ecrire(chemin("emails.json"), tout)
@@ -209,6 +213,12 @@ def annulations(mails):
             for n in noms_du_texte(e): out[n] = max(out.get(n, ""), e["quand"])
     return out
 
+def fin_nouvel_ordre(d):
+    """« Jusqu'a nouvel ordre » = client stable (Ivo, 30/12/2026) : reservation longue, 3 mois apres le 1er du mois suivant (30/12 -> 01/05)."""
+    m = premier_du_mois_suivant(d) if d.day >= 26 else (d.replace(day=28) + timedelta(days=4)).replace(day=1)
+    k = m.month - 1 + 3
+    return date(m.year + k // 12, k % 12 + 1, 1)
+
 def premier_du_mois_suivant(d):
     m = (d.replace(day=28) + timedelta(days=4)).replace(day=1)
     return (m.replace(day=28) + timedelta(days=4)).replace(day=1) if d.day >= 26 else m
@@ -221,14 +231,15 @@ def premier_du_mois_suivant(d):
 # Le robot verifie d'abord dans Amenitiz que la personne n'y est pas deja (jamais de doublon).
 CHAMBRES_SOCIAL = [156, 155, 154, 157, 153, 150, 149, 148, 147, 146, 145, 144, 142, 141, 140, 101, 102, 103, 104]  # (ancienne liste, plus utilisee)
 # 14/12/2026 (Ivo) : la chambre suit le nombre de personnes, comme les regles des chambres (chambres.py) :
-#  1-2 pers. -> Superieure ; 3 -> Triple (101-103) ; 4 -> Familiale (104, 153, 105, 106) ; 5 et plus -> 151.
-#  Si complet, on monte d'une taille (jamais plus petit). Jamais de bungalow, jamais de Premium (139/143).
+#  1-2 pers. -> Superieure ; 3 -> Triple (101-103) ; 4 -> Familiale (104, 153, 105, 106) ; 5 et plus -> 161.
+#  30/12/2026 (Ivo) : 5 personnes et plus -> bungalow 161 (4 places + berceau, « chambre low cost »). JAMAIS la 151 : elle est pour les clients.
+#  Si complet, on monte d'une taille (jamais plus petit). Aucun autre bungalow, jamais de Premium (139/143).
 #  Une chambre est prise si elle est occupee sur UNE des nuits (toutes les reservations, meme a venir, envoyees par Pamiers).
 SOC_SUP = [156, 155, 154, 157, 150, 149, 148, 147, 146, 145, 144, 142, 141, 140]
-SOC_TRI = [103, 101, 102]; SOC_FAM = [104, 153, 105, 106]; SOC_F5 = [151]
+SOC_TRI = [103, 101, 102]; SOC_FAM = [104, 153, 105, 106]; SOC_F5 = [161]
 def chaine_social(personnes):
-    if personnes <= 2: return [SOC_SUP, SOC_TRI, SOC_FAM, SOC_F5]
-    if personnes == 3: return [SOC_TRI, SOC_FAM, SOC_F5]
+    if personnes <= 2: return [SOC_SUP, SOC_TRI, SOC_FAM]
+    if personnes == 3: return [SOC_TRI, SOC_FAM]
     if personnes == 4: return [SOC_FAM, SOC_F5]
     return [SOC_F5]
 LIBELLE = {"115": "Facture Sandra 115", "CD": "Conseil Départemental // Facture Sandra Conseil Départemental", "PREF": "Préfecture"}
@@ -237,7 +248,7 @@ MOIS = {"janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6, 
 def lire_texte_libre(e):
     """E-mail du Departement / de la Prefecture : nom (Mme / M. X) et date de fin (« jusqu'au 17 decembre », ou une date)."""
     t = e.get("objet", "") + " \n " + e.get("texte", "")[:2500] + " " + " ".join(e.get("pdf_texte", []))[:2000]
-    n = norm(t)
+    t = dates_barres(t); n = norm(t)
     nom = None
     m = re.search(r"\b(?i:mme|madame|mr|m\.|monsieur|mlle)\s+([A-ZÀ-Ü][A-ZÀ-Ü'\-]{2,}(?:\s+[A-ZÀ-Ü][A-ZÀ-Ü'\-]{2,})?)", t) or \
         re.search(r"\b(?i:mme|madame|mr|monsieur|mlle)\s+([A-ZÀ-Ü][a-zà-ÿ'\-]{2,})", t)
@@ -307,8 +318,15 @@ def creations(mails, presents, auj):
         if e["organisme"] == "115":
             for f in e.get("fiches", []):
                 du, au = jour(f.get("du", "")), jour(f.get("au", ""))
-                if du and not au and f.get("nouvel_ordre"): au = premier_du_mois_suivant(du)  # « jusqu'a nouvel ordre »
-                if not (du and au and f.get("personnes")): continue
+                if du and not au and f.get("nouvel_ordre"): au = fin_nouvel_ordre(du)  # « jusqu'a nouvel ordre »
+                if not (du and au and f.get("personnes")):
+                    # 30/12/2026 : une fiche illisible n'est plus JAMAIS sautee en silence (Ivo prevenu, sauf si la personne est deja a l'hotel)
+                    connus = set().union(*[set(p["mots"]) for p in presents]) if presents else set()
+                    lus = mots(" ".join(p["nom"] for p in f.get("personnes") or []) + " " + re.sub(r"(?i)resa|\.pdf|famille|couple", " ", f.get("fichier", "")))
+                    if (f.get("fichier") or f.get("personnes")) and "oriente" in norm(" ".join(e.get("pdf_texte", []))) and not lus & connus:
+                        manque = "le nom" if not f.get("personnes") else "la date d'arrivée" if not du else "la date de fin"
+                        pb.append({"cle": f"fiche-{e['id']}-{f.get('fichier', '')}", "texte": f"⛔ 115 : fiche « {f.get('fichier') or '?'} » du {e['quand'][8:10]}/{e['quand'][5:7]} : je n'ai pas pu lire {manque}. RÉSERVATION PAS FAITE, à faire à la main."})
+                    continue
                 p = f["personnes"][0]
                 cas.append({"nom": p["nom"], "prenom": p.get("prenom", ""), "du": du, "au": au,
                             "enfants": sum(1 for x in f["personnes"][1:] if (x.get("age") or "").replace(",", ".").split(".")[0].isdigit() and int((x.get("age") or "0").replace(",", ".").split(".")[0]) < 18),
@@ -339,11 +357,15 @@ def creations(mails, presents, auj):
                 meme = C.chambre_prolongation(c["nom"], c["prenom"], arrivee)
             except Exception: pass
             ch = meme if meme else chambre_libre(presents, pris, arrivee, c["au"], nbp)
-            if ch: pris.append((ch, arrivee, c["au"]))
+            if not ch:
+                # 30/12/2026 : pas de chambre 115 libre -> on ne prend jamais une chambre des clients (151) ; souvent la personne est deja notee sans son nom
+                pb.append({"cle": f"sans-chambre-{cle}", "texte": f"🛏️ {e['organisme']} : {c['nom']} {c['prenom']} ({nbp} pers., {fr(arrivee)} → {fr(c['au'])}) : " + (f"la 161 est déjà prise à ces dates. Déjà notée sans son nom ? " if nbp >= 5 else "aucune chambre libre. ") + "RÉSERVATION PAS FAITE, à régler."})
+                continue
+            pris.append((ch, arrivee, c["au"]))
             out.append({"type": "creer", "cle": cle, "organisme": e["organisme"], "nom": c["nom"].upper(), "prenom": c["prenom"],
                         "arrivee": arrivee.isoformat(), "depart": c["au"].isoformat(), "nuits": (c["au"] - arrivee).days,
                         "adultes": max(1, c.get("adultes", 1)), "enfants": c.get("enfants", 0), "chambre": ch, "personnes": nbp,
-                        "commentaire": f"{ch or '?'} OK // {LIBELLE[e['organisme']]} // {c['nom'].upper()} {c['prenom']}{' // prolongation, même chambre' if meme else ''} // créé auto (e-mail du {e['quand'][8:10]}/{e['quand'][5:7]})",
+                        "commentaire": f"{ch} OK // {'CHAMBRE LOW COST // ' if ch == 161 else ''}{LIBELLE[e['organisme']]} // {c['nom'].upper()} {c['prenom']}{' // prolongation, même chambre' if meme else ''} // créé auto (e-mail du {e['quand'][8:10]}/{e['quand'][5:7]})",
                         "email": e["objet"][:100]})
     return out, pb
 
@@ -386,6 +408,12 @@ def controler(r, lire_mails=True):
         em = lire(chemin("emails.json"), [])
         ecrire(chemin("emails.json"), [e for e in em if not (e.get("organisme") == "115" and e.get("quand", "") >= lim)])
         open(chemin("relu-115-repas2"), "w").write(date.today().isoformat())
+    # Une seule fois (30/12/2026) : relire les fiches du 115 des 10 derniers jours dont la date n'avait pas ete lue (tirets)
+    if lire_mails and not os.path.exists(chemin("relu-115-tirets")):
+        lim = (date.today() - timedelta(days=9)).isoformat()
+        em = lire(chemin("emails.json"), [])
+        ecrire(chemin("emails.json"), [e for e in em if not (e.get("organisme") == "115" and e.get("quand", "") >= lim and any(not f.get("du") for f in e.get("fiches", [])))])
+        open(chemin("relu-115-tirets"), "w").write(date.today().isoformat())
     premier = not lire(chemin("emails.json"), [])
     nouveaux = scanner(r) if lire_mails else []
     if premier: nouveaux = []  # premier passage : on ne renvoie pas 4 mois d'e-mails a Ivo

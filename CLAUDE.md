@@ -12,7 +12,7 @@
 - Filet de sécurité dans `app/chambres.py` (`avec_sandra`) : le Cœur le rajoute tout seul à chaque envoi de Pamiers.
 
 ## Règle d'Ivo (14/12/2026) : plus jamais de doublon, chambre selon le nombre de personnes (115 / Département)
-- Création automatique (`app/pec.py`) : 1-2 pers. → Supérieure, 3 → Triple (101-103), 4 → Familiale (104, 153, 105, 106), 5+ → 151 ; si complet on monte, jamais plus petit ; jamais bungalow ni Premium. Occupation de TOUTES les réservations (même à venir) lue dans `/data/chambres/occupation.json` (écrit par `chambres.py`).
+- Création automatique (`app/pec.py`) : 1-2 pers. → Supérieure, 3 → Triple (101-103), 4 → Familiale (104, 153, 105, 106), 5+ → bungalow 161 (Ivo, 30/12/2026 : « CHAMBRE LOW COST » dans le commentaire) ; si complet on monte, jamais plus petit ; JAMAIS la 151 (pour les clients), ni Premium, ni un autre bungalow. 161 prise → rien n'est créé, Ivo est prévenu. Occupation de TOUTES les réservations (même à venir) lue dans `/data/chambres/occupation.json` (écrit par `chambres.py`).
 - `/api/amz/jobs2` : une seule création à la fois, donnée à un seul robot, pas redonnée avant 15 min (`encours.json`).
 - `chambres.doublons` : même nom sur des nuits qui se chevauchent → alerte « DOUBLON » à Ivo.
 
@@ -183,3 +183,8 @@
 - Occupation inconnue ou vieille de plus de 6 h → rien n'est proposé (téléphone). Numéro de téléphone incomplet refusé (ex. il manque un chiffre : le SMS du code ne partirait pas). Low Cost / bungalows jamais proposés. Contrôle toutes les heures : `/sante` → `site_rocade.direct`.
 - Avant la vraie vente : paiement, création dans Amenitiz, et compter aussi les réservations futures SANS numéro de chambre (absentes de `occupation.json`).
 - `/sante` → `sms_clients.aujourdhui` = arrivées du jour. `demandes` = anciennes demandes : ne JAMAIS les prendre pour les arrivées du jour (erreur du 29/12).
+
+## Panne du 30/12/2026 : réservation 115 sautée en silence
+- Une fiche écrivait la date « 30-12-2026 » (tirets) : `lire_pdf_115` n'acceptait que les barres. `dates_barres` accepte maintenant `/`, `-` et `.`. Noms composés en majuscules : tout le nom de famille est gardé.
+- Fiche illisible (nom, arrivée ou fin) → alerte « RÉSERVATION PAS FAITE » à Ivo, jamais plus de silence.
+- « Jusqu'à nouvel ordre » = client stable : réservation longue (`fin_nouvel_ordre` : 30/12 → 01/05).

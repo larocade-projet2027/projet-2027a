@@ -35,11 +35,14 @@ async function amzCreerPage(j) {
     // la plus petite possible (jamais une familiale pour une personne seule), jamais Premium / PMR / bungalow.
     const nbp = (j.personnes || ((j.adultes || 1) + (j.enfants || 0)));
     const bungalow = r => Number(r.number) >= 161 && Number(r.number) <= 167;
-    const ok = types.filter(x => !/Premium|PMR/i.test(x.name) && (x.max_adults || 2) >= nbp && x.individual_rooms.some(r => !bungalow(r)))
+    const pourClients = r => j.organisme === '115' && Number(r.number) === 151; // la 151 est pour les clients (Ivo, 30/12/2026)
+    const ok = types.filter(x => !/Premium|PMR/i.test(x.name) && (x.max_adults || 2) >= nbp && x.individual_rooms.some(r => !bungalow(r) && !pourClients(r)))
       .sort((a, b) => (a.max_adults || 2) - (b.max_adults || 2));
+    // 30/12/2026 (Ivo) : 5 personnes et plus du 115 -> bungalow 161 ; s'il n'est pas libre, jamais une chambre des clients a la place.
+    if (!exact && bungalow({ number: j.chambre })) return { ok: false, info: 'chambre ' + j.chambre + ' pas libre dans Amenitiz : rien créé' };
     const pref = exact || ok[0];
     if (!pref) return { ok: false, info: 'Amenitiz : aucune chambre disponible pour ces dates' };
-    const ir = (pref.individual_rooms.find(r => String(r.number) === String(j.chambre)) || pref.individual_rooms.find(r => !bungalow(r)));
+    const ir = (pref.individual_rooms.find(r => String(r.number) === String(j.chambre)) || pref.individual_rooms.find(r => !bungalow(r) && !pourClients(r)));
     // 3. creation (sans e-mail au client)
     const corps = { booking: { arrival_date: j.arrivee, departure_date: j.depart, rate_plan_id: 1217,
       client: { first_name: j.prenom || '-', last_name: j.nom + ' ' + (j.organisme === 'CD' ? 'Conseil Départemental' : j.organisme === 'PREF' ? 'Préfecture' : j.organisme === 'AGODA' ? 'Agoda' : '115'), client_type: 'human' },
