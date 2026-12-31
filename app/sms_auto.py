@@ -353,7 +353,13 @@ def diagnostic():
 def du_jour():
     """Clients d'AUJOURD'HUI, sans nom ni numero : date, chambre, etat et ce qui manque."""
     j = date.today().isoformat()
-    try: return [{"arrivee": j, "chambres": nums, "etat": etat, "detail": detail} for _, etat, detail, nums in clients()]
+    # 31/12/2026 : un SMS deja parti s'affichait encore « attente / code pas connu » (lecture du code expiree apres 90 min).
+    try:
+        env = lire("envoyes.json", {}); out = []
+        for x, etat, detail, nums in clients():
+            if nums and etat != "non" and all((env.get(f"{x['id']}-{n}") or {}).get("ok") for n in nums): etat, detail = "parti", "SMS du code envoyé"
+            out.append({"arrivee": j, "chambres": nums, "etat": etat, "detail": detail})
+        return out
     except Exception as e: return [{"arrivee": j, "erreur": type(e).__name__}]
 def resume():
     # Les anciennes demandes (ex. 25/12) ne sont plus montrees apres 2 jours : lues le 29/12, elles ont ete prises pour les arrivees du jour.
