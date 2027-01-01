@@ -6,6 +6,7 @@
 # Rien n'est relie au site des clients. Cle Qonto : Reglages n° 5, jamais dans ce depot ni dans un journal.
 # Aucune relance automatique d'une creation : si Qonto ne repond pas, on ne sait pas si le lien existe (jamais deux liens).
 import hmac, html, json, os, secrets, threading, time, urllib.error, urllib.parse, urllib.request
+from datetime import datetime
 DOSSIER = "/data/paiement"
 URL = "https://thirdparty.qonto.com/v2/"
 MONTANT = "1.00"
@@ -151,23 +152,28 @@ def creer(r):
         if not p.get("id") or u.scheme != "https" or u.hostname != "pay.qonto.com": raise Refus("La réponse de Qonto n'est pas celle attendue")
         l.insert(0, {"id": p["id"], "url": p["url"], "statut": p.get("status") or "open", "cree": time.time(), "vu": ""}); ecrire(l)
 
-def suivre(r):
-    """Relit les essais pas finis. « Payé » seulement si Qonto le dit ET qu'un paiement du bon montant existe."""
-    with V: ids = [x["id"] for x in lire() if x["statut"] not in FINIS]
+def en_route(x): return x["statut"] == "paid" and x.get("lien") == "processing"
+def suivre(r, tout=True):
+    """Relit les essais pas finis. « Payé » seulement si Qonto montre un paiement « paid » du bon montant.
+    Vu en vrai le 01/01/2027 : la carte est payee tout de suite, mais le LIEN reste « processing » ensuite ; on regarde donc le paiement, pas le lien.
+    Le lien est relu apres (toutes les 15 min) pour savoir quand Qonto a fini."""
+    with V: ids = [x["id"] for x in lire() if x["statut"] not in FINIS or (tout and en_route(x))]
     for i in ids:
-        q = urllib.parse.quote(i, safe=""); d = api(r, "GET", "payment_links/" + q); s = (d.get("payment_link") or d).get("status")
+        q = urllib.parse.quote(i, safe=""); d = api(r, "GET", "payment_links/" + q); lien = s = (d.get("payment_link") or d).get("status"); bons = []
         if s in ("paid", "processing"):
             ps = api(r, "GET", f"payment_links/{q}/payments").get("payments") or []
             ETAT["suivi"] = {"quand": time.strftime("%d/%m %H:%M:%S"), "lien": s, "paiements": [{"statut": p.get("status"), "montant": p.get("amount"), "moyen": p.get("payment_method"), "paye_le": p.get("paid_at")} for p in ps[:5]]}   # aucune donnee du client
-        if s == "paid":
             bons = [p for p in ps if p.get("status") == "paid" and (p.get("amount") or {}).get("currency") == "EUR" and float(p["amount"].get("value") or 0) == float(MONTANT)]
-            if not bons: s = "processing"
+            s = "paid" if bons else "processing"
         with V:
             l = lire()
             for x in l:
                 if x["id"] == i and s:
-                    if s == "paid" and x["statut"] != "paid": x["paye_en"] = round(time.time() - x["cree"])
-                    x["statut"] = s; x["vu"] = time.strftime("%d/%m %H:%M")
+                    if x["statut"] == "paid": s = "paid"   # deja paye : ne redevient jamais « en cours »
+                    elif s == "paid":
+                        try: x["paye_en"] = max(1, round(datetime.fromisoformat(bons[0]["paid_at"].replace("Z", "+00:00")).timestamp() - x["cree"]))
+                        except Exception: x["paye_en"] = round(time.time() - x["cree"])
+                    x["statut"], x["lien"] = s, lien; x["vu"] = time.strftime("%d/%m %H:%M")
             ecrire(l)
 
 def annuler(r):
@@ -180,8 +186,8 @@ def boucle(reglages):
     while True:
         try:
             r = reglages(); ouverts = any(x["statut"] not in FINIS for x in lire())
-            if ouverts: suivre(r)
-            if time.time() - dernier > 900: dernier = time.time(); ETAT["cle_api"] = cle_api(r); branchement(r)
+            if ouverts: suivre(r, False)
+            if time.time() - dernier > 900: dernier = time.time(); ETAT["cle_api"] = cle_api(r); branchement(r); suivre(r)
         except Refus as x: ETAT.update(erreur=str(x), controle=time.strftime("%d/%m %H:%M"))
         except Exception as x: ETAT.update(erreur=type(x).__name__, controle=time.strftime("%d/%m %H:%M"))
         time.sleep(30)
@@ -217,6 +223,6 @@ def page(message=""):
     elif ouvert: suite = f'<a class="gros vert" href="{e(ouvert["url"])}" target=_blank rel=noopener>Payer 1 € (essai)</a><p>Vraie carte, vrai paiement de 1 €. Il arrive sur votre compte Qonto, moins les frais.</p>{b("annuler", "Annuler cet essai", "gros gris")}'
     elif s == "enabled": suite = b("creer", "Créer un essai de 1 €", "gros vert")
     else: suite = '<a class="gros vert" href="https://app.qonto.com/" target=_blank rel=noopener>Ouvrir Qonto</a><p>Dans Qonto : <b>Liens de paiement</b>, puis <b>Activer</b>. Lisez le contrat avant d\'accepter.</p>'
-    li = "".join(f'<tr><td>{time.strftime("%d/%m %H:%M", time.localtime(x["cree"]))}</td><td>{e(MOTS.get(x["statut"], x["statut"]))}{" en " + str(max(1, round(x["paye_en"] / 60))) + " min" if x.get("paye_en") else ""}</td></tr>' for x in l[:20])
+    li = "".join(f'<tr><td>{time.strftime("%d/%m %H:%M", time.localtime(x["cree"]))}</td><td>{e(MOTS.get(x["statut"], x["statut"]))}{" en " + str(max(1, round(x["paye_en"] / 60))) + " min" if x.get("paye_en") else ""}{"<br>⏳ argent en route vers le compte" if en_route(x) else ""}</td></tr>' for x in l[:20])
     return (f"<div class=carte><b>{e(message)}</b></div>" if message else "") + f'''<div class=carte><h2>Paiement Qonto (essai)</h2><p><b>{e(BRANCHE.get(s, "Pas encore de réponse de Qonto."))}</b></p>{"<p>⚠️ " + e(ETAT["erreur"]) + "</p>" if ETAT.get("erreur") else ""}
 <p>Essai seulement : les clients ne voient rien.</p>{suite}{b("controler", "Vérifier maintenant", "gros gris")}</div>''' + (f"<div class=carte><h2>Essais</h2><table>{li}</table></div>" if li else "")
