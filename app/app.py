@@ -585,7 +585,7 @@ class App(BaseHTTPRequestHandler):
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "commandes.html"), "rb") as h: return self.envoyer(200, h.read())
         if ch in ("/carte", "/menu.json", "/api/admin/menu", "/api/admin/stock"): return self.route_carte(m, ch)
         if ch == "/tarifs": return self.page_tarifs(m, r)
-        if ch == "/paiement": return self.page_paiement(m, r)
+        if ch in ("/paiement", "/paiement/retour"): return self.page_paiement(m, r, ch.endswith("/retour"))
         if ch == "/gerer":
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gerer.html"), "rb") as h: return self.envoyer(200, h.read())
         if ch == "/gerer.json": return self.gerer(m)
@@ -700,7 +700,7 @@ class App(BaseHTTPRequestHandler):
 {champ("wifi_code", "3 ter. Code Wi-Fi de La Rocade (mis dans chaque SMS aux clients)", "Tout collé, en minuscules")}
 {champ("autres_boites", "4. Autres boîtes Gmail à lire (secrétaire, Agoda…)", "Une boîte à la fois : l'adresse, un espace, puis le code (ou mot de passe). Exemple : maseho81170@gmail.com abcd efgh ijkl mnop — puis « Enregistrer ». Les boîtes déjà mises sont gardées. Pour RETIRER une boîte : l'adresse, un espace, puis un tiret « - ».")}
 {champ("qonto_login", "5. Qonto : identifiant API (login)", "Qonto → Paramètres → Intégrations et partenariats → Clé API : ligne « Identifiant ». Lecture seule.")}
-{champ("qonto_cle", "5. Qonto : clé secrète API", "Même page Qonto : ligne « Clé secrète ». Sert seulement à voir les paiements reçus.")}
+{champ("qonto_cle", "5. Qonto : clé secrète API", "Même page Qonto : ligne « Clé secrète ». Sert seulement à voir le compte. Pour faire payer les clients : page Paiement, bouton « Autoriser Qonto ».")}
 <a class="gros gris" href="https://app.qonto.com/" target=_blank>Ouvrir Qonto</a>
 {champ("gmail_adresse", "Adresse Gmail d'envoi")}
 {champ("dest_115", "Destinataires factures 115")}
@@ -731,12 +731,13 @@ class App(BaseHTTPRequestHandler):
         except vente.Refus as x: return J(400, {"erreur": str(x)})
         except Exception as x: return J(500, {"erreur": "Problème inattendu (" + type(x).__name__ + "). Rien n'a été changé."})
 
-    def page_paiement(self, m, r):
+    def page_paiement(self, m, r, retour=False):
         # 28/12/2026 : paiement en ligne Qonto, essai seulement (voir paiement_qonto.py)
         import paiement_qonto as P
         msg = ""
-        if m == "POST":
-            try: msg = P.action(self.formulaire(), r)
+        if m == "POST" or retour:
+            try: msg = P.retour({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}, r) if retour else P.action(self.formulaire(), r)
+            except P.Aller as x: return self.aller(str(x))
             except P.Refus as x: msg = "⚠️ " + str(x)
             except Exception as x: msg = "⚠️ Problème inattendu : " + type(x).__name__
         self.envoyer(200, page("Paiement en ligne", P.page(msg)))

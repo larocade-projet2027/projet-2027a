@@ -202,3 +202,8 @@
 - Airbnb n'envoie souvent ni téléphone ni e-mail : les 2 SMS du client ne partent pas. `sms_auto.py` (`garder_sans_tel`, `alerte_sans_tel`, boucle de 45 s) envoie UN SMS à Ivo par réservation, 3 min après son arrivée, quelle que soit la date du séjour (23 h à 8 h : seulement arrivées du jour et du lendemain). Pas pour 115 / Département, bungalows, manuelles pas payées.
 - `attribution.ps1` envoie `telok` (oui / non) pour toutes les réservations ; le numéro lui-même seulement à 2 jours près.
 - Numéro ajouté dans Amenitiz (fiche Client ; adresse obligatoire : mettre « Non communiquée ») → le Cœur lit le code et envoie les SMS tout seul. Contrôle sans donnée client : `/sante` → `sms_clients.sans_telephone`.
+
+## Qonto : autorisation OAuth obligatoire pour les liens de paiement (01/01/2027)
+- La clé API (Réglages n° 5) ne permet PAS de créer ni de lire les liens de paiement (401) : lecture du compte seulement. Il faut OAuth, droits `offline_access payment_link.read payment_link.write` (jamais de droit de virement).
+- Application déclarée sur developers.qonto.com avec « Sign in with Qonto » (usage « Automate your business operations », sans validation), adresse de retour `https://200-234-73-222.sslip.io/paiement/retour`. Codes collés par Ivo sur `/paiement`, puis bouton « Autoriser Qonto ». Renouvellement tout seul (jeton de 90 jours à usage unique). État : `/sante` → `paiement_qonto` (`cle_api`, `application`, `autorise`).
+- Choix d'Ivo (01/01/2027) pour la vraie vente : l'argent va à MASEHO ; réservation jamais remboursée (à afficher avant le paiement) ; lancement voulu lundi 04/01 à l'adresse d'essai, Amenitiz gardé en parallèle.
