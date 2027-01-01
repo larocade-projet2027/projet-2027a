@@ -735,12 +735,14 @@ class App(BaseHTTPRequestHandler):
         # 28/12/2026 : paiement en ligne Qonto, essai seulement (voir paiement_qonto.py)
         import paiement_qonto as P
         msg = ""
+        retour = retour and m == "GET"
         if m == "POST" or retour:
             try: msg = P.retour({k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}, r) if retour else P.action(self.formulaire(), r)
             except P.Aller as x: return self.aller(str(x))
             except P.Refus as x: msg = "⚠️ " + str(x)
             except Exception as x: msg = "⚠️ Problème inattendu : " + type(x).__name__
-        self.envoyer(200, page("Paiement en ligne", P.page(msg)))
+            if retour: P.ETAT["dire"] = msg; return self.aller("/paiement")   # 01/01/2027 : sinon les boutons renvoyaient a la page de retour
+        self.envoyer(200, page("Paiement en ligne", P.page(msg or P.ETAT.pop("dire", ""))))
 
     def route_menu(self, m, ch):
         # Site public du restaurant (QR codes des tables) : pas de code d'entree.
