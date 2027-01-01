@@ -229,7 +229,7 @@
 
 ## Carte du restaurant et soirée étape sur le site (Ivo, 01/01/2027)
 - `app/carte_site.py` : page `/restaurant` (`/es/…`, `/en/…`), publicité du restaurant et bloc « Soirée étape pour les sociétés » sur l'accueil du site d'essai. La carte est lue en direct dans `/data/restaurant/menu.json` (gestion de la carte) : ne jamais recopier les prix à la main. Produit désactivé = absent du site.
-- Soirée étape (client principal, toujours mise en avant) : tout au choix dans la carte ; entrée + plat + dessert, boisson en plus ; OU deux plats, une boisson comprise. Boisson comprise = UNE seule : soda, verre de vin ou bière pression. Aucun supplément sauf le Chateaubriand 360 g : + 7 € (`SUPPLEMENT_ETAPE` ; sur la facture, écrire « +7 » dans le commentaire). Prix dans `PRIX_ETAPE` (à changer aussi dans les factures).
-- Confirmé par Ivo (02/01/2027) : 18 pizzas à 13 €, assiette de kebab = gigot d'agneau, pizza kebab = volaille et veau, saucisse et gambas en plat du jour, vin « Malepère » (`restaurant.corriger_noms`).
+- Soirée étape (client principal, toujours mise en avant) : tout au choix dans la carte ; entrée + plat + dessert, boisson en plus ; OU deux plats, une boisson comprise. Boisson comprise = UNE seule : soda, verre de vin ou bière pression 30 cl. Aucun supplément sauf le Chateaubriand 360 g : + 7 € (`SUPPLEMENT_ETAPE` ; sur la facture, écrire « +7 » dans le commentaire). Prix dans `PRIX_ETAPE` (à changer aussi dans les factures).
+- Confirmé par Ivo (02/01/2027) : prix des entrées et des grandes salades, 18 pizzas à 13 €, assiette de kebab = gigot d'agneau, pizza kebab = volaille et veau, saucisse et gambas en plat du jour, vin « Malepère » (`restaurant.corriger_noms`).
 - Nouveau produit : ajouter sa traduction dans `_TR` ; oublis visibles sur `/sante` → `site_rocade.carte.pas_traduits`.
 - Mention « L'abus d'alcool… » obligatoire sous les boissons. Aucune photo de plat tant qu'Ivo n'en donne pas de vraies.
