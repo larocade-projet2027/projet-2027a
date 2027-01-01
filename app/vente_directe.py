@@ -14,7 +14,8 @@ V = vente.V; ETAT = {}
 DELAI = 30 * 60            # la chambre est gardee 30 min pendant le paiement
 OUVERTES_MAX, PAR_CLIENT, PAR_HEURE = 10, 2, 30
 DERNIERE = (23, 30)        # apres 23 h 30, plus de vente pour la nuit de ce soir : le code n'arriverait pas a temps
-DEPT, VENDEUR = 1130845, "SASU MASEHO / Hôtel La Rocade"   # SASU MASEHO dans VosFactures
+DEPT, VENDEUR = 1187292, "SASU MASEHO / Hôtel La Rocade"   # departement MASEHO de VosFactures SANS logo ni tampon (1130845 met ceux de La Metairie ; abonnement limite a 5 departements)
+REFAIRE = {"84336ce768"}   # proforma d'essai refaite une fois pour verifier la presentation (jamais une vraie facture)
 SITE = "https://rocade.200-234-73-222.sslip.io"
 PRIX_PRIVE = 1.00
 BLOQUE = ("prepare", "attente")
@@ -176,13 +177,13 @@ def tel_de(ref):
 def facturer(r, o):
     """Facture MASEHO, une seule fois (numero unique « oid » refuse en double par VosFactures)."""
     import facturation115 as F
-    oid = "SITE-" + o["id"]; f = None; prive = o["mode"] == "prive"
+    oid = "SITE-" + o["id"] + ("-B" if o.get("refaite") else ""); f = None; prive = o["mode"] == "prive"
     if o.get("fact_essais"): f = next((x for x in F.vf_get(r, "invoices.json", {"period": "last_30_days", "per_page": 100}) if x.get("oid") == oid), None)
     if not f:
         du, au = date.fromisoformat(o["du"]), date.fromisoformat(o["au"]); nuits = (au - du).days; L = o["l"]; jour = date.fromtimestamp(o["paye_t"]).isoformat()
         pos = [{"name": vente.NOMS_SITE[L][o["ch"]], "description": f"{du:%d/%m/%Y} - {au:%d/%m/%Y}", "quantity": 1 if prive else nuits, "total_price_gross": o["a_payer"] if prive else o["chambre"], "tax": 10}]
         if not prive: pos.append({"name": {"fr": "Taxe de séjour", "es": "Tasa turística", "en": "Tourist tax"}[L], "quantity": o["adultes"] * nuits, "total_price_gross": o["taxe"], "tax": "disabled"})
-        f = F.vf_creer(r, {"kind": "proforma" if prive else "vat", "department_id": DEPT, "seller_name": VENDEUR, "oid": oid, "oid_unique": "yes", "buyer_name": f"{o['prenom']} {o['nom']}", "buyer_first_name": o["prenom"], "buyer_last_name": o["nom"], "buyer_company": False,
+        f = F.vf_creer(r, {"kind": "proforma" if prive else "vat", "department_id": DEPT, "seller_name": VENDEUR, "seller_tax_no": "94197422200015", "seller_street": "444 route de Laborde", "seller_post_code": "81170", "seller_city": "Cordes-sur-Ciel", "seller_country": "FR", "oid": oid, "oid_unique": "yes", "buyer_name": f"{o['prenom']} {o['nom']}", "buyer_first_name": o["prenom"], "buyer_last_name": o["nom"], "buyer_company": False,
                            "buyer_email": o["mail"], "issue_date": jour, "sell_date": jour, "payment_to": jour, "payment_type": "card", "status": "paid", "paid_date": jour, "currency": "EUR", "lang": L, "place": "Pamiers",
                            "description": {"fr": "Hôtel La Rocade, Pamiers. Réservation payée en ligne par carte, non remboursable.", "es": "Hôtel La Rocade, Pamiers. Reserva pagada en línea con tarjeta, no reembolsable.", "en": "Hôtel La Rocade, Pamiers. Booking paid online by card, non-refundable."}[L], "positions": pos})
     if not f.get("id"): raise RuntimeError("VosFactures n'a pas créé la facture")
@@ -211,6 +212,7 @@ def etapes(r, o):
         if not o.get("dit_voir"): dire("⚠️ Paiement reçu sur le site : À VOIR TOUT DE SUITE", f"Un client a payé mais sa réservation n'est pas sûre : {o.get('pourquoi')}.\n\n{qui}\n\nAppelez-le. Rien n'a été créé dans Amenitiz."); changer(i, dit_voir=True)
         return
     if not o.get("dit_ivo"): dire(E + "💶 Réservation payée sur le site", qui + "\n\nLe Cœur la met dans Amenitiz, fait la facture MASEHO et enverra le SMS du code."); changer(i, dit_ivo=True)
+    if i in REFAIRE and o["mode"] == "prive" and o.get("facture") and not o.get("refaite"): o = changer(i, refaite=True, facture=None, fact_essais=0, fact_apres=0)
     if not o.get("facture") and t >= o.get("fact_apres", 0):
         n = o.get("fact_essais", 0) + 1; changer(i, fact_essais=n, fact_apres=t + (120 if n < 6 else 3600)); o["fact_essais"] = n - 1
         try:

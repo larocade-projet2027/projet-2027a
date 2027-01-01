@@ -215,5 +215,6 @@
 - Chambre tenue 30 min pendant le paiement (aussi pour le 115 et l'attribution) ; lien Qonto fermé AVANT de rendre la chambre ; payé en retard → même type si libre, sinon « à voir » et Ivo prévenu. Montant du lien contrôlé avant d'être montré. Réservations Amenitiz sans numéro comptées (`/data/chambres/sans-numero.json`).
 - Commentaire « payé site … (facture MASEHO) » : Pamiers ne fait AUCUNE facture (`Vf-Create` dans `accueil.ps1`), `controle_factures.py` l'ignore, les SMS partent. Petit déjeuner ou repas pris sur place : facture à faire à la main.
 - Extension 3.19 : téléphone et e-mail mis dans Amenitiz, même type de chambre obligatoire, un homonyme ne bloque plus la création.
+- Essai réel complet réussi le 01/01/2027 (1 €) : Amenitiz en 2 min, e-mail, proforma, 2 SMS livrés. Facture : département VosFactures 1187292 (MASEHO sans logo ni tampon), vendeur « SASU MASEHO / Hôtel La Rocade ».
 - Conditions de vente dans `cgv()` (3 langues), cachées derrière un clic, case obligatoire ; changer `VERSION_CGV` à chaque modification. Médiateur de la consommation : tapé par Ivo sur `/gerer`.
 - État sans donnée client : `/sante` → `vente_directe`.
