@@ -63,6 +63,11 @@ def declarer(client, secret):
     with V:
         o = oauth(); client = client or o.get("client", ""); secret = secret or o.get("secret", "")
         if not (8 <= len(client) <= 200 and 8 <= len(secret) <= 300) or any(c.isspace() or c in "*\u2022\u25cf" for c in client + secret): raise Refus("Il faut l'identifiant ET le code secret, copiés en entier")
+        # controle tout de suite : avec un faux code, Qonto repond « invalid_client » seulement si l'identifiant ou le secret est mauvais
+        try: jeton_demander({"client": client, "secret": secret, "essai": True}, grant_type="authorization_code", code="verification", redirect_uri=RETOUR)
+        except Refus as x:
+            if "code secret" in str(x): raise Refus("Ce n'est pas le bon code secret (mauvaise copie). Rien n'a été changé : recopiez-le dans Qonto et recommencez") from None
+        except OSError: pass
         oauth_garder({"client": client, "secret": secret} if (client, secret) != (o.get("client"), o.get("secret")) else o)
 def autoriser():
     with V:
@@ -180,7 +185,7 @@ def etat():
 
 def action(fm, r):
     q = fm.get("quoi")
-    if q == "declarer": declarer(fm.get("client"), fm.get("secret")); return "✅ Application enregistrée. Appuyez maintenant sur « Autoriser Qonto »."
+    if q == "declarer": declarer(fm.get("client"), fm.get("secret")); return "✅ Le code secret est bon. Appuyez maintenant sur « Autoriser Qonto »."
     if q == "autoriser": autoriser()
     if q == "creer": creer(r); return "Lien d'essai prêt : appuyez sur le bouton vert « Payer 1 € »."
     if q == "annuler": annuler(r); return "Essai annulé."
