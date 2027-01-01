@@ -156,8 +156,10 @@ def suivre(r):
     with V: ids = [x["id"] for x in lire() if x["statut"] not in FINIS]
     for i in ids:
         q = urllib.parse.quote(i, safe=""); d = api(r, "GET", "payment_links/" + q); s = (d.get("payment_link") or d).get("status")
-        if s == "paid":
+        if s in ("paid", "processing"):
             ps = api(r, "GET", f"payment_links/{q}/payments").get("payments") or []
+            ETAT["suivi"] = {"quand": time.strftime("%d/%m %H:%M:%S"), "lien": s, "paiements": [{"statut": p.get("status"), "montant": p.get("amount"), "moyen": p.get("payment_method"), "paye_le": p.get("paid_at")} for p in ps[:5]]}   # aucune donnee du client
+        if s == "paid":
             bons = [p for p in ps if p.get("status") == "paid" and (p.get("amount") or {}).get("currency") == "EUR" and float(p["amount"].get("value") or 0) == float(MONTANT)]
             if not bons: s = "processing"
         with V:
@@ -187,7 +189,7 @@ def boucle(reglages):
 def etat():
     try: l = lire()
     except Exception: l = []
-    return {**{k: ETAT.get(k) for k in ("branchement", "moyens", "erreur", "controle", "cle_api")}, "refus": ETAT.get("refus"), "colle": ETAT.get("colle"), "application": bool(oauth().get("client")), "autorise": bool(oauth().get("refresh")), "essais": len(l), "payes": sum(x["statut"] == "paid" for x in l)}
+    return {**{k: ETAT.get(k) for k in ("branchement", "moyens", "erreur", "controle", "cle_api")}, "refus": ETAT.get("refus"), "colle": ETAT.get("colle"), "suivi": ETAT.get("suivi"), "application": bool(oauth().get("client")), "autorise": bool(oauth().get("refresh")), "essais": len(l), "payes": sum(x["statut"] == "paid" for x in l)}
 
 def action(fm, r):
     q = fm.get("quoi")
@@ -211,7 +213,8 @@ def page(message=""):
         corps = (b("autoriser", "Autoriser Qonto", "gros vert") + "<p>Qonto s'ouvre : choisissez <b>MASEHO</b>, puis acceptez. Le Cœur pourra seulement créer des liens de paiement et voir s'ils sont payés. Il ne peut faire aucun virement.</p><details><summary>Changer l'application</summary>" + cases + "</details>"
                  if decl else f'<a class="gros gris" href="https://developers.qonto.com/" target=_blank rel=noopener>1. Ouvrir le site Qonto des logiciels</a><p>Adresse de retour à donner à Qonto :<br><b style="overflow-wrap:anywhere">{e(RETOUR)}</b></p><p><b>2. Collez ici les deux codes donnés par Qonto :</b></p>{cases}')
         return (f"<div class=carte><b>{e(message)}</b></div>" if message else "") + f"<div class=carte><h2>Relier Qonto au Cœur</h2>{corps}</div>"
-    if ouvert: suite = f'<a class="gros vert" href="{e(ouvert["url"])}" target=_blank rel=noopener>Payer 1 € (essai)</a><p>Vraie carte, vrai paiement de 1 €. Il arrive sur votre compte Qonto, moins les frais.</p>{b("annuler", "Annuler cet essai", "gros gris")}'
+    if ouvert and ouvert["statut"] == "processing": suite = "<p><b>⏳ Le paiement est fait, Qonto finit de le confirmer.</b> Ne payez pas une deuxième fois. Cette page se met à jour toute seule.</p>"
+    elif ouvert: suite = f'<a class="gros vert" href="{e(ouvert["url"])}" target=_blank rel=noopener>Payer 1 € (essai)</a><p>Vraie carte, vrai paiement de 1 €. Il arrive sur votre compte Qonto, moins les frais.</p>{b("annuler", "Annuler cet essai", "gros gris")}'
     elif s == "enabled": suite = b("creer", "Créer un essai de 1 €", "gros vert")
     else: suite = '<a class="gros vert" href="https://app.qonto.com/" target=_blank rel=noopener>Ouvrir Qonto</a><p>Dans Qonto : <b>Liens de paiement</b>, puis <b>Activer</b>. Lisez le contrat avant d\'accepter.</p>'
     li = "".join(f'<tr><td>{time.strftime("%d/%m %H:%M", time.localtime(x["cree"]))}</td><td>{e(MOTS.get(x["statut"], x["statut"]))}{" en " + str(max(1, round(x["paye_en"] / 60))) + " min" if x.get("paye_en") else ""}</td></tr>' for x in l[:20])
