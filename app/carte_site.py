@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 MAIL = "hotelrocade@gmx.fr"
 PRIX_ETAPE = (104.90, 144.90)   # 1 et 2 personnes, a partir du 01/01/2027 (meme regle que les factures)
 ORDRE = ["Entrées", "Salades", "Plat du jour", "Nos viandes", "Nos pâtes", "Nos pizzas", "Les suppléments", "Desserts"]
+SUPPLEMENT_ETAPE = {73: 7.0}   # Chateaubriand 360 g (double viande) : + 7 EUR en soiree etape, seul supplement de la carte (Ivo, 02/01/2027)
 VEDETTES = [76, 71, 87, 104]    # plats montres sur la page d'accueil (numeros de la carte) ; s'il en manque un, il est saute
 def e(x): return html.escape(str(x), quote=True)
 def prix(x, l): return f"€{x:.2f}" if l == "en" else f"{x:.2f} €".replace(".", ",")
@@ -20,7 +21,8 @@ T = {
  soir="Ce soir : ouvert à partir de 19 h, sur réservation", encours="Ouvert ce soir : commandes jusqu'à 21 h", fini="Commandes terminées pour ce soir", dim="Fermé aujourd'hui, comme tous les dimanches",
  pub="Ce soir, on dîne à La Rocade", pubp="{n} pizzas, des viandes, des pâtes et des desserts. Regardez la carte et les prix avant de venir.", pubp2="Regardez la carte et les prix avant de venir.",
  eh="Soirée étape pour les sociétés", ep="La nuit, le dîner et le petit-déjeuner pour un seul prix. Vos salariés choisissent leur dîner librement, dans toute la carte du restaurant.",
- f1=("Trois plats", "Entrée, plat et dessert au choix dans la carte.", "Boisson en plus"), f2=("Deux plats et une boisson", "Entrée et plat, ou plat et dessert, au choix dans la carte.", "Boisson comprise"),
+ f1=("Trois plats", "Entrée, plat et dessert au choix dans la carte.", "Boisson en plus"), f2=("Deux plats et une boisson", "Entrée et plat, ou plat et dessert, au choix dans la carte.", "Une boisson comprise : soda, verre de vin ou bière pression"),
+ sup="En soirée étape : supplément de {p}", sups="Tous les plats de la carte sont compris. Seul supplément : {p} pour « {n} » (double portion).",
  ou="ou", un="1 personne", deux="2 personnes, lits séparés", enote="Prix par nuit, dîner et petit-déjeuner compris. Taxe de séjour en plus : 0,78 € par adulte et par nuit. Pas de dîner le dimanche.",
  appel="Appeler pour réserver", mail="Demander par e-mail", carte="Voir la carte", sujet="Soirée étape à La Rocade", corps="Bonjour,\n\nSociété : \nNoms des personnes : \nDate d'arrivée : \nDate de départ : \nTéléphone : \n",
  ebox="Vous êtes en soirée étape ?", nourriture="Manger", boissons="Boire", chambre="Réserver une chambre", choix="Accompagnements au choix : haricots verts, légumes, purée, pâtes, riz ou frites. Deux sont compris, le troisième est à {p}.", sauces="Sauces au choix : {s}.", parfums="Parfums de glace : {s}.",
@@ -31,7 +33,8 @@ T = {
  soir="Esta noche: abierto desde las 19:00, con reserva", encours="Abierto esta noche: pedidos hasta las 21:00", fini="Ya no se toman pedidos esta noche", dim="Cerrado hoy, como todos los domingos",
  pub="Esta noche se cena en La Rocade", pubp="{n} pizzas, carnes, pasta y postres. Mire la carta y los precios antes de venir.", pubp2="Mire la carta y los precios antes de venir.",
  eh="Media pensión para empresas", ep="La noche, la cena y el desayuno por un solo precio. Sus empleados eligen la cena libremente, en toda la carta del restaurante.",
- f1=("Tres platos", "Entrante, plato y postre a elegir en la carta.", "Bebida aparte"), f2=("Dos platos y una bebida", "Entrante y plato, o plato y postre, a elegir en la carta.", "Bebida incluida"),
+ f1=("Tres platos", "Entrante, plato y postre a elegir en la carta.", "Bebida aparte"), f2=("Dos platos y una bebida", "Entrante y plato, o plato y postre, a elegir en la carta.", "Una bebida incluida: refresco, copa de vino o cerveza de barril"),
+ sup="En media pensión: suplemento de {p}", sups="Todos los platos de la carta están incluidos. Único suplemento: {p} por «{n}» (ración doble).",
  ou="o", un="1 persona", deux="2 personas, camas separadas", enote="Precio por noche, cena y desayuno incluidos. Tasa turística aparte: 0,78 € por adulto y noche. Sin cena los domingos.",
  appel="Llamar para reservar", mail="Pedir por correo", carte="Ver la carta", sujet="Media pensión en La Rocade", corps="Hola:\n\nEmpresa: \nNombres: \nFecha de llegada: \nFecha de salida: \nTeléfono: \n",
  ebox="¿Viene en media pensión?", nourriture="Comer", boissons="Beber", chambre="Reservar una habitación", choix="Guarniciones a elegir: judías verdes, verduras, puré, pasta, arroz o patatas fritas. Dos incluidas, la tercera cuesta {p}.", sauces="Salsas a elegir: {s}.", parfums="Sabores de helado: {s}.",
@@ -42,7 +45,8 @@ T = {
  soir="Tonight: open from 7 pm, by reservation", encours="Open tonight: last orders 9 pm", fini="Orders are closed for tonight", dim="Closed today, as every Sunday",
  pub="Dinner tonight at La Rocade", pubp="{n} pizzas, meat, pasta and desserts. See the menu and prices before you come.", pubp2="See the menu and prices before you come.",
  eh="Half board for companies", ep="Room, dinner and breakfast for one price. Your staff choose their dinner freely from the whole restaurant menu.",
- f1=("Three courses", "Starter, main and dessert, chosen from the menu.", "Drink not included"), f2=("Two courses and a drink", "Starter and main, or main and dessert, chosen from the menu.", "Drink included"),
+ f1=("Three courses", "Starter, main and dessert, chosen from the menu.", "Drink not included"), f2=("Two courses and a drink", "Starter and main, or main and dessert, chosen from the menu.", "One drink included: soft drink, glass of wine or draught beer"),
+ sup="On half board: {p} extra", sups="Every dish on the menu is included. Only extra: {p} for “{n}” (double portion).",
  ou="or", un="1 guest", deux="2 guests, separate beds", enote="Price per night, dinner and breakfast included. Tourist tax extra: €0.78 per adult per night. No dinner on Sundays.",
  appel="Call to book", mail="Ask by e-mail", carte="See the menu", sujet="Half board at La Rocade", corps="Hello,\n\nCompany: \nGuest names: \nArrival date: \nDeparture date: \nPhone: \n",
  ebox="Staying on half board?", nourriture="Food", boissons="Drinks", chambre="Book a room", choix="Choose your sides: green beans, vegetables, mash, pasta, rice or fries. Two are included, a third costs {p}.", sauces="Choose your sauce: {s}.", parfums="Ice cream flavours: {s}.",
@@ -96,7 +100,7 @@ Menthe fraîche, citron vert, sucre et eau gazeuse.|Menta fresca, lima, azúcar 
 Vin Rouge|Vino tinto|Red wine
 Camas Syrah Rosé|Rosado Camas Syrah|Camas Syrah rosé
 Vin Blanc Sec|Vino blanco seco|Dry white wine
-Jardin de Malpère AOP|Jardin de Malpère AOP|Jardin de Malpère AOP
+Jardin de Malepère AOP|Jardin de Malepère AOP|Jardin de Malepère AOP
 Une robe framboise, un nez intense de petits fruits rouges. Un vin de soleil pour salades composées, grillades, pizzas et apéritifs.|Color frambuesa y aroma intenso de frutos rojos. Un vino de sol para ensaladas, carnes a la parrilla, pizzas y aperitivos.|Raspberry colour, intense red-berry nose. A sunny wine for salads, grills, pizzas and aperitifs.
 IGP Côtes de Gascogne Domaine UBY. Notes florales et d'agrumes, attaque fraîche et souple.|IGP Côtes de Gascogne, Domaine UBY. Notas florales y cítricas, fresco y suave.|IGP Côtes de Gascogne, Domaine UBY. Floral and citrus notes, fresh and smooth.
 Rhum de Guadeloupe, jus d'ananas, saveurs curaçao et piña colada.|Ron de Guadalupe, zumo de piña, sabores de curaçao y piña colada.|Guadeloupe rum, pineapple juice, curaçao and piña colada flavours.
@@ -274,12 +278,18 @@ def statut(l, quand=None):
 
 def url(l): return "/restaurant" if l == "fr" else f"/{l}/restaurant"
 
+def supplements(l):
+    """Phrase « tout est compris, sauf… » ; rien si la carte ne se lit pas ou si le plat n'y est plus."""
+    try: noms = {i["id"]: i["nom"] for c in lire()[1] for i in c["items"]}
+    except Exception: return ""
+    return " ".join(T[l]["sups"].format(n=traduire(noms[k], l), p=prix(p, l)) for k, p in SUPPLEMENT_ETAPE.items() if k in noms)
+
 def etape(l, tel, tel_lien):
     """Le bloc « soiree etape » pour les societes (page d'accueil)."""
     t = T[l]; lien = f"mailto:{MAIL}?" + urllib.parse.urlencode({"subject": t["sujet"], "body": t["corps"].replace("\n", "\r\n")}, quote_via=urllib.parse.quote)
     f = lambda x: f'<div><h3>{e(x[0])}</h3><p>{e(x[1])}</p><b>{e(x[2])}</b></div>'
     return (f'<section class="b societe" id="etape"><div class="c"><div class="st"><div><h2>{e(t["eh"])}</h2><p>{e(t["ep"])}</p></div><dl><div><dt>{e(t["un"])}</dt><dd>{prix(PRIX_ETAPE[0], l)}</dd></div><div><dt>{e(t["deux"])}</dt><dd>{prix(PRIX_ETAPE[1], l)}</dd></div></dl></div>'
-            f'<div class="formules">{f(t["f1"])}<span>{e(t["ou"])}</span>{f(t["f2"])}</div><p class="note">{e(t["enote"])}</p>'
+            f'<div class="formules">{f(t["f1"])}<span>{e(t["ou"])}</span>{f(t["f2"])}</div><p class="note">{e(supplements(l))} {e(t["enote"])}</p>'
             f'<div class="actions"><a class="bt" href="tel:{tel_lien}">{e(t["appel"])}</a><a class="bt clair" href="{e(lien)}">{e(t["mail"])}</a><a class="bt clair" href="{url(l)}">{e(t["carte"])}</a></div></div></section>')
 
 def publicite(l, img):
@@ -309,7 +319,7 @@ def page(l, tete, entete, img, tel, tel_lien, version):
     def ligne(i):
         tailles = len(i["prix"]) > 1
         px = "".join(f'<span>{f"<small>{e(taille(s, l))}</small> " if s else ""}{prix(p, l)}</span>' for s, p in i["prix"])
-        return f'<li{" class=tailles" if tailles else ""}><h3>{e(tr(i["nom"]))}</h3><b>{px}</b>' + (f'<p>{e(tr(i["desc"]))}</p>' if i["desc"] else "") + "</li>"
+        return f'<li{" class=tailles" if tailles else ""}><h3>{e(tr(i["nom"]))}</h3><b>{px}</b>' + (f'<p>{e(tr(i["desc"]))}</p>' if i["desc"] else "") + (f'<p class="sup">{e(t["sup"].format(p=prix(SUPPLEMENT_ETAPE[i["id"]], l)))}</p>' if i["id"] in SUPPLEMENT_ETAPE else "") + "</li>"
     num = {id(c): k for k, c in enumerate(cats)}
     rub = lambda L: "".join(f'<section class="rub" id="r{num[id(c)]}"><h2>{e(tr(c["nom"]))}</h2>{notes(c)}<ul>{"".join(ligne(i) for i in c["items"])}</ul></section>' for c in L)
     onglets = "".join(f'<a href="#r{num[id(c)]}">{e(tr(c["nom"]))}</a>' for c in cats); mange, boit = [c for c in cats if c["manger"]], [c for c in cats if not c["manger"]]
@@ -318,7 +328,7 @@ def page(l, tete, entete, img, tel, tel_lien, version):
     acc = "/" if l == "fr" else "/" + l; f = lambda x: f'<li><b>{e(x[0])}{" :" if l == "fr" else ":"}</b> {e(x[1])} {e(x[2])}.</li>'
     return (tete + entete + f'<main class="resto"><section class="enseigne"><div class="im">{img}</div><div class="c"><h1>{e(t["h1"])}</h1><p>{e(t["intro"])}</p><p class="st{" oui" if ouvert else ""}">{e(s)}</p><a class="bt" href="tel:{tel_lien}">{e(t["table"])}</a></div></section>'
             f'<section class="infos"><dl>{"".join(f"<div><dt>{e(a)}</dt><dd>{e(b.format(t=tel))}</dd></div>" for a, b in t["heures"])}</dl>'
-            f'<aside><h2>{e(t["ebox"])}</h2><ul>{f(t["f1"])}{f(t["f2"])}</ul><a href="{acc}#etape">{e(t["eh"])}</a></aside></section>{corps}</main>'
+            f'<aside><h2>{e(t["ebox"])}</h2><ul>{f(t["f1"])}{f(t["f2"])}</ul><p>{e(supplements(l))}</p><a href="{acc}#etape">{e(t["eh"])}</a></aside></section>{corps}</main>'
             f'<footer><div class="c"><span>Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers</span><a href="tel:{tel_lien}">{tel}</a><a href="/mentions-legales">{"Mentions légales" if l == "fr" else "Aviso legal" if l == "es" else "Legal notice"}</a></div></footer>'
             f'<div class="bas"><a class="bt tel" href="{acc}#resa">{e(t["chambre"])}</a><a class="bt" href="tel:{tel_lien}">{e(t["table"])}</a></div><script src="/site/site.js?v={version}"></script></body></html>')
 

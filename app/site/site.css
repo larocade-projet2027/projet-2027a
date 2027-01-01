@@ -156,3 +156,4 @@ footer{background:var(--nuit);color:#c6d0ee;padding:0 var(--marge) 34px;font-siz
 @media(max-width:760px){.societe .st,.pub,.infos{grid-template-columns:1fr}.formules{grid-template-columns:1fr;gap:10px}.formules>span{text-align:center}.societe .st p,.pub .txt>p{font-size:18px}.societe .actions .bt{flex:1 1 100%}
  .pub .im{height:250px}.pub .txt{padding:34px 18px 44px}.plats{font-size:18.5px}.pub .bt{width:100%}.enseigne{min-height:0;padding:110px 18px 30px}.infos dl div{grid-template-columns:8.6em 1fr}
  .onglets div{padding:7px 12px}.rub ul{grid-template-columns:1fr}.rub h3,.rub li b{font-size:18.5px}.rub li p{font-size:16px}.resto~.bas{grid-template-columns:1fr 1fr}.resto~.bas .bt{padding:0 8px;font-size:16.5px}}
+.rub li p.sup{font-weight:650;color:var(--azur)}

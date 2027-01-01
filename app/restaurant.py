@@ -50,9 +50,18 @@ def importer(tout=True):
         e["erreur"] = f"{datetime.now():%d/%m %H:%M} : copie impossible depuis Pamiers ({str(x)[:80]})"
     ecrire(chemin("etat.json"), e); return e
 
+def corriger_noms():
+    """02/01/2027 (Ivo) : le vin s'appelle « Malepère ». Corrige sur le serveur, puis le pont met la meme carte a Pamiers (QR codes)."""
+    import re
+    try:
+        b = carte_octets(); n = re.sub(rb"Malp(?=\xc3\xa8re|\\u00[eE]8re)", b"Malep", b)
+        if n != b: enregistrer_carte(n, "serveur")
+    except Exception as x: print("carte, correction du nom :", type(x).__name__, flush=True)
+
 def boucle_copie():
     importer(True)
     while True:
+        corriger_noms()
         time.sleep(600)
         if etat().get("source") == "pamiers": importer(False)
 
