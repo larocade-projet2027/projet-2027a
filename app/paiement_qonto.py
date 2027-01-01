@@ -22,6 +22,7 @@ class Aller(Exception):
 # ---------- Autorisation OAuth de Qonto ----------
 RETOUR = "https://200-234-73-222.sslip.io/paiement/retour"
 AUTORISER, JETONS = "https://oauth.qonto.com/oauth2/auth", "https://oauth.qonto.com/oauth2/token"
+NOM = "Mozilla/5.0 (compatible; CoeurLaRocade/1.0; +https://200-234-73-222.sslip.io)"   # sans nom de programme, la porte d'entree de Qonto repond 403 (01/01/2027)
 DROITS = "offline_access payment_link.read payment_link.write"   # le strict minimum : ni virement, ni lecture du compte
 def oauth():
     try:
@@ -34,10 +35,11 @@ def oauth_garder(o):
 def jeton_demander(o, **corps):
     d = urllib.parse.urlencode({"client_id": o["client"], "client_secret": o["secret"], **corps}).encode()
     try:
-        with urllib.request.urlopen(urllib.request.Request(JETONS, data=d, headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}), timeout=30) as h: j = json.loads(h.read())
+        with urllib.request.urlopen(urllib.request.Request(JETONS, data=d, headers={"User-Agent": NOM, "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}), timeout=30) as h: j = json.loads(h.read())
     except urllib.error.HTTPError as x:
-        try: c = str(json.loads(x.read()).get("error", ""))[:40]
-        except Exception: c = ""
+        b = x.read()[:4000]
+        try: c = str(json.loads(b).get("error", ""))[:40]
+        except Exception: c = "bloqué avant d'arriver chez Qonto" if x.code == 403 and (b"<html" in b.lower() or b"cloudflare" in b.lower() or b"error code" in b.lower()) else ""
         if c == "invalid_grant" and "refresh_token" in corps: o.pop("refresh", None); o.pop("acces", None); oauth_garder(o)
         raise Refus({"invalid_client": "Qonto refuse l'identifiant ou le code secret de l'application", "invalid_grant": "L'autorisation n'est plus valable : appuyez sur « Autoriser Qonto »",
                      "invalid_scope": "Il manque les droits « payment_link » dans l'application Qonto"}.get(c, f"Qonto n'a pas donné l'autorisation ({x.code} {c})")) from None
@@ -77,7 +79,7 @@ def cle_api(r):
     l, c = (r.get("qonto_login") or "").strip(), (r.get("qonto_cle") or "").strip()
     if not (l and c): return "absente"
     try:
-        with urllib.request.urlopen(urllib.request.Request(URL + "organization", headers={"Authorization": f"{l}:{c}", "Accept": "application/json"}), timeout=30): return "bonne"
+        with urllib.request.urlopen(urllib.request.Request(URL + "organization", headers={"User-Agent": NOM, "Authorization": f"{l}:{c}", "Accept": "application/json"}), timeout=30): return "bonne"
     except urllib.error.HTTPError as x: return "refusée" if x.code in (401, 403) else f"erreur {x.code}"
     except Exception: return "pas de réponse"
 
@@ -93,7 +95,7 @@ def ecrire(v):
 
 def api(r, methode, chemin, corps=None, encore=True):
     q = urllib.request.Request(URL + chemin, method=methode, data=json.dumps(corps).encode() if corps is not None else None,
-                               headers={"Authorization": "Bearer " + jeton(), "Accept": "application/json", "Content-Type": "application/json"})
+                               headers={"User-Agent": NOM, "Authorization": "Bearer " + jeton(), "Accept": "application/json", "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(q, timeout=30) as h: b = h.read()
         return json.loads(b) if b else {}
