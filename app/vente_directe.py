@@ -19,7 +19,7 @@ TVA_VENDEUR = "FR47941974222"   # verifie sur le site officiel de la Commission 
 SITE = "https://rocade.200-234-73-222.sslip.io"
 PRIX_PRIVE = 1.00
 BLOQUE = ("prepare", "attente")
-VERSION_CGV = "2027-01-01"
+VERSION_CGV = "2027-01-01b"
 
 # ---------- Fichiers ----------
 def _lire(n, d):
@@ -340,21 +340,21 @@ def cgv(l):
     """[(titre, texte)]. Changer VERSION_CGV a chaque modification : la version acceptee est gardee avec la commande."""
     med = reglage().get("mediateur") or ""
     if l == "es": return [
-        ("Vendedor", "SASU MASEHO, SIRET 941 974 222 00015, 444 route de Laborde, 81170 Cordes-sur-Ciel, Francia, para el Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers. Teléfono: +33 6 60 89 84 17."),
+        ("Vendedor", "SASU MASEHO, SIRET 941 974 222 00015, TVA FR47941974222, 444 route de Laborde, 81170 Cordes-sur-Ciel, Francia, para el Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers. Teléfono: +33 6 60 89 84 17."),
         ("Precio", "El precio se muestra en euros, con IVA y tasa turística incluidos. El desayuno y las comidas no están incluidos, salvo que se indique."), ("Pago", "El total se paga con tarjeta al reservar, en la página segura de Qonto. El hotel no ve ni guarda los datos de la tarjeta. La reserva queda confirmada cuando se recibe el pago."),
         ("Sin cancelación ni reembolso", "La reserva no se puede cancelar, modificar ni reembolsar, tampoco si no se presenta, llega tarde o se marcha antes. Según el artículo L221-28 12° del Código de Consumo francés, no existe derecho de desistimiento para un alojamiento en fechas determinadas."),
         ("Si el hotel no puede alojarle", "Si la habitación no está disponible por causa del hotel, le proponemos una solución equivalente o le devolvemos todo lo pagado. Se mantienen sus derechos legales, también en caso de fuerza mayor."),
         ("Llegada y salida", "Habitación disponible a partir de las 14:00, salida antes de las 12:00. El código de entrada se envía por SMS al número indicado."), ("Datos personales", "Se usan para la reserva, la factura y el código. Puede pedir verlos, corregirlos o borrarlos llamando al hotel."),
         ("Reclamaciones", "Llame primero al hotel. Se aplica la ley francesa." + (f" Si no hay acuerdo, puede acudir gratis al mediador de consumo: {med}." if med else ""))]
     if l == "en": return [
-        ("Seller", "SASU MASEHO, SIRET 941 974 222 00015, 444 route de Laborde, 81170 Cordes-sur-Ciel, France, for Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers. Phone: +33 6 60 89 84 17."),
+        ("Seller", "SASU MASEHO, SIRET 941 974 222 00015, TVA FR47941974222, 444 route de Laborde, 81170 Cordes-sur-Ciel, France, for Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers. Phone: +33 6 60 89 84 17."),
         ("Price", "Prices are in euros and include VAT and tourist tax. Breakfast and meals are not included unless stated."), ("Payment", "The full amount is paid by card when booking, on Qonto's secure page. The hotel never sees or keeps your card details. The booking is confirmed once payment is received."),
         ("No cancellation, no refund", "The booking cannot be cancelled, changed or refunded, including if you don't show up, arrive late or leave early. Under article L221-28 12° of the French Consumer Code, there is no right of withdrawal for accommodation on set dates."),
         ("If the hotel cannot host you", "If the room is unavailable because of the hotel, we offer an equivalent solution or refund everything you paid. Your legal rights still apply, including in cases of force majeure."),
         ("Arrival and departure", "Room available from 2 pm, departure before 12 noon. The entry code is texted to the number you give."), ("Personal data", "Used for the booking, the invoice and the code. You can ask to see, correct or delete it by calling the hotel."),
         ("Complaints", "Please call the hotel first. French law applies." + (f" If we cannot agree, you can use the consumer mediator free of charge: {med}." if med else ""))]
     return [
-        ("Vendeur", "SASU MASEHO, SIRET 941 974 222 00015, 444 route de Laborde, 81170 Cordes-sur-Ciel, pour l'Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers. Téléphone : 06 60 89 84 17."),
+        ("Vendeur", "SASU MASEHO, SIRET 941 974 222 00015, TVA FR47941974222, 444 route de Laborde, 81170 Cordes-sur-Ciel, pour l'Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers. Téléphone : 06 60 89 84 17."),
         ("Prix", "Le prix est en euros, TVA et taxe de séjour comprises. Le petit-déjeuner et les repas ne sont pas compris, sauf si c'est écrit."), ("Paiement", "Le total est payé par carte au moment de la réservation, sur la page sécurisée de Qonto. L'hôtel ne voit pas et ne garde pas votre carte. La réservation est confirmée quand le paiement est reçu."),
         ("Ni annulation, ni remboursement", "La réservation ne peut pas être annulée, modifiée ni remboursée, même si vous ne venez pas, arrivez en retard ou partez plus tôt. Selon l'article L221-28 12° du Code de la consommation, il n'y a pas de droit de rétractation pour un hébergement à des dates fixées."),
         ("Si l'hôtel ne peut pas vous recevoir", "Si la chambre n'est pas disponible à cause de l'hôtel, nous vous proposons une solution équivalente ou nous vous remboursons tout ce que vous avez payé. Vos droits prévus par la loi restent valables, aussi en cas de force majeure."),
