@@ -34,7 +34,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 <div class="bloc"><b>Pendant combien de jours ?</b><div class="puces" data-c="nb"><button type="button" data-v="1">1 jour</button><button type="button" data-v="3">3 jours</button><button type="button" data-v="7">7 jours</button><button type="button" data-v="30">30 jours</button><button type="button" data-v="x">Autre</button></div><div class="dates"><label>À partir du<input type="date" id="pdu"></label><label id="lnb" hidden>Nombre de jours<input id="pnb" inputmode="numeric" maxlength="3"></label></div></div>
 <button class="gros">Mettre la promotion en ligne</button></form>
 <h2>Réservations d’essai du site</h2><p class="aide">Pour essayer : ouvrez « Voir le site » et réservez une chambre. Rien ne part dans Amenitiz. Chaque essai s’efface après 24 heures.</p><div id="ess"></div>
-<h2>Prix sur Booking et les autres</h2><p class="aide">Votre prix, plus ce pourcentage, pour couvrir leur commission. Pas encore envoyé : il manque le branchement.</p><div class="carte" id="sites"></div>
+<h2>Prix sur Booking et les autres</h2><p class="aide">Votre prix, plus ce pourcentage, pour couvrir leur commission. Pas encore envoyé : il manque le branchement. <a href="/wubook">Branchement WuBook</a></p><div class="carte" id="sites"></div>
 </main><div id="info"><span id="msg" role="status"></span><button id="retour" hidden>Annuler</button></div>
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],E=(t,p={},...k)=>{const x=document.createElement(t);for(const a in p)a in x?x[a]=p[a]:x.setAttribute(a,p[a]);x.append(...k);return x};

@@ -553,7 +553,7 @@ class App(BaseHTTPRequestHandler):
             cc = lire(os.path.join(DATA, "codes-chambres.json"), {})
             chs["codes_portes"] = {"fait_le": cc.get("fait_le"), "robot": (cc.get("robot") or {}).get("etat"), "journal": (cc.get("robot") or {}).get("journal", [])[-3:],
                                    "ordre_en_attente": (lire(os.path.join(DATA, "codes-ordre.json"), {}).get("en_attente") or {}).get("id")}
-            return self.envoyer(200, json.dumps({"ok": True, "factures_controle": __import__("controle_factures").etat(), "vente_directe": __import__("vente_directe").etat(), "resa_ivo": __import__("resa_ivo").etat(),"site_rocade": __import__("site_rocade").ETAT, "vente": __import__("vente").etat(), "channex": __import__("passerelle").etat(lire(REGLAGES, {})), "paiement_qonto": __import__("paiement_qonto").etat(), "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", [])), "departs_claude": lire(os.path.join(DATA, "pec", "departs-claude.json"), {})}, "problemes": e.get("problemes", []), "version": e.get("version"), "gmx": __import__("gmx").etat(lire(REGLAGES, {})), "recherche_gmx": __import__("recherche_gmx").etat(), "fichier_pamiers": __import__("recherche_fichier").etat(),
+            return self.envoyer(200, json.dumps({"ok": True, "factures_controle": __import__("controle_factures").etat(), "vente_directe": __import__("vente_directe").etat(), "wubook": __import__("wubook").etat(), "resa_ivo": __import__("resa_ivo").etat(),"site_rocade": __import__("site_rocade").ETAT, "vente": __import__("vente").etat(), "channex": __import__("passerelle").etat(lire(REGLAGES, {})), "paiement_qonto": __import__("paiement_qonto").etat(), "gmail_chrome": lire(os.path.join(DATA, "gmail-chrome-etat.json"), {}), "chambres": chs, "partage": pa, "accueil": ac, "controle": e.get("date"), "collecteur": {"quand": ce.get("quand"), "boites": ce.get("boites"), "en_erreur": ce.get("en_erreur"), "domaines_en_erreur": [a.split("@")[-1] for a in ce.get("adresses_en_erreur", [])], "erreurs": [e[:60] for e in ce.get("erreurs", [])]}, "pec": {"controle": pe.get("controle"), "dates_a_changer": len(pe.get("actions", [])), "points": len(pe.get("problemes", [])), "departs_claude": lire(os.path.join(DATA, "pec", "departs-claude.json"), {})}, "problemes": e.get("problemes", []), "version": e.get("version"), "gmx": __import__("gmx").etat(lire(REGLAGES, {})), "recherche_gmx": __import__("recherche_gmx").etat(), "fichier_pamiers": __import__("recherche_fichier").etat(),
                                                  "imprimantes_metairie": __import__("impressions").resume(), "restaurant_demo": __import__("restaurant").etat_demo(), "sms_clients": __import__("sms_auto").resume(), "lien_pages": __import__("partage_pages").resume(),
                                                  "taches": {k: {"dernier": v.get("dernier"), "ok": v.get("ok"), "mode": v.get("mode"), **({"erreur": str(v.get("resultat") or "")[:120]} if v.get("ok") is False else {})} for k, v in t.items()}},
                                                 ensure_ascii=False), "application/json; charset=utf-8")
@@ -562,6 +562,10 @@ class App(BaseHTTPRequestHandler):
         if ch.startswith("/api/imprimante/"): return self.route_imprimante(m, ch)
         if ch == "/api/page/echange" and m == "POST": return self.route_page_echange()
         if ch.startswith("/api/amz/"): return self.route_amz(m, ch)
+        if ch == "/api/wubook/avis" and m == "POST":   # 01/01/2027 : WuBook dit qu'une reservation est arrivee ; reponse tout de suite, travail ensuite
+            import wubook
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}; q.update({k: v[0] for k, v in urllib.parse.parse_qs(self.corps_brut(5000).decode("utf-8", "replace")).items() if k in ("rcode", "lcode")})
+            return self.envoyer(200 if wubook.avis(q) else 403, "ok", "text/plain")
         r = lire(REGLAGES, {})
         if ch == "/entrer": return self.entrer(m, r)
         if not self.session(): return self.aller("/entrer")
@@ -586,6 +590,7 @@ class App(BaseHTTPRequestHandler):
         if ch in ("/carte", "/menu.json", "/api/admin/menu", "/api/admin/stock"): return self.route_carte(m, ch)
         if ch == "/tarifs": return self.page_tarifs(m, r)
         if ch in ("/paiement", "/paiement/retour"): return self.page_paiement(m, r, ch.endswith("/retour"))
+        if ch == "/wubook": return self.page_wubook(m)
         if ch == "/gerer":
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gerer.html"), "rb") as h: return self.envoyer(200, h.read())
         if ch == "/gerer.json": return self.gerer(m)
@@ -730,6 +735,16 @@ class App(BaseHTTPRequestHandler):
             return J(200, {"message": msg, "vue": vente.vue(d)})
         except vente.Refus as x: return J(400, {"erreur": str(x)})
         except Exception as x: return J(500, {"erreur": "Problème inattendu (" + type(x).__name__ + "). Rien n'a été changé."})
+
+    def page_wubook(self, m):
+        # 01/01/2027 : passerelle WuBook vers Booking, Expedia, Agoda (voir wubook.py)
+        import wubook as W
+        msg = ""
+        if m == "POST":
+            try: msg = W.action(self.formulaire())
+            except W.Refus as x: msg = "⚠️ " + str(x)
+            except Exception as x: msg = "⚠️ Problème inattendu : " + type(x).__name__
+        self.envoyer(200, page("WuBook", W.page(msg)))
 
     def page_paiement(self, m, r, retour=False):
         # 28/12/2026 : paiement en ligne Qonto, essai seulement (voir paiement_qonto.py)
@@ -1510,6 +1525,8 @@ if __name__ == "__main__":
     threading.Thread(target=restaurant.boucle_demo, daemon=True).start()
     import passerelle, site_rocade, paiement_qonto, vente_directe
     threading.Thread(target=vente_directe.boucle, args=(reglages,), daemon=True).start()
+    import wubook
+    threading.Thread(target=wubook.boucle, args=(reglages,), daemon=True).start()
     threading.Thread(target=paiement_qonto.boucle, args=(reglages,), daemon=True).start()
     threading.Thread(target=site_rocade.boucle, daemon=True).start()
     threading.Thread(target=passerelle.boucle, args=(reglages,), daemon=True).start()

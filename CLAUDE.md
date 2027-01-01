@@ -218,3 +218,11 @@
 - Essai réel complet réussi le 01/01/2027 (1 €) : Amenitiz en 2 min, e-mail, proforma, 2 SMS livrés. Facture : département VosFactures 1187292 (MASEHO sans logo ni tampon), vendeur « SASU MASEHO / Hôtel La Rocade ».
 - Conditions de vente dans `cgv()` (3 langues), cachées derrière un clic, case obligatoire ; changer `VERSION_CGV` à chaque modification. Médiateur de la consommation : tapé par Ivo sur `/gerer`.
 - État sans donnée client : `/sante` → `vente_directe`.
+
+## Passerelle WuBook (Ivo, 01/01/2027 : « je préfère commencer par WuBook » ; remplace Channex comme premier choix, Beds24 en secours)
+- `app/wubook.py`, page `/wubook` (code à 6 chiffres) : API Wired (XML-RPC, tdocs.wubook.net/wired.html, aucune certification). Jeton et numéro d'hôtel collés par Ivo, gardés dans `/data/wubook/reglage.json` (jamais ici). Compte demandé par e-mail le 01/01/2027 (help-wired@ et france@wubook.net) : réponse attendue.
+- Étapes : relier (lecture seule) → préparer (6 types, 3 grilles de prix) → essai (envoi tant qu'AUCUN site n'est branché) → ouvert (bouton d'Ivo seulement, jamais Claude).
+- GARDE-FOU : La Rocade est déjà dans WuBook par Amenitiz (Agoda). Un site branché et envoi pas ouvert → le Cœur n'écrit rien.
+- Envoi : changements regroupés toutes les 5 min, prix = « Mes prix » + pourcentage du site ; contrôle sur 30 jours toutes les 6 h, renvoi complet si écart. Réservations : avis immédiat (`/api/wubook/avis`) + lecture toutes les 2 h, gardées avant d'être marquées lues, e-mail à Ivo.
+- À CONSTRUIRE avant le vrai changement : mettre ces réservations sur notre page et dans Amenitiz (champ `integree`), recopier les réservations déjà prises, séjour minimum. Changer un site après l'autre, avec l'accord d'Ivo.
+- État sans donnée client : `/sante` → `wubook`.
