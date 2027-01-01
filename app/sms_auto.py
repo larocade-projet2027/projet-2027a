@@ -416,7 +416,7 @@ def du_jour():
 def resume():
     # Les anciennes demandes (ex. 25/12) ne sont plus montrees apres 2 jours : lues le 29/12, elles ont ete prises pour les arrivees du jour.
     limite = (date.today() - timedelta(days=2)).isoformat()
-    return dict(lire("etat.json", {}), aujourdhui=du_jour(), sans_telephone=resume_sans_tel(), derniers_sms=diagnostic(), demandes={k: v for k, v in lire("demandes.json", {}).items() if k >= limite})
+    return dict(lire("etat.json", {}), aujourdhui=du_jour(), anticipees=lire("anticipees.json", {}), sans_telephone=resume_sans_tel(), derniers_sms=diagnostic(), demandes={k: v for k, v in lire("demandes.json", {}).items() if k >= limite})
 
 def enregistrer_codes(f):
     """Formulaire de la page /sms. Renvoie un message d'erreur ou ""."""
@@ -509,9 +509,38 @@ def envoi_demande(jour, r):
                 except Exception as e: v["telephone"] = [f"illisible ({type(e).__name__})"]
             ch_["-".join(map(str, nums)) or "?" + str(len(ch_))] = v
         d.update(chambres=ch_, vu=datetime.now().strftime("%d/%m %H:%M:%S")); ecrire("demandes.json", tout)
+# ----- Client qui arrive AVANT sa date, la nuit (panne sur la route ; Ivo, 02/01/2027) -----
+# La chambre est a lui tout de suite et sa reservation finit a midi. SMS envoye des que le robot a lu le code. Jamais si quelqu'un dort dans la chambre.
+ANTICIPEES = [{"ref": "6517576473", "chambre": 151, "fin": "2027-01-02"}]
+def texte_anticipe(nom, chambre, code, fin, wifi, source, lang):
+    j = date.fromisoformat(fin); es = lang == "es"
+    jf = (["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"] if es else ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]); k = j.weekday()
+    t = S.texte_sms("", chambre, code, wifi, source, code, lang)   # « Madame, Monsieur » : c'est une autre personne que le nom de la reservation qui appelle
+    if es: return t.replace("Salida antes de las 12:00.", f"Su habitación está disponible desde ahora y su reserva termina HOY {jf[k]} {j:%d/%m} a las 12:00. Para quedarse de {jf[k]} a {jf[(k + 1) % 7]}, hay que hacer otra reserva: +33 6 60 89 84 17.")
+    return t.replace("Départ avant 12 h.", f"Votre chambre est disponible dès maintenant et votre réservation se termine AUJOURD'HUI {jf[k]} {j:%d/%m} à 12 h. Pour rester de {jf[k]} à {jf[(k + 1) % 7]}, il faut faire une autre réservation : 06 60 89 84 17.")
+def anticipees(r, maint=None):
+    import app as A, chambres as C
+    maint = maint or datetime.now(); etat = lire("anticipees.json", {})
+    for a in ANTICIPEES:
+        k = a["ref"]; n = a["chambre"]
+        if maint.date().isoformat() != a["fin"] or maint.hour >= 11 or etat.get(k, {}).get("fini"): continue
+        def note(t, **p): etat[k] = dict({"chambre": n, "etat": t, "quand": maint.strftime("%d/%m %H:%M")}, **p); ecrire("anticipees.json", etat)
+        x = next((y for y in lire("arrivees.json", {}).get("resas", []) if y["id"] == k), None)
+        num = telephone(x["tel"]) if x else ""
+        if not num: note("réservation ou téléphone absent"); continue
+        if any(m == n and i < a["fin"] <= o for m, i, o in C.lire(C.chemin("occupation.json"), [])): note("chambre déjà occupée cette nuit : rien envoyé"); continue
+        c = lire("codes-robot.json", {}).get(str(n)) or {}
+        if not c or _min(c["lu"]) > FRAIS or c["jusqu"] < a["fin"]: note("attend le code lu par le robot"); continue
+        with VERROU:
+            env = lire("envoyes.json", {}); lang = S.langue(x["commentaire"], num)
+            ok = _envoyer_un(env, f"{k}-{n}", num, texte_anticipe(x["nom"], n, c["code"], a["fin"], r.get("wifi_code", ""), x["source"], lang), r, A.envoyer_sms)
+            if (env.get(f"{k}-{n}") or {}).get("ok"): _envoyer_un(env, f"{k}-infos", num, infos(x), r, A.envoyer_sms)
+            e = env.get(f"{k}-{n}") or {}; note("SMS confié au téléphone" if e.get("ok") else "SMS pas parti : " + re.sub(r"\d{4,}", "…", e.get("erreur", ""))[:80], fini=bool(e.get("ok") or e.get("incertain") or e.get("essais", 0) >= 3))
 def boucle_demandes(reglages):
     tour = 0
     while True:
+        try: anticipees(reglages())
+        except Exception as e: print("arrivee anticipee :", type(e).__name__, e, flush=True)
         try: tour % 2 or releve_codes(reglages())
         except Exception as e: print("codes par e-mail :", type(e).__name__, flush=True)
         tour += 1

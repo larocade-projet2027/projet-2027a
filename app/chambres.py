@@ -297,6 +297,10 @@ def recevoir(f):
         if o.get("type") == "commentaire" and o["id"] not in faits:
             r = par_id.get(str(o.get("ref"))) or {}
             txt = str(o.get("texte", ""))[:2000]
+            if o.get("remplace"):   # 02/01/2027 : change seulement le numero de chambre et garde le reste du commentaire
+                if not r: continue   # reservation pas dans cet envoi : au prochain
+                txt = (re.sub(rf"(?<!\d){o['remplace']}(?!\d)", str(o["par"]), r.get("commentaire") or "") + " // " + txt).strip(" /")
+                if int(o["par"]) not in numeros(txt): txt = f"{o['par']} // {txt}"
             txt = avec_sandra(txt, organisme_social(r.get("nom"), r.get("entreprise"), r.get("commentaire"), txt))
             ecr.append({"id": str(o.get("ref")), "texte": txt, "force": True})
             faits[o["id"]] = {"ok": True, "info": "envoyé à Pamiers", "quand": time.strftime("%d/%m/%Y %H:%M")}
