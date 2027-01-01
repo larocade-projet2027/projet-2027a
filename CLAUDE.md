@@ -197,3 +197,8 @@
 - Expedia avec carte virtuelle (« Virtual card » dans le commentaire Amenitiz) = chambre payée par le client à Expedia : jamais redemandée. Expedia n'envoie pas la taxe : l'extension 3.18 lit le nombre d'adultes dans Amenitiz (`/api/personnes-manquantes`, `/api/personnes` → `data\personnes.json`), `Get-Reservations` ajoute la taxe ; la facture attend ce nombre 15 min au plus.
 - Le Cœur signale maintenant toute facture sans taxe de séjour. Le papier sorti de l'imprimante n'est toujours pas contrôlé.
 - Petits déjeuners : écrire « PDJ » dans le commentaire suffit (personnes x nuits).
+
+## Réservation sans numéro de téléphone : SMS à Ivo tout de suite (Ivo, 01/01/2027)
+- Airbnb n'envoie souvent ni téléphone ni e-mail : les 2 SMS du client ne partent pas. `sms_auto.py` (`garder_sans_tel`, `alerte_sans_tel`, boucle de 45 s) envoie UN SMS à Ivo par réservation, 3 min après son arrivée, quelle que soit la date du séjour (23 h à 8 h : seulement arrivées du jour et du lendemain). Pas pour 115 / Département, bungalows, manuelles pas payées.
+- `attribution.ps1` envoie `telok` (oui / non) pour toutes les réservations ; le numéro lui-même seulement à 2 jours près.
+- Numéro ajouté dans Amenitiz (fiche Client ; adresse obligatoire : mettre « Non communiquée ») → le Cœur lit le code et envoie les SMS tout seul. Contrôle sans donnée client : `/sante` → `sms_clients.sans_telephone`.

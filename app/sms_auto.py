@@ -24,6 +24,8 @@ def ecrire(n, v):
 def garder(resas):
     """Appele a chaque envoi de Pamiers : garde les arrivees d'hier a dans 2 jours (le SMS part meme si Pamiers s'arrete ensuite)."""
     a, b = (date.today() - timedelta(days=1)).isoformat(), (date.today() + timedelta(days=2)).isoformat()
+    try: garder_sans_tel(resas)
+    except Exception as x: print("sans telephone :", type(x).__name__, flush=True)
     champs = ("id", "nom", "entreprise", "ci", "co", "commentaire", "statut", "source", "tel")
     ecrire("arrivees.json", {"recu": time.time(), "resas": [{k: str(r.get(k) or "") for k in champs} for r in resas if a <= str(r.get("ci", ""))[:10] <= b]})
 
@@ -36,6 +38,51 @@ def telephone(t):
     if n.startswith("0") and len(n) == 10 and not plus: n = "33" + n[1:]
     if n.startswith("33"): return "+" + n if re.fullmatch(r"33[67]\d{8}", n) else ""
     return "+" + n if plus and re.fullmatch(r"[1-9]\d{8,14}", n) else ""
+
+# ----- Reservation arrivee SANS numero de telephone : SMS a Ivo tout de suite (Ivo, 01/01/2027, client Airbnb) -----
+# Pamiers n'envoie le numero que pour les arrivees proches ; pour les autres, seulement « telok » (oui / non).
+def garder_sans_tel(resas):
+    import chambres as C
+    auj = date.today().isoformat(); out = []
+    for r in resas:
+        ci, co = str(r.get("ci") or "")[:10], str(r.get("co") or "")[:10]; tel = str(r.get("tel") or "")
+        if not r.get("id") or ci < auj or re.search(r"cancel|annul", str(r.get("statut") or "").lower()): continue
+        if telephone(tel) or (not tel and r.get("telok") is not False and abs((date.fromisoformat(ci) - date.today()).days) > 2): continue
+        if not tel and r.get("telok"): continue   # le numero existe, Pamiers ne l'envoie pas encore
+        com, src = str(r.get("commentaire") or ""), str(r.get("source") or ""); nums = C.numeros(com)
+        if C.organisme_social(r.get("nom"), r.get("entreprise"), com) or not S.doit_envoyer(src, com) or any(n in C.BUNG for n in nums): continue
+        out.append({"id": str(r["id"]), "nom": str(r.get("nom") or r.get("entreprise") or "?").strip()[:40], "ci": ci, "co": co, "source": src[:30], "ch": nums})
+    ecrire("sans-tel.json", {"recu": time.time(), "resas": out})
+def texte_sans_tel(l):
+    j = lambda d: f"{d[8:]}/{d[5:7]}"
+    lignes = [f"- {x['nom']} ({S.plateforme(x['source']) or 'réservation directe'}), du {j(x['ci'])} au {j(x['co'])}" + (f", chambre {' + '.join(map(str, x['ch']))}" if x["ch"] else "") for x in l[:5]]
+    if len(l) > 5: lignes.append(f"- et {len(l) - 5} autre(s)")
+    return ("Le Cœur – La Rocade\n" + ("Réservation sans bon numéro de téléphone :" if len(l) == 1 else f"{len(l)} réservations sans bon numéro de téléphone :") + "\n" + "\n".join(lignes)
+            + "\nSans numéro, pas de SMS avec le code. Donnez le numéro à Claude ou mettez-le dans Amenitiz.")
+def alerte_sans_tel(r, maint=None):
+    """Un seul SMS par reservation. 3 min d'attente (le numero arrive parfois juste apres) ; de 23 h a 8 h, seulement les arrivees du jour et du lendemain."""
+    import app as A
+    maint = maint or datetime.now(); d = lire("sans-tel.json", {}); iso = maint.isoformat(timespec="seconds")
+    if maint.timestamp() - d.get("recu", 0) > 1800: return 0
+    etat = lire("sans-tel-dit.json", {}); l = d.get("resas", []); avant = json.dumps(etat)
+    for x in l: etat.setdefault(x["id"], {"vu": iso, "ci": x["ci"]})
+    age = lambda t: (maint - datetime.fromisoformat(t)).total_seconds()
+    nuit = maint.hour >= 23 or maint.hour < 8; demain = (maint.date() + timedelta(days=1)).isoformat()
+    a_dire = [x for x in l if not etat[x["id"]].get("dit") and age(etat[x["id"]]["vu"]) >= 180 and (not nuit or x["ci"] <= demain)
+              and (not etat[x["id"]].get("rate") or age(etat[x["id"]]["rate"]) >= 1800)]
+    if a_dire:
+        try: A.envoyer_sms(r, IVO, texte_sans_tel(a_dire)); cle = "dit"
+        except (TimeoutError, socket.timeout, ConnectionError, urllib.error.URLError) as e: cle = "rate" if isinstance(e, urllib.error.HTTPError) else "dit"   # peut-etre parti : jamais deux fois
+        except Exception: cle = "rate"   # nouvel essai dans 30 min
+        for x in a_dire: etat[x["id"]][cle] = iso
+    limite = (maint.date() - timedelta(days=3)).isoformat(); etat = {k: v for k, v in etat.items() if v.get("ci", "") >= limite}
+    if json.dumps(etat) != avant: ecrire("sans-tel-dit.json", etat)
+    return len(a_dire)
+def resume_sans_tel():
+    """Pour /sante : des nombres seulement."""
+    d = lire("sans-tel.json", {}); e = lire("sans-tel-dit.json", {}); ids = [x["id"] for x in d.get("resas", [])]
+    return {"recu": datetime.fromtimestamp(d["recu"]).strftime("%d/%m %H:%M") if d.get("recu") else None, "sans_numero": len(ids), "ivo_prevenu": sum(bool(e.get(i, {}).get("dit")) for i in ids),
+            "sms_rates": sum(bool(e.get(i, {}).get("rate")) and not e[i].get("dit") for i in ids), "dernier_sms": max((v.get("dit", "") for v in e.values()), default="") or None}
 
 # ----- Codes lus tout seuls dans Lock Manager par le robot de La Rocade (Ivo, 24/12/2026), meme faits a la main -----
 # Le Coeur demande la lecture (« LIRE 142 147 ») a partir de 13 h 40, seulement pour les chambres des clients du jour pas encore prevenus.
@@ -364,7 +411,7 @@ def du_jour():
 def resume():
     # Les anciennes demandes (ex. 25/12) ne sont plus montrees apres 2 jours : lues le 29/12, elles ont ete prises pour les arrivees du jour.
     limite = (date.today() - timedelta(days=2)).isoformat()
-    return dict(lire("etat.json", {}), aujourdhui=du_jour(), derniers_sms=diagnostic(), demandes={k: v for k, v in lire("demandes.json", {}).items() if k >= limite})
+    return dict(lire("etat.json", {}), aujourdhui=du_jour(), sans_telephone=resume_sans_tel(), derniers_sms=diagnostic(), demandes={k: v for k, v in lire("demandes.json", {}).items() if k >= limite})
 
 def enregistrer_codes(f):
     """Formulaire de la page /sms. Renvoie un message d'erreur ou ""."""
@@ -463,6 +510,8 @@ def boucle_demandes(reglages):
         try: tour % 2 or releve_codes(reglages())
         except Exception as e: print("codes par e-mail :", type(e).__name__, flush=True)
         tour += 1
+        try: alerte_sans_tel(reglages())
+        except Exception as e: print("alerte sans telephone :", type(e).__name__, flush=True)
         try:
             m = datetime.now()
             for j in DEMANDES:

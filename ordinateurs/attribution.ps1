@@ -75,7 +75,7 @@ function Attribuer-Chambres {
     $t = if ($coms.ContainsKey($r.id)) { [string]$coms[$r.id].t } else { [string]$r.comAmz }
     [void]$liste.Add(@{ id = [string]$r.id; nom = [string]$r.nom; entreprise = [string]$r.entreprise; ci = $r.ci.ToString('yyyy-MM-dd'); co = $r.co.ToString('yyyy-MM-dd');
       chambres = [string]$r.chambres; chNum = [string]$r.chNum; commentaire = $t; statut = [string]$r.statut; source = [string]$r.source;
-      tel = $(if ([Math]::Abs(($r.ci.Date - (Get-Date).Date).TotalDays) -le 2) { [string]$r.tel } else { '' });
+      tel = $(if ([Math]::Abs(($r.ci.Date - (Get-Date).Date).TotalDays) -le 2) { [string]$r.tel } else { '' }); telok = [bool]([string]$r.tel).Trim();
       fact = $(if ($r.ci.Date -eq (Get-Date).Date) { Montants-Facture $r $faites } else { $null }) })
   }
   $reservees = @()
