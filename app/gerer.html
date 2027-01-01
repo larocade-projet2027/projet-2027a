@@ -20,8 +20,9 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;touch-actio
 @media(max-width:560px){.ch{grid-template-columns:1fr auto}.ch .px{grid-row:2;grid-column:1}.ch .ouv{grid-row:2;grid-column:2;min-width:96px;padding:0 8px;font-size:17px}.ch .tt{grid-column:1/-1}.ch{gap:10px}.px{gap:6px}.px button{width:52px}.px input.v{width:108px;font-size:22px;padding:0 2px}}
 </style></head><body>
 <header><h1>Mes prix</h1><a href="https://rocade.200-234-73-222.sslip.io/" target="_blank" rel="noopener">Voir le site</a><a href="/">Accueil</a></header>
-<p class="essai">Essai : agit seulement sur le nouveau site. Booking et Amenitiz ne changent pas.</p>
+<p class="essai" id="bande">Essai : agit seulement sur le nouveau site. Booking et Amenitiz ne changent pas.</p>
 <main>
+<h2>Vente sur notre site</h2><div class="carte promo" id="dir"></div><div id="cmd"></div>
 <h2>Quelles nuits ?</h2><div class="puces" id="quand"><button data-n="0">Ce soir</button><button data-n="1">Demain</button><button data-n="7">7 nuits</button><button data-n="30">30 nuits</button><button data-n="d">Autres dates</button></div>
 <div id="dates" hidden><div class="dates"><label>Première nuit<input type="date" id="du"></label><label>Dernière nuit<input type="date" id="au"></label></div></div><label class="coche" id="lwe"><input type="checkbox" id="we">Seulement les vendredis et samedis</label>
 <h2>Prix et chambres</h2><p class="aide" id="resume"></p><div id="ch"></div>
@@ -58,9 +59,15 @@ function dessine(){const p=P();
    E('button',{className:'lien',textContent:n.hidden?'Fermer un numéro précis':'Cacher les numéros',onclick:()=>{ouverts.has(l.id)?ouverts.delete(l.id):ouverts.add(l.id);dessine()}}),n)}));
  $('#sites').replaceChildren(...Object.entries(D.plus).map(([s,v])=>{const l=D.lignes[0],ex=l.sites[s];return E('div',{className:'site'},E('b',{textContent:s}),E('div',{className:'px'},pas('−','Baisser '+s,()=>faire({quoi:'plus',site:s,valeur:v-1})),champ('+'+v+' %','Pourcentage '+s,x=>x?faire({quoi:'plus',site:s,valeur:x}):dessine()),pas('+','Monter '+s,()=>faire({quoi:'plus',site:s,valeur:v+1}))),
   E('small',{textContent:'Supérieure à '+l.bas+' € : '+ex+' € sur '+s+'. Vous gardez vos '+l.bas+' € si leur commission ne dépasse pas '+(100-l.bas*100/ex).toFixed(1).replace('.',',')+' %.'}))}));
- promos();$('#retour').hidden=!D.retour;
+ promos();$('#retour').hidden=!D.retour;directe();
  $('#ess').replaceChildren(...(D.essais.length?D.essais.map(x=>E('div',{className:'carte promo'},E('b',{textContent:'Chambre '+x.n+', '+x.nom}),E('span',{textContent:'Du '+jf(x.du)+' au '+jf(x.au)+', '+x.pers+' personne'+(x.pers>1?'s':'')+', '+x.total.toFixed(2).replace('.',',')+' €'}),E('div',{className:'deux'},E('button',{className:'sup',textContent:'Supprimer',onclick:()=>faire({quoi:'essai',id:x.id})})))):[E('p',{className:'aide',textContent:'Aucun essai pour le moment.'})]));
  const o=$('#pch');if(!o.options.length)o.append(...D.lignes.map(l=>new Option(l.nom,l.id)))}
+function directe(){const v=D.directe,ok=!v.manques.length;
+ $('#bande').textContent=v.ouvert?'La vente est ouverte sur le nouveau site. Booking et Amenitiz gardent leurs prix.':'Essai : agit seulement sur le nouveau site. Booking et Amenitiz ne changent pas.';
+ $('#dir').replaceChildren(E('b',{textContent:v.ouvert?'Ouverte : les clients réservent et paient':'Fermée : les clients voient seulement un essai'}),E('span',{className:'etat'+(ok?' on':''),textContent:ok?'Paiement et liste des chambres : tout marche':'Attention : '+v.manques.join(' et ')}),
+  E('div',{className:'deux'},E('button',{textContent:'Essai privé à 1 €',onclick:()=>window.open(v.lien,'_blank','noopener')}),E('button',{className:v.ouvert?'sup':'',textContent:v.ouvert?'Fermer la vente':'Ouvrir la vente',onclick:()=>{if(v.ouvert||confirm('Ouvrir la vente ? Les clients du site paieront pour de vrai.'))faire({quoi:'vente',ouvert:!v.ouvert})}})),
+  E('label',{},'Médiateur de la consommation (nom et site)',E('input',{value:v.mediateur,maxLength:200,placeholder:'Obligatoire dans les conditions de vente',onchange:e=>faire({quoi:'mediateur',texte:e.target.value})})));
+ $('#cmd').replaceChildren(...v.liste.map(x=>E('div',{className:'carte promo'},E('b',{textContent:(x.prive?'Essai privé, ':'')+'chambre '+x.n+(x.nom?', '+x.nom:'')}),E('span',{textContent:'Du '+jf(x.du)+' au '+jf(x.au)+', '+x.total.toFixed(2).replace('.',',')+' €'}),E('span',{className:'etat'+(x.etat.startsWith('PAYÉE')?' on':''),textContent:x.etat}))))}
 const duree=s=>s>=86400?Math.floor(s/86400)+' j '+Math.floor(s%86400/3600)+' h':s>=3600?Math.floor(s/3600)+' h '+String(Math.floor(s%3600/60)).padStart(2,'0'):Math.max(1,Math.ceil(s/60))+' min';
 function promos(){const e=(Date.now()-recu)/1000;$('#pro').replaceChildren(...(D.promos.length?D.promos.map(p=>{const r=p.reste-e,on=p.actif&&r>0;
  return E('div',{className:'carte promo'},E('b',{textContent:p.genre==='prix'?p.nom+' à '+p.prix+' €':p.nom}),E('span',{textContent:(p.h1===p.h2?'Toute la journée':'De '+hf(p.h1)+' à '+hf(p.h2))+(p.du===p.au?', le '+jf(p.du):', du '+jf(p.du,{day:'numeric',month:'long'})+' au '+jf(p.au,{day:'numeric',month:'long'}))}),

@@ -208,3 +208,12 @@
 - Application déclarée sur developers.qonto.com avec « Sign in with Qonto » (usage « Automate your business operations », sans validation), adresse de retour `https://200-234-73-222.sslip.io/paiement/retour`. Codes collés par Ivo sur `/paiement`, puis bouton « Autoriser Qonto ». Renouvellement tout seul (jeton de 90 jours à usage unique). État : `/sante` → `paiement_qonto` (`cle_api`, `application`, `autorise`).
 - Choix d'Ivo (01/01/2027) pour la vraie vente : l'argent va à MASEHO ; réservation jamais remboursée (à afficher avant le paiement) ; lancement voulu lundi 04/01 à l'adresse d'essai, Amenitiz gardé en parallèle.
 - Essai réel réussi le 01/01/2027 : 1,00 € payé par carte à MASEHO. La carte est « paid » tout de suite, mais le lien reste « processing » : toujours lire `/payments` (statut du paiement et montant), jamais le statut du lien. Qonto refuse aussi (403) un programme sans `User-Agent` à son nom.
+
+## Vraie vente sur notre site (Ivo, 01/01/2027) : réservation payée → Amenitiz, facture MASEHO, SMS
+- `app/vente_directe.py` (boucle de 20 s), `/commande/<jeton>` sur le site, bouton « Ouvrir / Fermer la vente » sur `/gerer`. Fermée par défaut : seul Ivo l'ouvre, jamais Claude.
+- « Essai privé » (lien secret de `/gerer`) : tout est vrai (Amenitiz, e-mail, SMS) mais le client paie 1 € et VosFactures reçoit une proforma. La réservation d'essai est à annuler à la main dans Amenitiz.
+- Chambre tenue 30 min pendant le paiement (aussi pour le 115 et l'attribution) ; lien Qonto fermé AVANT de rendre la chambre ; payé en retard → même type si libre, sinon « à voir » et Ivo prévenu. Montant du lien contrôlé avant d'être montré. Réservations Amenitiz sans numéro comptées (`/data/chambres/sans-numero.json`).
+- Commentaire « payé site … (facture MASEHO) » : Pamiers ne fait AUCUNE facture (`Vf-Create` dans `accueil.ps1`), `controle_factures.py` l'ignore, les SMS partent. Petit déjeuner ou repas pris sur place : facture à faire à la main.
+- Extension 3.19 : téléphone et e-mail mis dans Amenitiz, même type de chambre obligatoire, un homonyme ne bloque plus la création.
+- Conditions de vente dans `cgv()` (3 langues), cachées derrière un clic, case obligatoire ; changer `VERSION_CGV` à chaque modification. Médiateur de la consommation : tapé par Ivo sur `/gerer`.
+- État sans donnée client : `/sante` → `vente_directe`.

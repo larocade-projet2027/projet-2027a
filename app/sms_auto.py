@@ -24,6 +24,11 @@ def ecrire(n, v):
 def garder(resas):
     """Appele a chaque envoi de Pamiers : garde les arrivees d'hier a dans 2 jours (le SMS part meme si Pamiers s'arrete ensuite)."""
     a, b = (date.today() - timedelta(days=1)).isoformat(), (date.today() + timedelta(days=2)).isoformat()
+    try:   # 01/01/2027 : reservation payee sur notre site -> le Coeur connait le numero, meme si Amenitiz ne l'a pas garde
+        import vente_directe as VD
+        for x in resas:
+            if not telephone(x.get("tel")) and VD.tel_de(x.get("id")): x["tel"] = VD.tel_de(x.get("id"))
+    except Exception as x: print("telephone du site :", type(x).__name__, flush=True)
     try: garder_sans_tel(resas)
     except Exception as x: print("sans telephone :", type(x).__name__, flush=True)
     champs = ("id", "nom", "entreprise", "ci", "co", "commentaire", "statut", "source", "tel")

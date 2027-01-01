@@ -930,6 +930,8 @@ try {
     # 30/12/2026 : Expedia n'envoie pas la taxe de sejour : on attend (15 min au plus) le nombre d'adultes avant de faire la facture
     $script:VfCreateOrig = ${function:Vf-Create}; $script:vfAttente = @{}
     function Vf-Create($r, [string]$com, $done) {
+      # 01/01/2027 : chambre payee sur notre site -> facture MASEHO deja faite par le Coeur, jamais une deuxieme facture ici
+      if ((Vf-Norm $com) -match '\bpaye\s+site\b') { return }
       if ($r.persManque) {
         if (-not $script:vfAttente.ContainsKey([string]$r.id)) { $script:vfAttente[[string]$r.id] = Get-Date }
         if (((Get-Date) - $script:vfAttente[[string]$r.id]).TotalMinutes -lt 15) { return }

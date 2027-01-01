@@ -3,7 +3,7 @@
 # ESSAI : rien n'est envoye a Amenitiz ni aux plateformes, aucun paiement, et le nom / telephone / e-mail tapes ne sont NI gardes NI ecrits.
 # Une reservation d'essai bloque la chambre 24 h sur le site d'essai seulement (pour verifier qu'on ne vend pas deux fois la meme).
 # Avant la vraie vente : paiement, creation dans Amenitiz, et reservations futures SANS numero de chambre (absentes de occupation.json) a compter aussi.
-import json, os, re, time, urllib.parse
+import json, re, time, urllib.parse
 from datetime import date, datetime, timedelta
 import vente
 TAXE, NUITS_MAX, GARDE, ESSAIS_MAX = 0.78, 30, 24 * 3600, 30
@@ -47,6 +47,10 @@ def supprimer(i):
         if len(r) == len(l): raise vente.Refus("Cet essai n'existe plus")
         vente._poser("essais.json", r)
 
+def VD():
+    import vente_directe; return vente_directe
+def tenues(): return essais() + VD().blocages()   # essais du site + chambres en cours de paiement ou payees
+
 # ---------- Chambres libres et prix ----------
 def nuits(du, au): return [du + timedelta(i) for i in range((au - du).days)]
 def lire_dates(q, maint=None):
@@ -64,32 +68,40 @@ def offres(du, au, adultes, enfants=0, maint=None):
     """None si l'occupation n'est pas connue : on ne vend jamais a l'aveugle. Sinon la liste, du moins cher au plus cher."""
     q = maint or datetime.now(); v = vente.lire(); js = nuits(du, au); occs = [vente.occupees(j) for j in js]; pers = adultes + enfants
     if any(o is None for o in occs): return None
-    speciaux = {p["chambre"]: p["prix"] for p in vente.pour_site("fr", q)["promos"] if "prix" in p}; es = essais(); out = []
+    speciaux = {p["chambre"]: p["prix"] for p in vente.pour_site("fr", q)["promos"] if "prix" in p}; es = tenues(); out = []
+    sans = VD().sans_numero(js); inconnu = sans.get("?", 0)   # reservations deja prises mais sans numero : autant de chambres en moins
     for t in vente.NOMS:
         if PLACES[t] < pers: continue
         l = numeros_libres(v, t, js, occs, es)
-        if not l: continue
+        k = sans.get(t, 0) + inconnu
+        if len(l) <= k: continue
         px = [vente.prix(v, t, j) for j in js]; promo = js[0] == q.date() and speciaux.get(t, 999) < px[0]
         if promo: px[0] = speciaux[t]   # le prix special ne vaut que pour la nuit de ce soir
         taxe = round(TAXE * adultes * len(js), 2)
-        out.append({"id": t, "libres": len(l), "n": l[0], "chambre": sum(px), "moyenne": sum(px) / len(js), "egal": len(set(px)) == 1, "taxe": taxe, "total": round(sum(px) + taxe, 2), "promo": promo})
+        out.append({"id": t, "libres": len(l) - k, "n": l[0], "chambre": sum(px), "moyenne": sum(px) / len(js), "egal": len(set(px)) == 1, "taxe": taxe, "total": round(sum(px) + taxe, 2), "promo": promo})
     serre = [x for x in out if PLACES[x["id"]] <= pers + 1]   # les grandes chambres restent pour les familles tant qu'il y a mieux
     return sorted(serre or out, key=lambda x: (x["total"], x["id"] == "pmr"))
 
 def portable(t):
     import sms_auto
     return sms_auto.telephone(t)
-def essayer(q, maint=None):
-    """Derniere etape. Renvoie (resultat, erreur) ; tout est recalcule ici, rien n'est cru sur parole."""
-    if not all(re.search(r"[^\W\d_]", (q.get(k) or "")[:60]) for k in ("prenom", "nom")): return None, "e_nom"
-    if not portable((q.get("tel") or "")[:30]): return None, "e_tel"
-    if not re.fullmatch(r"[^\s@]{1,64}@[^\s@]+\.[^\s@.]{2,}", (q.get("mail") or "").strip()[:200]): return None, "e_mail"
+def valider(q, maint=None):
+    """Renvoie (offre, dates, erreur) ; tout est recalcule ici, rien n'est cru sur parole."""
     d = lire_dates(q, maint)
-    if not d: return None, "e_dates"
+    if not all(re.search(r"[^\W\d_]", (q.get(k) or "")[:60]) for k in ("prenom", "nom")): return None, d, "e_nom"
+    if not portable((q.get("tel") or "")[:30]): return None, d, "e_tel"
+    if not re.fullmatch(r"[^\s@]{1,64}@[^\s@]+\.[^\s@.]{2,}", (q.get("mail") or "").strip()[:200]): return None, d, "e_mail"
+    if not d: return None, d, "e_dates"
+    o = next((x for x in offres(*d, *personnes(q), maint) or [] if x["id"] == q.get("ch")), None)
+    if not o: return None, d, "e_pris"
+    if q.get("total") != f"{o['total']:.2f}": return None, d, "e_prix"
+    if q.get("cgv") != "oui": return None, d, "e_cgv"
+    return o, d, ""
+def essayer(q, maint=None):
+    """Essai : la chambre est bloquee 24 h sur le site d'essai, rien d'autre."""
     with vente.V:   # une seule reservation a la fois : jamais deux fois la meme chambre
-        o = next((x for x in offres(*d, *personnes(q), maint) or [] if x["id"] == q.get("ch")), None)
-        if not o: return None, "e_pris"
-        if q.get("total") != f"{o['total']:.2f}": return None, "e_prix"
+        o, d, err = valider(q, maint)
+        if err: return None, err
         l = essais()
         if len(l) >= ESSAIS_MAX: return None, "e_trop"
         x = {"id": f"{time.time_ns():x}", "t": time.time(), "ch": o["id"], "n": o["n"], "du": d[0].isoformat(), "au": d[1].isoformat(), "pers": sum(personnes(q)), "total": o["total"]}
@@ -99,14 +111,24 @@ def personnes(q):
     return n("adults", 1, 2), n("children", 0, 0)
 
 # ---------- Page du client : marche sans JavaScript ----------
-def page(l, q, poste=False, maint=None):
+class Aller(Exception):
+    """Commande prete : le navigateur va sur la page de paiement."""
+def page(l, q, poste=False, maint=None, mode="essai", r=None):
+    """mode : essai (rien de vrai), prive (Ivo, tout est vrai pour 1 euro) ou ouvert (vraie vente) : voir vente_directe.py."""
     import site_rocade as S
-    t, e = T[l], S.e; maint = maint or datetime.now(); auj = maint.date(); ad, en = personnes(q); err = ""; res = None
+    vrai = mode != "essai"; M = VD().M[l]; t, e = {**M, **T[l]}, S.e; t["bandeau"] = {"essai": t["bandeau"], "prive": M["prive"], "ouvert": ""}[mode]
+    if vrai: t["e_trop"] = t["e_pay"]
+    maint = maint or datetime.now(); auj = maint.date(); ad, en = personnes(q); err = ""; res = None
     d = lire_dates(q, maint)
     if not d:
         if q.get("start_date"): err = "e_dates"
         d = (auj, auj + timedelta(1))
-    if poste: res, err = essayer(q, maint)
+    if poste and vrai:
+        o, dd, err = valider(q, maint)
+        if not err:
+            jeton, err = VD().commander(q, l, mode, o, dd, personnes(q), r)
+            if jeton: raise Aller("/commande/" + jeton)
+    elif poste: res, err = essayer(q, maint)
     chemin = "/reserver" if l == "fr" else f"/{l}/reserver"; ici = {"start_date": d[0].isoformat(), "end_date": d[1].isoformat(), "adults": ad, "children": en}
     nb = (d[1] - d[0]).days; quand = (lambda x: x[0].upper() + x[1:])(t["a"].format(a=jour_txt(d[0], l), b=jour_txt(d[1], l))) + f", {nb} {t['nuits' if nb > 1 else 'nuit']}"
     tel = f'<a class="bt" href="tel:{S.TEL_LIEN}">{e(t["appel"])}</a>'; nom = lambda c: vente.NOMS_SITE[l][c]
@@ -119,7 +141,8 @@ def page(l, q, poste=False, maint=None):
         ch = lambda k, typ, auto, plus="": f'<label for="{k}">{e(t[k])}<input id="{k}" name="{k}" type="{typ}" autocomplete="{auto}" maxlength="80" required value="{e(q.get(k, ""))}"{plus}></label>'
         caches = "".join(f'<input type="hidden" name="{k}" value="{e(x)}">' for k, x in {**ici, "ch": o["id"], "total": f"{o['total']:.2f}"}.items())
         corps = (f'<h1>{e(t["vous"])}</h1>{alerte}<div class="deuxc"><form class="infos" method="post" action="{chemin}">{caches}{ch("prenom", "text", "given-name")}{ch("nom", "text", "family-name")}{ch("tel", "tel", "tel", " aria-describedby=at")}<p id="at" class="petit">{e(t["aide"])}</p>{ch("mail", "email", "email")}'
-                 f'<button class="bt">{e(t["finir"])}</button><p class="petit">{e(t["prive"])}</p></form><div class="recap"><h2>{e(t["recap"])}</h2><p><b>{e(nom(o["id"]))}</b><br>{e(quand)}</p><dl><dt>{e(t["chambre"])}</dt><dd>{euros(o["chambre"], l)}</dd><dt>{e(t["taxe"])}</dt><dd>{euros(o["taxe"], l)}</dd><dt class="gros">{e(t["tot"])}</dt><dd class="gros">{euros(o["total"], l)}</dd></dl>'
+                 f'<p class="nonremb">{e(t["nonremb"])}</p><details class="cgv"><summary>{e(t["cgv_clic"])}</summary>{"".join(f"<h3>{e(a)}</h3><p>{e(b)}</p>" for a, b in VD().cgv(l))}</details><label class="ok"><input type="checkbox" name="cgv" value="oui" required>{e(t["accepte"])}</label>'
+                 f'<button class="bt">{e(t["bouton"].format(p=euros(VD().PRIX_PRIVE if mode == "prive" else o["total"], l)) if vrai else t["finir"])}</button><p class="petit">{e(t["donnees"] if vrai else T[l]["prive"])}</p></form><div class="recap"><h2>{e(t["recap"])}</h2><p><b>{e(nom(o["id"]))}</b><br>{e(quand)}</p><dl><dt>{e(t["chambre"])}</dt><dd>{euros(o["chambre"], l)}</dd><dt>{e(t["taxe"])}</dt><dd>{euros(o["taxe"], l)}</dd><dt class="gros">{e(t["tot"])}</dt><dd class="gros">{euros(o["total"], l)}</dd></dl>'
                  + (f'<p>{e(t["promo"])}</p>' if o["promo"] else "") + f'<a class="lien" href="{chemin}?{e(urllib.parse.urlencode(ici))}">{e(t["changer"])}</a></div></div>')
     else:
         opt = lambda a, b, s: "".join(f'<option{" selected" if i == s else ""}>{i}</option>' for i in range(a, b))

@@ -278,6 +278,7 @@ def occupation():
     for n, a, b in lire("/data/chambres/occupation.json", []):
         try: occ.append((int(n), date.fromisoformat(a), date.fromisoformat(b)))
         except Exception: pass
+    if occ: occ += __import__("vente_directe").occupation_en_plus()   # 01/01/2027 : chambres en train d'etre payees sur notre site
     return occ
 
 def chambre_libre(presents, deja_pris, du=None, au=None, personnes=1):

@@ -156,10 +156,11 @@ def vue(d):
     for p in v["promos"]:
         w = fenetre(p, q); s = prochaine(p, q)
         pro.append({**p, "nom": NOMS[p["chambre"]] if p["genre"] == "prix" else p["texte"] or CADEAUX[p["cadeau"]][0], "reste": int((w[1] - q).total_seconds()) if w else 0, "prochaine": s.isoformat() if s and not w else None})
-    return {"lignes": lignes, "nuits": len(js), "plus": v["plus"], "promos": pro, "essais": __import__("direct").vue(), "connu": occs[js[0]] is not None, "retour": os.path.exists(f("avant.json")), "auj": date.today().isoformat()}
+    return {"lignes": lignes, "nuits": len(js), "plus": v["plus"], "promos": pro, "essais": __import__("direct").vue(), "directe": __import__("vente_directe").vue(), "connu": occs[js[0]] is not None, "retour": os.path.exists(f("avant.json")), "auj": date.today().isoformat()}
 
 def action(d):
     quoi = d.get("quoi")
+    if quoi in ("vente", "mediateur"): import vente_directe; return vente_directe.action(d)
     with V:
         v = lire()
         if quoi == "retour":

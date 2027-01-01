@@ -65,6 +65,7 @@ def attendu(r):
 def a_facturer(r):
     if re.search(r"cancel|annul", (r.get("statut") or "").lower()): return False
     t = " ".join(str(x or "") for x in (r.get("nom"), r.get("entreprise"), r.get("commentaire"), (r.get("fact") or {}).get("comAmz")))
+    if re.search(r"\bpaye\s+site\b", C._n(t)): return False   # 01/01/2027 : payee sur notre site, facture MASEHO faite par le Coeur (vente_directe.py)
     return not C.organisme_social(t) and "sandra" not in C._n(t)
 
 # ----- Avant 14 h : tout est-il pret ? -----

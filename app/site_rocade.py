@@ -2,8 +2,8 @@
 # Tant que ESSAI = True : bandeau jaune et moteurs de recherche ecartes, pour ne pas gener le site actuel (hotelrocade.com).
 # Reserver ouvre le moteur actuel (Amenitiz) aux bonnes dates : prix et disponibilites reels, aucun risque de double reservation.
 # Photos : ce sont celles de l'hotel ; le Coeur les recopie une fois dans /data/site/photos (jamais dans ce depot) et les repare seul.
-import html, json, os, threading, time, urllib.parse, urllib.request
-import vente
+import html, json, os, re, threading, time, urllib.parse, urllib.request
+import vente, vente_directe
 ESSAI = True
 ICI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
 PHOTOS = "/data/site/photos"
@@ -78,12 +78,12 @@ def e(x): return html.escape(str(x), quote=True)
 def img(nom, alt, vite=False, tailles="100vw"):
     return (f'<img src="/photos/{nom}.jpg" srcset="/photos/{nom}-p.jpg 800w, /photos/{nom}.jpg 1600w" sizes="{tailles}" alt="{e(alt)}" ' + ('fetchpriority="high"' if vite else 'loading="lazy"') + ">")
 
-VERSION = "20261229b"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
+VERSION = "20270101a"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
 def tete(l, t, titre=None):
     noindex = '<meta name="robots" content="noindex,nofollow">' if ESSAI else ""
     return (f'<!DOCTYPE html><html lang="{l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<title>{e(titre or t["titre"])}</title><meta name="description" content="{e(t["desc"])}">{noindex}<meta name="theme-color" content="#1463c8"><link rel="icon" href="/site/icone.svg"><link rel="preload" href="/site/bricolage.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/site/site.css?v={VERSION}"></head><body>'
-            + (f'<div class="essai">{e(t["essai"])}</div>' if ESSAI else ""))
+            + (f'<div class="essai">{e(t["essai"])}</div>' if ESSAI and t["essai"] and not (t is T[l] and vente_directe.ouvert()) else ""))
 
 # Fenetres et enseigne allumees la nuit : dessin pose exactement sur la photo « ciel » (reperes 1280 x 644)
 FENETRES = [(98, 309, 38, 62), (187, 303, 20, 70), (259, 294, 49, 73), (458, 276, 64, 83), (579, 272, 65, 83), (827, 275, 61, 81), (1053, 290, 51, 73), (248, 418, 76, 28), (403, 392, 144, 46)]
@@ -135,7 +135,7 @@ def accueil(l="fr"):
 def mentions():
     return tete("fr", T["fr"], "Mentions légales - Hôtel La Rocade") + '''<header class="haut plein"><b><a href="/">Hôtel La Rocade</a></b></header><main class="simple"><div><h2>Mentions légales</h2>
 <dl><dt>Éditeur</dt><dd>SASU PIC 09, 18 impasse Lavoisier, 09100 Pamiers</dd><dt>Téléphone</dt><dd>''' + TEL + '''</dd><dt>Hébergeur</dt><dd>Infomaniak Network SA, Genève, Suisse</dd></dl>
-<h3>Vos données</h3><p>Ce site ne pose aucun cookie de suivi et ne garde aucune information sur vous. Quand vous choisissez vos dates, vous passez sur la page de réservation de l'hôtel, qui a ses propres conditions.</p></div></main></body></html>'''
+<h3>Vos données</h3><p>Ce site ne pose aucun cookie de suivi. Si vous réservez et payez ici, votre nom, votre téléphone et votre e-mail servent seulement à la réservation, à la facture et à l'envoi du code d'entrée. Le paiement se fait chez Qonto : l'hôtel ne voit jamais votre carte. Ces informations sont effacées du site 60 jours après votre départ. Pour les voir, les corriger ou les effacer : appelez l'hôtel.</p><p>Les réservations payées sur ce site sont vendues par la SASU MASEHO, SIRET 941 974 222 00015, 444 route de Laborde, 81170 Cordes-sur-Ciel.</p></div></main></body></html>'''
 
 PROTECTIONS = (("X-Content-Type-Options", "nosniff"), ("X-Frame-Options", "DENY"), ("Referrer-Policy", "strict-origin-when-cross-origin"), ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
                ("Strict-Transport-Security", "max-age=31536000"), ("Content-Security-Policy", "default-src 'self'; img-src 'self' https://res.cloudinary.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' https://www.hotelrocade.com"))
@@ -163,8 +163,18 @@ def reponse(h, m, ch):
             if not n.isdigit() or int(n) > 5000 or not (h.headers.get("Content-Type") or "").startswith("application/x-www-form-urlencoded"): return env(400, "", cache="no-store")
             brut = h.rfile.read(int(n)).decode("utf-8", "replace")
         else: brut = urllib.parse.urlparse(h.path).query[:2000]
-        return env(200, direct.page(ch[1:3] if ch != "/reserver" else "fr", dict(urllib.parse.parse_qsl(brut, max_num_fields=20)), m == "POST"), cache="no-store")
+        import app as A
+        try: return env(200, direct.page(ch[1:3] if ch != "/reserver" else "fr", dict(urllib.parse.parse_qsl(brut, max_num_fields=20)), m == "POST", mode=vente_directe.mode(h.headers.get("Cookie")), r=A.reglages()), cache="no-store")
+        except direct.Aller as x: return env(303, "", cache="no-store", plus=(("Location", str(x)),))
     if m not in ("GET", "HEAD"): return env(405, "")
+    if ch.startswith("/essai-prive/"):   # lien secret de /gerer : ce navigateur voit la vraie vente, a 1 euro
+        import secrets
+        if secrets.compare_digest(ch[13:].encode(), vente_directe.reglage()["cle"].encode()):
+            return env(303, "", cache="no-store", plus=(("Set-Cookie", f"essai_prive={ch[13:]}; Path=/; Max-Age=604800; Secure; HttpOnly; SameSite=Lax"), ("Location", "/reserver")))
+    if ch.startswith("/commande/") and re.fullmatch(r"[\w-]{20,60}", ch[10:]):
+        import app as A
+        b = vente_directe.page(ch[10:], A.reglages())
+        if b: return env(200, b, cache="no-store")
     if ch in ("/", "/fr"): return env(200, accueil(), cache="no-cache")
     if ch in ("/es", "/en"): return env(200, accueil(ch[1:]), cache="no-cache")
     if ch in ("/offres/fr", "/offres/es", "/offres/en"): return env(200, json.dumps(vente.pour_site(ch[-2:]), ensure_ascii=False), "application/json; charset=utf-8", "no-store")

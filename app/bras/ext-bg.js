@@ -370,6 +370,8 @@ async function amzCreerPage(j) {
     const ids = [...new Set([...t.matchAll(/booking_(\d+)/g)].map(m => m[1]))].slice(0, 30);
     for (const id of ids) {
       const b = (await json('/fr/api/v1/bookings/' + id)).data || {};
+      // 01/01/2027 : réservation payée sur notre site : un client du même nom ne suffit pas, il faut la même chambre et les mêmes dates
+      if (j.site && !(b.arrival_date === j.arrivee && b.departure_date === j.depart && (b.booked_rooms || []).some(x => String(x.individual_room_display) === String(j.chambre)))) continue;
       if (b.status !== 'cancelled' && b.arrival_date < j.depart && b.departure_date > j.arrivee) return { ok: true, info: 'déjà dans Amenitiz (rien créé, réf. ' + b.reference + ')' };
     }
     // 2. une chambre libre : celle choisie par le serveur, sinon une Superieure
@@ -385,9 +387,11 @@ async function amzCreerPage(j) {
       .sort((a, b) => (a.max_adults || 2) - (b.max_adults || 2));
     // 30/12/2026 (Ivo) : 5 personnes et plus du 115 -> bungalow 161 ; s'il n'est pas libre, jamais une chambre des clients a la place.
     if (!exact && bungalow({ number: j.chambre })) return { ok: false, info: 'chambre ' + j.chambre + ' pas libre dans Amenitiz : rien créé' };
-    const pref = exact || ok[0];
+    // payée sur notre site : la chambre choisie, sinon une autre du MÊME type, jamais un autre type
+    const duType = r => (j.numeros || []).map(String).includes(String(r.number));
+    const pref = exact || (j.site ? types.find(x => x.individual_rooms.some(duType)) : ok[0]);
     if (!pref) return { ok: false, info: 'Amenitiz : aucune chambre disponible pour ces dates' };
-    const ir = (pref.individual_rooms.find(r => String(r.number) === String(j.chambre)) || pref.individual_rooms.find(r => !bungalow(r) && !pourClients(r)));
+    const ir = (pref.individual_rooms.find(r => String(r.number) === String(j.chambre)) || pref.individual_rooms.find(j.site ? duType : r => !bungalow(r) && !pourClients(r)));
     // 3. creation (sans e-mail au client)
     const corps = { booking: { arrival_date: j.arrivee, departure_date: j.depart, rate_plan_id: 1217,
       client: { first_name: j.prenom || '-', last_name: j.organisme === 'IVO' ? j.nom : j.nom + ' ' + (j.organisme === 'CD' ? 'Conseil Départemental' : j.organisme === 'PREF' ? 'Préfecture' : j.organisme === 'AGODA' ? 'Agoda' : '115'), client_type: 'human' },
@@ -397,8 +401,11 @@ async function amzCreerPage(j) {
     // 20/12/2026 : Agoda = prix paye par Agoda (si Amenitiz refuse ce prix, on recree au prix normal)
     const envoyer = () => json('/fr/api/v1/manual_bookings/v2/bookings', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': meta.content }, body: JSON.stringify(corps) });
     let res;
+    if (j.site) { corps.booking.client.phone = j.tel; corps.booking.client.email = j.mail; }
     try { res = await envoyer(); }
-    catch (e) { if (corps.booking.rooms[0].total_price_override == null) throw e; corps.booking.rooms[0].total_price_override = null; res = await envoyer(); }
+    catch (e) {
+      if (j.site) { delete corps.booking.client.phone; delete corps.booking.client.email; res = await envoyer().catch(() => null); } // téléphone refusé : le Cœur le garde de son côté
+      if (!res) { if (corps.booking.rooms[0].total_price_override == null) throw e; corps.booking.rooms[0].total_price_override = null; res = await envoyer(); } }
     return { ok: true, ref: String(res.booking_uuid || ''), chambre: String(ir.number), info: 'créé dans Amenitiz (réf. ' + (res.booking_uuid || res.booking_id) + '), ligne ' + ir.number };
   } catch (e) { return { ok: false, info: String(e && e.message || e).slice(0, 200) }; }
 }
@@ -407,7 +414,7 @@ async function robotPec(SERVEUR, CLE) {
   if (robotPecOccupe) return;
   robotPecOccupe = true;
   try {
-    const r = await fetch(SERVEUR + '/api/amz/jobs2?ivo=1&cle=' + encodeURIComponent(CLE), { cache: 'no-store' });
+    const r = await fetch(SERVEUR + '/api/amz/jobs2?ivo=1&site=1&cle=' + encodeURIComponent(CLE), { cache: 'no-store' });
     if (!r.ok) return;
     const jobs = (await r.json()).jobs || [];
     if (!jobs.length) return;

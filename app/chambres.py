@@ -146,6 +146,10 @@ def decider(resas, reservees, auj=None):
     ecrire(chemin("usure.json"), {str(k): v.isoformat() for k, v in sorted(usure.items())})
     # 14/12/2026 : occupation de toutes les chambres, lue par pec.py pour choisir la chambre des nouveaux 115 / Departement
     ecrire(chemin("occupation.json"), [[n, a.isoformat(), b.isoformat()] for n, a, b in occ if b >= auj])
+    # 01/01/2027 : reservations SANS numero de chambre (type et dates, aucun nom) : autant de chambres en moins sur notre site (vente_directe.py)
+    try: sans = [[t, r["_ci"].isoformat(), r["_co"].isoformat()] for r in resas if _active(r) and r["_co"] >= auj for t, n in zip(types_demandes(r.get("chambres")), repartir(types_demandes(r.get("chambres")), _nums(r))) if n is None]
+    except Exception: sans = [["?", auj.isoformat(), (auj + timedelta(days=730)).isoformat()]]   # au moindre doute, on vend moins
+    ecrire(chemin("sans-numero.json"), sans)
     # 21/12/2026 : liste minimale (ref, dates, chambres ; aucun nom) pour les ordres « depart » de Claude (pec.py)
     ecrire(chemin("resas-min.json"), [{"id": str(r.get("id")), "ci": r["_ci"].isoformat(), "co": r["_co"].isoformat(),
                                        "n": numeros(r.get("commentaire", "")) + numeros(r.get("chNum", ""))} for r in resas if "_ci" in r and r["_co"] >= auj - timedelta(days=3)])
