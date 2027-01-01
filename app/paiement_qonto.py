@@ -40,6 +40,10 @@ def jeton_demander(o, **corps):
         b = x.read()[:4000]
         try: c = str(json.loads(b).get("error", ""))[:40]
         except Exception: c = "bloqué avant d'arriver chez Qonto" if x.code == 403 and (b"<html" in b.lower() or b"cloudflare" in b.lower() or b"error code" in b.lower()) else ""
+        import re
+        brut = re.sub(r"<(script|style).*?</\1>|<[^>]+>|\s+", " ", b.decode("utf-8", "replace"), flags=re.S)
+        for v in (o["client"], o["secret"], *corps.values()): brut = brut.replace(str(v), "…")
+        ETAT["refus"] = {"quand": time.strftime("%d/%m %H:%M:%S"), "etape": corps.get("grant_type"), "http": x.code, "serveur": str(x.headers.get("server"))[:30], "type": str(x.headers.get("content-type"))[:40], "cf": str(x.headers.get("cf-mitigated"))[:20], "texte": re.sub(r"[A-Za-z0-9_\-]{24,}", "…", " ".join(brut.split()))[:220]}
         if c == "invalid_grant" and "refresh_token" in corps: o.pop("refresh", None); o.pop("acces", None); oauth_garder(o)
         raise Refus({"invalid_client": "Qonto refuse l'identifiant ou le code secret de l'application", "invalid_grant": "L'autorisation n'est plus valable : appuyez sur « Autoriser Qonto »",
                      "invalid_scope": "Il manque les droits « payment_link » dans l'application Qonto"}.get(c, f"Qonto n'a pas donné l'autorisation ({x.code} {c})")) from None
@@ -69,10 +73,17 @@ def autoriser():
 def retour(q, r):
     """Qonto renvoie Ivo ici apres « Autoriser »."""
     with V:
-        o = oauth(); etat, le = o.pop("etat", ""), o.pop("etat_le", 0); oauth_garder(o)
+        o = oauth(); vu = o.get("dernier") or {}
+        if vu.get("etat") and vu["etat"] == q.get("state") and time.time() - vu["le"] < 900:   # meme page chargee deux fois par le navigateur
+            if vu["ok"]: return "✅ Qonto est autorisé."
+            raise Refus(vu["dit"])
+        etat, le = o.pop("etat", ""), o.pop("etat_le", 0); oauth_garder(o)
         if not etat or time.time() - le > 900 or not hmac.compare_digest(etat, q.get("state", "")): raise Refus("Cette autorisation est trop ancienne : appuyez encore sur « Autoriser Qonto »")
         if q.get("error") or not q.get("code"): raise Refus("Vous n'avez pas donné l'autorisation dans Qonto" + (f" ({q['error'][:40]})" if q.get("error") else ""))
-        jeton_demander(o, grant_type="authorization_code", code=q["code"], redirect_uri=RETOUR)
+        o["dernier"] = {"etat": etat, "le": time.time(), "ok": True, "dit": ""}
+        try: jeton_demander(o, grant_type="authorization_code", code=q["code"], redirect_uri=RETOUR)
+        except Exception as x:
+            o["dernier"].update(ok=False, dit=str(x) if isinstance(x, Refus) else "Qonto n'a pas répondu : appuyez encore sur « Autoriser Qonto »"); oauth_garder(o); raise
     return "✅ Qonto est autorisé. " + BRANCHE.get(branchement(r), "")
 def cle_api(r):
     """La cle des Reglages n° 5 est-elle bonne ? (lecture du compte seulement ; aucun chiffre garde)"""
@@ -165,7 +176,7 @@ def boucle(reglages):
 def etat():
     try: l = lire()
     except Exception: l = []
-    return {**{k: ETAT.get(k) for k in ("branchement", "moyens", "erreur", "controle", "cle_api")}, "application": bool(oauth().get("client")), "autorise": bool(oauth().get("refresh")), "essais": len(l), "payes": sum(x["statut"] == "paid" for x in l)}
+    return {**{k: ETAT.get(k) for k in ("branchement", "moyens", "erreur", "controle", "cle_api")}, "refus": ETAT.get("refus"), "application": bool(oauth().get("client")), "autorise": bool(oauth().get("refresh")), "essais": len(l), "payes": sum(x["statut"] == "paid" for x in l)}
 
 def action(fm, r):
     q = fm.get("quoi")
