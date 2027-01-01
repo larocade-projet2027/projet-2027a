@@ -104,3 +104,9 @@ o+=(H(gl_FragCoord.xy)-.5)/255.;gl_FragColor=vec4(o,1.);}`;
  new IntersectionObserver(e=>{vu=e[0].isIntersecting;if(vu)lance()}).observe(cv.parentElement);
  document.addEventListener('visibilitychange',lance);r.addEventListener('input',()=>{lit();lance()});lance();
 }}
+
+// ---------- Carte du restaurant : l'onglet de la rubrique affichee ----------
+{const o=[...document.querySelectorAll('.onglets a')];
+if(o.length){const b=o[0].parentElement;let t=0;const suit=()=>{t=0;let a=null;o.forEach(x=>{if(document.querySelector(x.hash).getBoundingClientRect().top<160)a=x});
+ if(a&&a.getAttribute('aria-current'))return;o.forEach(x=>x.removeAttribute('aria-current'));if(a){a.setAttribute('aria-current','true');b.scrollTo({left:a.offsetLeft-b.clientWidth/2+a.clientWidth/2})}};
+ addEventListener('scroll',()=>{t||(t=requestAnimationFrame(suit))},{passive:true});suit()}}

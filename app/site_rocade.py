@@ -3,7 +3,7 @@
 # Reserver ouvre le moteur actuel (Amenitiz) aux bonnes dates : prix et disponibilites reels, aucun risque de double reservation.
 # Photos : ce sont celles de l'hotel ; le Coeur les recopie une fois dans /data/site/photos (jamais dans ce depot) et les repare seul.
 import html, json, os, re, threading, time, urllib.parse, urllib.request
-import vente, vente_directe
+import carte_site, vente, vente_directe
 ESSAI = True
 ICI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "site")
 PHOTOS = "/data/site/photos"
@@ -78,7 +78,7 @@ def e(x): return html.escape(str(x), quote=True)
 def img(nom, alt, vite=False, tailles="100vw"):
     return (f'<img src="/photos/{nom}.jpg" srcset="/photos/{nom}-p.jpg 800w, /photos/{nom}.jpg 1600w" sizes="{tailles}" alt="{e(alt)}" ' + ('fetchpriority="high"' if vite else 'loading="lazy"') + ">")
 
-VERSION = "20270101a"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
+VERSION = "20270101b"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
 def tete(l, t, titre=None):
     noindex = '<meta name="robots" content="noindex,nofollow">' if ESSAI else ""
     return (f'<!DOCTYPE html><html lang="{l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
@@ -100,12 +100,19 @@ NUIT = FEUX + ('<svg class="lueur" viewBox="0 0 1280 644" aria-hidden="true"><de
         '<svg viewBox="0 0 1280 644" aria-hidden="true"><defs><clipPath id="a"><circle cx="737" cy="273" r="102"/></clipPath></defs><path class="arc fin" clip-path="url(#a)" d="M656 208L700 164M674 208L728 153M700 208L765 156M728 206L690 164M770 206L716 154M796 206L752 153M818 208L780 165M650 207H828"/>'
         '<g class="eclat"><path class="arc" d="M636 250A103 103 0 0 1 838 250"/><path class="etoile" d="M710 165' + _ETOILE + 'M762 168' + _ETOILE + '"/><text class="signe" x="648" y="250" textLength="178" lengthAdjust="spacingAndGlyphs">HOTEL</text></g></svg>')
 
+def entete(l, resto=False):
+    t = T[l]; n = t["nav"]; acc = "/" if l == "fr" else "/" + l; a = acc if resto else ""; nom = f'<a href="{acc}">Hôtel La Rocade</a>' if resto else "Hôtel La Rocade"
+    langues = "".join(f'<a href="{carte_site.url(k) if resto else "/" if k == "fr" else "/" + k}" lang="{k}" hreflang="{k}"{" aria-current=page" if k == l else ""}>{k.upper()}</a>' for k in T)
+    return f'''<header class="haut"><b>{nom}</b><nav><a href="{a}#etape">{e(n[2])}</a><a href="{carte_site.url(l)}"{' aria-current="page"' if resto else ""}>{e(n[1])}</a><a href="{a}#chambres">{e(n[0])}</a><a href="{a}#venir">{e(n[3])}</a></nav><span class="l">{langues}</span><a class="bt clair" href="tel:{TEL_LIEN}" aria-label="{e(t["appeler"])} {TEL}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02z"/></svg>{TEL}</a></header>'''
+
+def restaurant(l="fr"):
+    t = carte_site.T[l]
+    return carte_site.page(l, tete(l, {**T[l], "desc": t["desc"]}, t["titre"]), entete(l, True), img("terrasse", T[l]["alt"][1], True), TEL, TEL_LIEN, VERSION)
+
 def accueil(l="fr"):
-    t = T[l]; res = ("/reserver" if l == "fr" else f"/{l}/reserver") if ESSAI else RESERVER.format(l=l); n = t["nav"]; pr = vente.pour_site(l)["prix"]
-    langues = "".join(f'<a href="{"/" if k == "fr" else "/" + k}" lang="{k}" hreflang="{k}"{" aria-current=page" if k == l else ""}>{k.upper()}</a>' for k in T)
+    t = T[l]; res = ("/reserver" if l == "fr" else f"/{l}/reserver") if ESSAI else RESERVER.format(l=l); pr = vente.pour_site(l)["prix"]
     dl = lambda x: "<dl>" + "".join(f"<dt>{e(a)}</dt><dd>{e(b)}</dd>" for a, b in x) + "</dl>"
     adultes = "".join(f'<option{" selected" if i == 2 else ""}>{i}</option>' for i in range(1, 6))
-    un, deux = ("104,90 €", "144,90 €") if l != "en" else ("€104.90", "€144.90")
     vite = "".join(f'<button type="button" data-v="{k}" aria-pressed="false">{e(x)}</button>' for k, x in zip(("soir", "demain", "weekend"), t["vite"]))
     nb = "".join(f'<button type="button" data-n="{i}" aria-pressed="false">{i}</button>' for i in range(1, 6))
     pans = "".join(f'<article class="pan{" ouvert" if i == 0 else ""}" data-p="{pers}">{img(p, nom, tailles="(max-width:760px) 100vw, 60vw")}<h3><button type="button" aria-expanded="{"true" if i == 0 else "false"}">{e(nom)}</button></h3>'
@@ -115,18 +122,20 @@ def accueil(l="fr"):
     nuit = (f'<div class="nuit" id="nuit" hidden><p class="q" data-t="{e(z["q"])}"></p><div class="deux"><button type="button" data-q="oui"><b>{e(z["oui"])}</b><span data-t="{e(z["oui2"])}"></span></button>'
             f'<button type="button" data-q="soir"><b>{e(z["soir"])}</b><span data-t="{e(z["soir2"])}"></span></button></div><button type="button" class="lien" data-q="autre">{e(z["autre"])}</button>'
             f'<div class="tel" hidden><p data-t="{e(z["tel"])}" tabindex="-1"></p><a class="bt" href="tel:{TEL_LIEN}">{e(t["appeler"])} {TEL}</a><button type="button" class="lien" data-q="retour">{e(z["retour"])}</button></div></div>')
-    etapes = "".join(f'<li><time datetime="{iso}">{e(h)}</time><div><h3>{e(a)}</h3><p>{e(b)}</p>' + (f'<a class="bt clair" href="tel:{TEL_LIEN}">{e(t["tab"])}</a>' if table else "") + "</div>"
+    etapes = "".join(f'<li><time datetime="{iso}">{e(h)}</time><div><h3>{e(a)}</h3><p>{e(b)}</p>' + (f'<p class="actions"><a class="bt clair" href="{carte_site.url(l)}">{e(carte_site.T[l]["voir"])}</a><a class="bt clair" href="tel:{TEL_LIEN}">{e(t["tab"])}</a></p>' if table else "") + "</div>"
                      + (f'<div class="im">{img(p, a, tailles="(max-width:760px) 100vw, 40vw")}</div>' if p else "") + "</li>" for iso, h, a, b, p, table in t["et"])
-    return tete(l, t) + f'''<header class="haut"><b>Hôtel La Rocade</b><nav><a href="#chambres">{e(n[0])}</a><a href="#soiree">{e(t["navs"])}</a><a href="#etape">{e(n[2])}</a><a href="#venir">{e(n[3])}</a></nav><span class="l">{langues}</span><a class="bt clair" href="tel:{TEL_LIEN}" aria-label="{e(t["appeler"])} {TEL}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02z"/></svg>{TEL}</a></header>
+    return tete(l, t) + f'''{entete(l)}
 <main><section class="scene"><canvas id="ciel" aria-hidden="true"></canvas><div class="mots"><h1>{e(t["h1"])}</h1><p>{e(t["intro"])}</p></div>
 <div class="heure"><label for="h">{e(t["heure"])}</label><output id="hs" for="h">19 h</output><input id="h" type="range" min="0" max="23.5" step="0.5" value="19" data-m="{e(json.dumps(t["msg"], ensure_ascii=False))}"><p id="hm" aria-live="polite">{e(t["msg"][4][1])}</p></div>
 <div class="hotel">{img("ciel", t["alt"][0], True)}{NUIT}</div>
 <form class="resa" id="resa" action="{res}" method="get"><div class="offres" id="offres" data-t="{e(json.dumps(OFFRE_T[l], ensure_ascii=False))}" hidden></div>{nuit}<div class="vite">{vite}</div><label for="du">{e(t["du"])}<input id="du" name="start_date" type="date" required></label><label for="au">{e(t["au"])}<input id="au" name="end_date" type="date" required></label>
 <label for="ad">{e(t["pers"])}<select id="ad" name="adults">{adultes}</select></label><input type="hidden" name="children" value="0"><button class="bt">{e(t["voir"])}</button></form></section>
+<nav class="rapide"><a href="#etape">{e(carte_site.T[l]["soc"])}</a><a href="{carte_site.url(l)}">{e(carte_site.T[l]["h1"])}</a></nav>
+{carte_site.etape(l, TEL, TEL_LIEN)}
+{carte_site.publicite(l, img("terrasse", t["alt"][1], tailles="(max-width:760px) 100vw, 55vw"))}
 <section class="av">{"".join(f"<div><b>{e(a)}</b>{e(b)}</div>" for a, b in t["av"])}</section>
 <section class="b chambres" id="chambres"><div class="c"><div class="tete"><h2>{e(t["hch"])}</h2><div class="nb" role="group" aria-label="{e(t["nous"])}"><span>{e(t["nous"])}</span>{nb}</div></div><p class="note cinq" hidden>{e(t["cinq"])}</p><div class="pans">{pans}</div><p class="note">{e(t["pch"])} {e(t["plus"])}</p></div></section>
 <section class="b jour" id="soiree"><div class="c"><h2>{e(t["hj"])}</h2><ol class="etapes">{etapes}</ol></div></section>
-<section class="b" id="etape"><div class="c pro"><div><h2>{e(t["he"])}</h2><p>{e(t["pe"])}</p><a class="bt" href="tel:{TEL_LIEN}">{e(t["dem"])}</a></div><dl><div><dt>{e(t["un"])}</dt><dd>{un}</dd></div><div><dt>{e(t["deux"])}</dt><dd>{deux}</dd></div></dl></div></section>
 <section class="b venir" id="venir"><div class="c"><div><h2>{e(t["hv"])}</h2><a class="bt" href="{e(CARTE)}" rel="noopener" target="_blank">{e(t["iti"])}</a></div>{dl(t["dv"])}</div></section>
 <section class="fin"><div class="im">{img("facade", t["alt"][0])}</div><div class="b"><div class="c"><h2>{e(t["fin"])}</h2><a class="bt" href="#resa">{e(t["voir"])}</a></div></div></section></main>
 <footer><div class="c"><span>Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers</span><a href="tel:{TEL_LIEN}">{TEL}</a><a href="/mentions-legales">{e(t["ml"])}</a></div></footer>
@@ -177,6 +186,8 @@ def reponse(h, m, ch):
         if b: return env(200, b, cache="no-store")
     if ch in ("/", "/fr"): return env(200, accueil(), cache="no-cache")
     if ch in ("/es", "/en"): return env(200, accueil(ch[1:]), cache="no-cache")
+    if ch in ("/restaurant", "/fr/restaurant", "/carte", "/menu"): return env(200, restaurant(), cache="no-cache")
+    if ch in ("/es/restaurant", "/en/restaurant"): return env(200, restaurant(ch[1:3]), cache="no-cache")
     if ch in ("/offres/fr", "/offres/es", "/offres/en"): return env(200, json.dumps(vente.pour_site(ch[-2:]), ensure_ascii=False), "application/json; charset=utf-8", "no-store")
     if ch == "/mentions-legales": return env(200, mentions())
     if ch == "/robots.txt": return env(200, "User-agent: *\n" + ("Disallow: /\n" if ESSAI else "Allow: /\n"), "text/plain; charset=utf-8")
@@ -208,8 +219,10 @@ def controler():
     except Exception as x: ETAT["direct"] = {"ok": False, "erreur": f"{type(x).__name__}: {x}"[:100]}
     pages = {}
     for l in T:
-        try: pages[l] = "</html>" in accueil(l)
+        try: pages[l] = "</html>" in accueil(l) and "</html>" in restaurant(l)
         except Exception as x: pages[l] = f"{type(x).__name__}: {x}"[:80]
+    try: ETAT["carte"] = carte_site.controler()
+    except Exception as x: ETAT["carte"] = f"{type(x).__name__}: {x}"[:80]
     ETAT.update(photos=len(noms_photos()) - len(manque), manque=manque, pages=pages, controle=time.strftime("%d/%m %H:%M"))
 
 def boucle():

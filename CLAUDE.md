@@ -226,3 +226,9 @@
 - Envoi : changements regroupés toutes les 5 min, prix = « Mes prix » + pourcentage du site ; contrôle sur 30 jours toutes les 6 h, renvoi complet si écart. Réservations : avis immédiat (`/api/wubook/avis`) + lecture toutes les 2 h, gardées avant d'être marquées lues, e-mail à Ivo.
 - À CONSTRUIRE avant le vrai changement : mettre ces réservations sur notre page et dans Amenitiz (champ `integree`), recopier les réservations déjà prises, séjour minimum. Changer un site après l'autre, avec l'accord d'Ivo.
 - État sans donnée client : `/sante` → `wubook`.
+
+## Carte du restaurant et soirée étape sur le site (Ivo, 01/01/2027)
+- `app/carte_site.py` : page `/restaurant` (`/es/…`, `/en/…`), publicité du restaurant et bloc « Soirée étape pour les sociétés » sur l'accueil du site d'essai. La carte est lue en direct dans `/data/restaurant/menu.json` (gestion de la carte) : ne jamais recopier les prix à la main. Produit désactivé = absent du site.
+- Soirée étape (client principal, toujours mise en avant) : tout au choix dans la carte ; entrée + plat + dessert, boisson en plus ; OU deux plats, une boisson comprise. Prix dans `PRIX_ETAPE` (à changer aussi dans les factures).
+- Nouveau produit : ajouter sa traduction dans `_TR` ; oublis visibles sur `/sante` → `site_rocade.carte.pas_traduits`.
+- Mention « L'abus d'alcool… » obligatoire sous les boissons. Aucune photo de plat tant qu'Ivo n'en donne pas de vraies.
