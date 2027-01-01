@@ -79,6 +79,10 @@ Sirop de grenadine|Sirope de granadina|Grenadine cordial
 Gingembre Citron bio (Nouveau)|Jengibre y limón ecológico (nuevo)|Organic ginger and lemon (new)
 Gingembre citron certifié biologique, à déguster chaud après les repas ou glacé en ajoutant 3 ou 4 glaçons en fin d'infusion.|Jengibre y limón de cultivo ecológico, caliente después de comer o frío con 3 o 4 cubitos.|Certified organic ginger and lemon, hot after dinner or iced with 3 or 4 ice cubes.
 Jus de Pomme|Zumo de manzana|Apple juice
+Eau plate|Agua sin gas|Still water
+Eau pétillante Perrier|Agua con gas Perrier|Perrier sparkling water
+Eau pétillante San Pellegrino|Agua con gas San Pellegrino|San Pellegrino sparkling water
+Eau pétillante Badoit|Agua con gas Badoit|Badoit sparkling water
 Jus Multi-Fruit|Zumo multifrutas|Mixed fruit juice
 Mélange de crème de cassis et de vin blanc.|Crema de grosella negra y vino blanco.|Blackcurrant liqueur and white wine.
 Martini Blanc|Martini blanco|White Martini
