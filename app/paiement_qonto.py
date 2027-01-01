@@ -44,6 +44,7 @@ def jeton_demander(o, **corps):
         brut = re.sub(r"<(script|style).*?</\1>|<[^>]+>|\s+", " ", b.decode("utf-8", "replace"), flags=re.S)
         for v in (o["client"], o["secret"], *corps.values()): brut = brut.replace(str(v), "…")
         ETAT["refus"] = {"quand": time.strftime("%d/%m %H:%M:%S"), "etape": corps.get("grant_type"), "http": x.code, "serveur": str(x.headers.get("server"))[:30], "type": str(x.headers.get("content-type"))[:40], "cf": str(x.headers.get("cf-mitigated"))[:20], "texte": re.sub(r"[A-Za-z0-9_\-]{24,}", "…", " ".join(brut.split()))[:220]}
+        if c == "invalid_client" and not o.get("essai"): o["bon"] = False; oauth_garder(o)   # la page redemande le code
         if c == "invalid_grant" and "refresh_token" in corps: o.pop("refresh", None); o.pop("acces", None); oauth_garder(o)
         raise Refus({"invalid_client": "Qonto refuse l'identifiant ou le code secret de l'application", "invalid_grant": "L'autorisation n'est plus valable : appuyez sur « Autoriser Qonto »",
                      "invalid_scope": "Il manque les droits « payment_link » dans l'application Qonto"}.get(c, f"Qonto n'a pas donné l'autorisation ({x.code} {c})")) from None
@@ -58,17 +59,22 @@ def jeton(neuf=False):
         if o.get("acces") and not neuf and o.get("fin", 0) > time.time() + 120: return o["acces"]
         if not o.get("refresh"): raise Refus("Appuyez sur « Autoriser Qonto »")
         return jeton_demander(o, grant_type="refresh_token", refresh_token=o["refresh"])
-def declarer(client, secret):
-    client, secret = (client or "").strip(), (secret or "").strip()
+def declarer(client, secret, r=None):
+    client, secret = (client or "").strip(), (secret or "").strip(); r = r or {}
+    ETAT["colle"] = {"quand": time.strftime("%d/%m %H:%M:%S"), "signes": len(secret), "resultat": "refuse"}   # jamais le code lui-meme
+    if not secret: raise Refus("La case était vide : rien n'a été collé. Copiez le code dans Qonto, puis recommencez")
+    if secret == (r.get("qonto_cle") or "").strip(): raise Refus("C'est l'ancienne clé de tout à l'heure qui s'est collée, pas le nouveau code. Dans Qonto, appuyez sur « copier » à droite de « Client secret »")
+    if secret == (client or oauth().get("client")): raise Refus("C'est l'identifiant (Client ID) qui s'est collé. Il faut le code de la ligne en dessous : « Client secret »")
     with V:
         o = oauth(); client = client or o.get("client", ""); secret = secret or o.get("secret", "")
         if not (8 <= len(client) <= 200 and 8 <= len(secret) <= 300) or any(c.isspace() or c in "*\u2022\u25cf" for c in client + secret): raise Refus("Il faut l'identifiant ET le code secret, copiés en entier")
         # controle tout de suite : avec un faux code, Qonto repond « invalid_client » seulement si l'identifiant ou le secret est mauvais
         try: jeton_demander({"client": client, "secret": secret, "essai": True}, grant_type="authorization_code", code="verification", redirect_uri=RETOUR)
         except Refus as x:
-            if "code secret" in str(x): raise Refus("Ce n'est pas le bon code secret (mauvaise copie). Rien n'a été changé : recopiez-le dans Qonto et recommencez") from None
-        except OSError: pass
-        oauth_garder({"client": client, "secret": secret} if (client, secret) != (o.get("client"), o.get("secret")) else o)
+            if "code secret" in str(x): raise Refus(f"Ce n'est pas le bon code ({len(secret)} signes collés). Recopiez la ligne « Client secret » dans Qonto et recommencez") from None
+        except OSError: raise Refus("Qonto n'a pas répondu. Recommencez dans une minute") from None
+        ETAT["colle"]["resultat"] = "bon"
+        oauth_garder({"client": client, "secret": secret, "bon": True} if (client, secret) != (o.get("client"), o.get("secret")) else {**o, "bon": True})
 def autoriser():
     with V:
         o = oauth()
@@ -181,11 +187,11 @@ def boucle(reglages):
 def etat():
     try: l = lire()
     except Exception: l = []
-    return {**{k: ETAT.get(k) for k in ("branchement", "moyens", "erreur", "controle", "cle_api")}, "refus": ETAT.get("refus"), "application": bool(oauth().get("client")), "autorise": bool(oauth().get("refresh")), "essais": len(l), "payes": sum(x["statut"] == "paid" for x in l)}
+    return {**{k: ETAT.get(k) for k in ("branchement", "moyens", "erreur", "controle", "cle_api")}, "refus": ETAT.get("refus"), "colle": ETAT.get("colle"), "application": bool(oauth().get("client")), "autorise": bool(oauth().get("refresh")), "essais": len(l), "payes": sum(x["statut"] == "paid" for x in l)}
 
 def action(fm, r):
     q = fm.get("quoi")
-    if q == "declarer": declarer(fm.get("client"), fm.get("secret")); return "✅ Le code secret est bon. Appuyez maintenant sur « Autoriser Qonto »."
+    if q == "declarer": declarer(fm.get("client"), fm.get("secret"), r); autoriser()   # bon code : on passe tout de suite chez Qonto
     if q == "autoriser": autoriser()
     if q == "creer": creer(r); return "Lien d'essai prêt : appuyez sur le bouton vert « Payer 1 € »."
     if q == "annuler": annuler(r); return "Essai annulé."
@@ -195,9 +201,12 @@ def action(fm, r):
 def page(message=""):
     e = lambda x: html.escape(str(x), quote=True); l = lire(); ouvert = next((x for x in l if x["statut"] not in FINIS), None); s = ETAT.get("branchement")
     b = lambda k, t, c="gros": f'<form method=post><input type=hidden name=quoi value={k}><button class="{c}">{t}</button></form>'
-    o = oauth(); decl, aut = bool(o.get("client") and o.get("secret")), bool(o.get("refresh"))
+    o = oauth(); decl, aut = bool(o.get("client") and o.get("secret") and o.get("bon")), bool(o.get("refresh"))
     cases = f'''<form method=post autocomplete=off><input type=hidden name=quoi value=declarer><label>Identifiant de l'application (Client ID)</label><input name=client type=password autocomplete=off placeholder="coller ici">
 <label>Code secret de l'application (Client secret)</label><input name=secret type=password autocomplete=off placeholder="coller ici"><button class="gros vert">Enregistrer</button></form>'''
+    if not aut and not decl and o.get("client"):   # une seule case, un seul bouton
+        return (f"<div class=carte style='font-size:20px'><b>{e(message)}</b></div>" if message else "") + '''<div class=carte><h2>Collez le code secret de Qonto</h2><form method=post autocomplete=off><input type=hidden name=quoi value=declarer>
+<input name=secret type=password autocomplete=off autofocus placeholder="cliquez ici, puis Ctrl + V" style="border:4px solid #2e7d32;font-size:24px;padding:22px"><button class="gros vert" style="font-size:26px;padding:28px">Valider</button></form><p>Si le code est bon, Qonto s'ouvre tout seul : choisissez <b>MASEHO</b>, puis acceptez.</p></div>'''
     if not aut:
         corps = (b("autoriser", "Autoriser Qonto", "gros vert") + "<p>Qonto s'ouvre : choisissez <b>MASEHO</b>, puis acceptez. Le Cœur pourra seulement créer des liens de paiement et voir s'ils sont payés. Il ne peut faire aucun virement.</p><details><summary>Changer l'application</summary>" + cases + "</details>"
                  if decl else f'<a class="gros gris" href="https://developers.qonto.com/" target=_blank rel=noopener>1. Ouvrir le site Qonto des logiciels</a><p>Adresse de retour à donner à Qonto :<br><b style="overflow-wrap:anywhere">{e(RETOUR)}</b></p><p><b>2. Collez ici les deux codes donnés par Qonto :</b></p>{cases}')
