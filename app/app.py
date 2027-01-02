@@ -333,6 +333,12 @@ def clients_selon_pec(out, debut, fin):
             for l in o["lignes"]:
                 l["quantite"] = round(l["quantite"] / o["nuits"] * n, 2); l["total"] = round(l["quantite"] * l["prix_ttc"], 2)
             o["nuits"] = n; o["total"] = round(sum(l["total"] for l in o["lignes"]), 2)
+        # 02/01/2027 : client demenage depuis la derniere facture (ex. 166 -> 155) -> la facture porte sa chambre d'aujourd'hui
+        vraie = re.match(r"\s*(\d{3})(?!\d)", str(x.get("chambre") or "")); avant = re.search(r"(?<!\d)(\d{3})(?!\d)", o.get("chambre") or "")
+        if vraie and avant and vraie[1] != avant[1]:
+            for l in o["lignes"]:
+                if (l.get("nom") or "").lower().startswith("chambre"): l["nom"] = f"Chambre N° {vraie[1]}"
+            o["chambre"] = f"Chambre N° {vraie[1]}"
         o["_jours"] = x["nuits"]; garde.append(o)
     # personnes prises en charge sans facture modele (nouvelles) : facture faite de zero
     for k, x in pers.items():
