@@ -22,6 +22,10 @@ T = {
   et_pers="Half board can be booked here for 1 or 2 adults per room. For more people, make one booking per room or call us.", ajout="Breakfasts and pets: add them in the next step.", ajoutez="Add to your stay", pdj="Breakfasts", pdj2="Buffet from 6.30 to 9.30 am, {p} each. Choose the number for the whole stay.", ani="Pets", ani2="{p} per animal per night. Welcome in the room, but not in the restaurant or at breakfast.", guide="Guide or assistance dog: free and welcome everywhere, don't add it.",
   aucun="None", pdjc="Breakfasts included", soc="Company", soc1="Invoice in a company name", complet="Complete your booking", soc2="Optional. Fill these in for an invoice in your company's name.", adr="Company address", siret="Company or VAT number", e_soc="For a company invoice, please enter its address too.", et_mail="Dinner included every evening, chosen from the menu: starter, main and dessert (drink not included), or two courses and a drink.\nThe restaurant opens at 7 pm, last orders 9 pm.\nBreakfast included, 6.30 to 9.30 am.", ani_mail="Pets are not allowed in the restaurant or at breakfast.", ligne_pdj="Buffet breakfast", ligne_ani="Pet supplement", nuitee="night", plus="Several rooms? Make one booking per room."),
 }
+ETAPES = {"fr": ("Chambre", "Coordonnées", "Paiement"), "es": ("Habitación", "Datos", "Pago"), "en": ("Room", "Details", "Payment")}
+def fil(l, n):
+    """Ou en est le client : 1 chambre, 2 coordonnees, 3 paiement."""
+    return '<ol class="fil">' + "".join(f'<li{" aria-current=step" if i == n else " class=fait" if i < n else ""}>{x}</li>' for i, x in enumerate(ETAPES[l], 1)) + "</ol>"
 def est_etape(q): return q.get("formule") == "etape"
 def fermetures():
     """Soirs ou Ivo ferme le restaurant (/gerer)."""

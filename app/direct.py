@@ -64,7 +64,7 @@ def numeros_libres(v, t, js, occs, es):
     a, b = js[0].isoformat(), (js[-1] + timedelta(1)).isoformat()
     if any(v["ferme"].get(t, {}).get(j.isoformat()) for j in js): return []
     return [n for n in vente.NUMEROS[t] if not any(n in o for o in occs) and not any(v["hs"].get(str(n), {}).get(j.isoformat()) for j in js) and not any(x["n"] == n and x["du"] < b and a < x["au"] for x in es)]
-def offres(du, au, adultes, enfants=0, maint=None, etape=False):
+def offres(du, au, adultes, enfants=0, maint=None, etape=False, voulu=None):
     """None si l'occupation n'est pas connue : on ne vend jamais a l'aveugle. Sinon la liste, du moins cher au plus cher."""
     q = maint or datetime.now(); v = vente.lire(); js = nuits(du, au); occs = [vente.occupees(j) for j in js]; pers = adultes + enfants
     if any(o is None for o in occs): return None
@@ -81,7 +81,7 @@ def offres(du, au, adultes, enfants=0, maint=None, etape=False):
         taxe = round(TAXE * adultes * len(js), 2)
         out.append({"id": t, "libres": len(l) - k, "n": l[0], "etape": etape, "chambre": round(sum(px), 2), "moyenne": sum(px) / len(js), "egal": len(set(px)) == 1, "taxe": taxe, "total": round(sum(px) + taxe, 2), "promo": promo})
     if etape: return sorted(out, key=lambda x: x["total"])
-    serre = [x for x in out if PLACES[x["id"]] <= pers + 1]   # les grandes chambres restent pour les familles tant qu'il y a mieux
+    serre = [x for x in out if PLACES[x["id"]] <= pers + 1 or x["id"] == voulu]   # les grandes chambres restent pour les familles tant qu'il y a mieux
     return sorted(serre or out, key=lambda x: (x["total"], x["id"] == "pmr"))
 
 def portable(t):
@@ -96,7 +96,7 @@ def valider(q, maint=None):
     if not d: return None, d, "e_dates"
     et = O.est_etape(q); ps = personnes(q); js = nuits(*d)
     if et and O.refus_etape(js, *ps, maint): return None, d, O.refus_etape(js, *ps, maint)
-    o = next((x for x in offres(*d, *ps, maint, et) or [] if x["id"] == q.get("ch")), None)
+    o = next((x for x in offres(*d, *ps, maint, et, q.get("ch")) or [] if x["id"] == q.get("ch")), None)
     if not o: return None, d, "e_pris"
     o = O.completer(o, q, sum(ps), len(js))
     if O.societe(q)[1]: return None, d, "e_soc"
@@ -138,9 +138,10 @@ def page(l, q, poste=False, maint=None, mode="essai", r=None):
     chemin = "/reserver" if l == "fr" else f"/{l}/reserver"; ici = {"start_date": d[0].isoformat(), "end_date": d[1].isoformat(), "adults": ad, "children": en, **({"formule": "etape"} if et else {})}
     nb = (d[1] - d[0]).days; quand = (lambda x: x[0].upper() + x[1:])(t["a"].format(a=jour_txt(d[0], l), b=jour_txt(d[1], l))) + f", {nb} {t['nuits' if nb > 1 else 'nuit']}"
     tel = f'<a class="bt" href="tel:{S.TEL_LIEN}">{e(t["appel"])}</a>'; nom = lambda c: O.titre(l, c, et); acc = "/" if l == "fr" else "/" + l
+    fil = lambda n: O.fil(l, n)
     alerte = f'<p class="alerte" role="alert">{e(t[err])}</p>' if err else ""
     refus = O.refus_etape(nuits(*d), ad, en, maint) if et else ""
-    tout = offres(*d, ad, en, maint, et) or [] if not res else []; o = next((x for x in tout if x["id"] == q.get("ch")), None)
+    tout = offres(*d, ad, en, maint, et, q.get("ch")) or [] if not res else []; o = next((x for x in tout if x["id"] == q.get("ch")), None)
     if o: base = o["total"]; o = O.completer(o, q, ad + en, nb)
     if res:
         corps = (f'<h1>{e(t["ok"])}</h1><p class="alerte ok" role="status">{e(t["ok2"])}</p><div class="recap"><h2>{e(nom(res["ch"]))}</h2><p>{e(quand)}</p><p>{e(t["num"].format(n=res["n"]))}</p><p class="gros">{e(t["tot"])} : {euros(res["total"], l)}</p></div>'
@@ -156,7 +157,7 @@ def page(l, q, poste=False, maint=None, mode="essai", r=None):
         soc = (f'<details class="soc"{" open" if et or err == "e_soc" or q.get("societe") else ""}><summary>{e(X["soc1"])}</summary><p class="petit">{e(X["soc2"])}</p>' + libre("societe", X["soc"], "organization") + libre("adresse", X["adr"], "street-address") + libre("siret", X["siret"], "off") + "</details>")
         ligne = lambda k, lab, p: f'<dt id="l-{k}" data-t="{e(lab)}"{"" if o[k] else " hidden"}>{e(lab)} x {o[k]}</dt><dd id="m-{k}"{"" if o[k] else " hidden"}>{euros(p, l)}</dd>'
         caches = "".join(f'<input type="hidden" name="{k}" value="{e(x)}">' for k, x in {**ici, "ch": o["id"], "total": f"{o['total']:.2f}"}.items())
-        corps = (f'<h1>{e(X["complet"])}</h1>{alerte}<div class="deuxc"><form class="infos" method="post" action="{chemin}" data-base="{round(base * 100)}" data-pdj="{round(O.PDJ * 100)}" data-animal="{round(O.ANIMAL * 100) * nb}">{caches}{options}<h2>{e(t["vous"])}</h2>{ch("prenom", "text", "given-name")}{ch("nom", "text", "family-name")}{ch("tel", "tel", "tel", " aria-describedby=at")}<p id="at" class="petit">{e(t["aide"])}</p>{ch("mail", "email", "email")}{soc}'
+        corps = (f'{fil(2)}<h1>{e(X["complet"])}</h1>{alerte}<div class="deuxc"><form class="infos" method="post" action="{chemin}" data-base="{round(base * 100)}" data-pdj="{round(O.PDJ * 100)}" data-animal="{round(O.ANIMAL * 100) * nb}">{caches}{options}<h2>{e(t["vous"])}</h2>{ch("prenom", "text", "given-name")}{ch("nom", "text", "family-name")}{ch("tel", "tel", "tel", " aria-describedby=at")}<p id="at" class="petit">{e(t["aide"])}</p>{ch("mail", "email", "email")}{soc}'
                  f'<p class="nonremb">{e(t["nonremb"])}</p><details class="cgv"><summary>{e(t["cgv_clic"])}</summary>{"".join(f"<h3>{e(a)}</h3><p>{e(b)}</p>" for a, b in VD().cgv(l))}</details><label class="ok"><input type="checkbox" name="cgv" value="oui" required>{e(t["accepte"])}</label>'
                  f'<button class="bt" id="payer"{f""" data-t="{e(t["bouton"])}" """ if mode == "ouvert" else ""}>{e(t["bouton"].format(p=euros(VD().PRIX_PRIVE if mode == "prive" else o["total"], l)) if vrai else t["finir"])}</button><p class="petit">{e(t["donnees"] if vrai else T[l]["prive"])}</p></form><div class="recap"><h2>{e(t["recap"])}</h2><p><b>{e(O.nom(l, o["id"], et))}</b><br>{e(quand)}</p><dl><dt>{e(X["etape"] if et else t["chambre"])}</dt><dd>{euros(o["chambre"], l)}</dd>{"" if et else ligne("pdj", X["pdj"], o["p_pdj"])}{ligne("animaux", X["ani"], o["p_animaux"])}<dt>{e(t["taxe"])}</dt><dd>{euros(o["taxe"], l)}</dd><dt class="gros">{e(t["tot"])}</dt><dd class="gros" id="tot">{euros(o["total"], l)}</dd></dl>'
                  + (f'<p>{e(t["promo"])}</p>' if o["promo"] else "") + f'<a class="lien" href="{chemin}?{e(urllib.parse.urlencode(ici))}">{e(t["changer"])}</a></div></div>')
@@ -176,7 +177,7 @@ def page(l, q, poste=False, maint=None, mode="essai", r=None):
             cartes = f'<li class="vide"><p>{e(t["rien"].format(n=ad + en) if connu else t["inconnu"])}</p>{tel}</li>'
         formule = (f'<fieldset class="formule"><legend>{e(X["etape_q"])}</legend>' + "".join(f'<label><input type="radio" name="formule" value="{v}"{" checked" if et == (v == "etape") else ""}><span>{e(X[k])}</span></label>' for v, k in (("", "seule"), ("etape", "etape"))) + "</fieldset>")
         note = f'<p class="note">{e(X["et1"])} {e(X["plus"])} <a href="{acc}#etape">{e(X["carte"])}</a></p>' if et else f'<p class="note">{e(X["ajout"])}</p>'
-        corps = (f'<h1>{e(t["h1"])}</h1>{alerte}<form class="dates" id="resa" method="get" action="{chemin}">{formule}<label for="du">{e(t["du"])}<input id="du" name="start_date" type="date" min="{auj}" value="{d[0]}" required></label><label for="au">{e(t["au"])}<input id="au" name="end_date" type="date" min="{auj + timedelta(1)}" value="{d[1]}" required></label>'
+        corps = (f'{fil(1)}<h1>{e(t["h1"])}</h1>{alerte}<form class="dates" id="resa" method="get" action="{chemin}">{formule}<label for="du">{e(t["du"])}<input id="du" name="start_date" type="date" min="{auj}" value="{d[0]}" required></label><label for="au">{e(t["au"])}<input id="au" name="end_date" type="date" min="{auj + timedelta(1)}" value="{d[1]}" required></label>'
                  f'<label for="ad">{e(t["ad"])}<select id="ad" name="adults">{opt(1, 6, ad)}</select></label><label for="en">{e(t["en"])}<select id="en" name="children">{opt(0, 5, en)}</select></label><button class="bt sombre">{e(t["voir"])}</button></form><p class="quand">{e(quand)}</p>{note}<ul class="liste">{cartes}</ul>')
     langues = "".join(f'<a href="{"" if k == "fr" else "/" + k}/reserver?{e(urllib.parse.urlencode(ici))}" lang="{k}" hreflang="{k}"{" aria-current=page" if k == l else ""}>{k.upper()}</a>' for k in T)
     return S.tete(l, {**S.T[l], "essai": t["bandeau"]}, t["titre"] + " - Hôtel La Rocade") + f'<header class="haut plein"><b><a href="{"/" if l == "fr" else "/" + l}">Hôtel La Rocade</a></b><span class="l">{langues}</span></header><main class="direct">{corps}</main><script src="/site/reserver.js?v={S.VERSION}" defer></script></body></html>'

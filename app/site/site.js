@@ -18,7 +18,7 @@ if(du){
  ad.addEventListener('change',()=>nb(+ad.value));nb(+ad.value);
  // Entre minuit et 7 h : « tout de suite » (la nuit en cours) ou « ce soir » (la nuit suivante). ?nuit=1.5 sur le site d'essai = voir la page comme a 1 h 30.
  const zn=$('#nuit'),fo=$('#resa'),hm=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date()).split(':').map(Number);
- const es=$('.essai')&&parseFloat(new URLSearchParams(location.search).get('nuit')),hN=()=>es>=0&&es<24?[Math.floor(es),Math.round(es%1*60)]:hm();
+ const es=$('.essai')?parseFloat(new URLSearchParams(location.search).get('nuit')):NaN /* vente ouverte : pas de bandeau, toujours la vraie heure (null >= 0 est vrai !) */,hN=()=>es>=0&&es<24?[Math.floor(es),Math.round(es%1*60)]:hm();
  const montre=o=>{zn.hidden=!o;fo.classList.toggle('choix',o)};
  const nuit=()=>{const[H,M]=hN();if(H>=7)return montre(false);const lg=document.documentElement.lang,jour=n=>{const[y,m,j]=plus(auj(),n).split('-').map(Number);return new Intl.DateTimeFormat(lg,{weekday:'long'}).format(new Date(y,m-1,j))};
   const mm=String(M).padStart(2,'0'),v={h:lg==='fr'?(H?H+' h ':'minuit ')+(M?mm:''):lg==='en'?(H||12)+'.'+mm+' am':H+':'+mm,a:jour(0),b:jour(1)};
@@ -40,10 +40,10 @@ if(of){
  const reste=s=>s>=86400?Math.floor(s/86400)+' '+t.j+' '+Math.floor(s%86400/3600)+' '+t.h:s>=3600?Math.floor(s/3600)+' '+t.h+' '+z(Math.floor(s%3600/60)):s>=600?Math.floor(s/60)+' '+t.min:Math.floor(s/60)+' '+t.min+' '+z(s%60)+' '+t.s;
  const el=(b,c,x)=>{const y=document.createElement(b);if(c)y.className=c;if(x)y.textContent=x;return y},prixNormal=new Map($$('.prix[data-ch]').map(x=>[x,x.textContent]));
  const temps=()=>{const now=performance.now()/1000;if(L.some(x=>x.fin<=now)&&now-lu>1)return lire();L.forEach(x=>{const r=mis(t.reste,{r:reste(Math.max(0,Math.floor(x.fin-now)))});x.v.forEach(y=>{if(y.textContent!==r)y.textContent=r})})};
- const pose=d=>{const now=performance.now()/1000;prixNormal.forEach((v,k)=>k.textContent=v);
+ const pose=d=>{const now=performance.now()/1000;prixNormal.forEach((v,k)=>k.textContent=v);$$('.mini').forEach(x=>{x.dataset.n=x.dataset.n||x.textContent;x.textContent=x.dataset.n});
   L=d.promos.map(p=>{const x={fin:now+p.reste,v:[]},o=el('div','offre'),g=el('p'),c=el('strong','cpt');g.append(el('b','',p.titre));if(p.prix)g.append(' '+mis(t.prix,{p:p.prix,a:p.avant}));x.v.push(c);o.append(g,c);
    const q=[];if(p.revient)q.push(mis(t.tous,{x:heure(p.h1),y:heure(p.h2),d:jour(p.au)}));if($('.essai'))q.push(t.essai);if(q.length)o.append(el('small','',q.join('. ')));
-   const k=p.prix&&$('.prix[data-ch="'+p.chambre+'"]');if(k){const y=el('span','cpt');k.replaceChildren(el('s','',p.avant+' €'),' ',el('b','',p.prix+' €'),y);x.v.push(y)}
+   const k=p.prix&&$('.prix[data-ch="'+p.chambre+'"]');const mn=p.prix&&$('.mini[data-ch="'+p.chambre+'"]');if(mn)mn.textContent=lg==='en'?'€'+p.prix:p.prix+' €';if(k){const y=el('span','cpt');k.replaceChildren(el('s','',p.avant+' €'),' ',el('b','',p.prix+' €'),y);x.v.push(y)}
    x.o=o;return x});of.replaceChildren(...L.map(x=>x.o));of.hidden=!L.length;temps()};
  const lire=()=>{lu=performance.now()/1000;fetch('/offres/'+lg,{cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject()).then(pose).catch(()=>{L=L.filter(x=>x.fin>performance.now()/1000);if(!L.length)of.hidden=true})};
  lire();setInterval(()=>{if(!document.hidden){if(performance.now()/1000-lu>60)lire();else temps()}},1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)lire()});
@@ -53,7 +53,7 @@ const cv=$('#ciel'),r=$('#h');
 if(cv&&r){
  const out=$('#hs'),msg=$('#hm'),M=JSON.parse(r.dataset.m),en=document.documentElement.lang==='en',calme=matchMedia('(prefers-reduced-motion:reduce)');
  const now=new Date(),p=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now).split(':').map(Number);
- const vue=$('.essai')&&parseFloat(new URLSearchParams(location.search).get('nuit'));if(vue>=0&&vue<24){p[0]=Math.floor(vue);p[1]=vue%1*60}
+ const vue=$('.essai')?parseFloat(new URLSearchParams(location.search).get('nuit')):NaN;if(vue>=0&&vue<24){p[0]=Math.floor(vue);p[1]=vue%1*60}
  const jan=new Date(now.getFullYear(),0,1),N=Math.floor((now-jan)/864e5)+1,dec=-.4093*Math.cos(2*Math.PI*(N+10)/365),lat=.7525;
  const dec0=((p[0]-now.getUTCHours()+36)%24)-12,midi=12-1.61/15+dec0;
  const haut=h=>{const H=(h-midi)*Math.PI/12;return Math.asin(Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*Math.cos(dec)*Math.cos(H))};

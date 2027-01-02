@@ -112,7 +112,7 @@ def commander(q, l, m, offre, d, pers, r):
     if d[0] == maint.date() and (maint.hour, maint.minute) >= DERNIERE: return None, "e_tard"
     with V:
         import direct
-        o = next((x for x in direct.offres(*d, *pers, None, bool(offre.get("etape"))) or [] if x["id"] == offre["id"]), None)   # relu sous verrou : jamais deux fois la meme chambre
+        o = next((x for x in direct.offres(*d, *pers, None, bool(offre.get("etape")), offre["id"]) or [] if x["id"] == offre["id"]), None)   # relu sous verrou : jamais deux fois la meme chambre
         if not o: return None, "e_pris"
         o = O.completer(o, q, sum(pers), (d[1] - d[0]).days)
         if abs(o["total"] - offre["total"]) > 0.001: return None, "e_prix"
@@ -315,7 +315,7 @@ def page(jeton, r):
     if s == "attente" and o.get("cours"): suite = True; corps = f'<h1>{e(t["cours"])}</h1><p class="alerte ok" role="status">{e(t["cours2"])}</p>{recap}'
     elif s in BLOQUE:
         suite = True; fin = time.strftime("%H:%M", time.localtime(o["t"] + DELAI))
-        corps = f'<h1>{e(t["payer1"])}</h1><p class="quand">{e(t["garde"].format(h=fin))}</p>{recap}<p class="nonremb">{e(t["nonremb"])}</p><p><a class="bt payer" href="{e(o.get("url", ""))}" target="_blank" rel="noopener noreferrer">{e(t["payer"].format(p=a))}</a></p><p class="petit">{e(t["revenir"])}</p>'
+        corps = O.fil(l, 3) + f'<h1>{e(t["payer1"])}</h1><p class="quand">{e(t["garde"].format(h=fin))}</p>{recap}<p class="nonremb">{e(t["nonremb"])}</p><p><a class="bt payer" href="{e(o.get("url", ""))}" target="_blank" rel="noopener noreferrer">{e(t["payer"].format(p=a))}</a></p><p class="petit">{e(t["revenir"])}</p>'
     elif s == "payee": corps = f'<h1>{e(t["ok"])}</h1><p class="alerte ok" role="status">{e(t["ok2"])}</p>{recap}<p class="quand">{e(t["sms"])}</p><p>{e(t["ref"])} {o["id"].upper()}</p><div class="suite">{tel}</div>'
     elif s == "a_voir": corps = f'<h1>{e(t["voir"])}</h1><p class="alerte ok" role="status">{e(t["voir2"])}</p>{recap}<div class="suite">{tel}</div>'
     else: corps = f'<h1>{e(t["fini"])}</h1><p class="quand">{e(t["fini2"])}</p><div class="suite"><a class="bt" href="{"" if l == "fr" else "/" + l}/reserver">{e(t["refaire"])}</a></div>'
