@@ -183,3 +183,4 @@ footer{background:var(--nuit);color:#c6d0ee;padding:0 var(--marge) 34px;font-siz
 @media(min-width:761px){.etapes li:not(:has(.im)){grid-template-columns:minmax(4em,.8fr) 2.2fr}.etapes li:not(:has(.im)) p{max-width:38em}}
 .nb span{white-space:nowrap}@media(max-width:760px){.nb{gap:5px}.nb button{width:46px;min-height:46px}.nb span{font-size:16px}}
 .societe dd{flex:none}.pan::after{background:linear-gradient(#0a103300,#0a1033b8 45%,#0a1033f2)}@media(max-width:760px){.pan.ouvert::after{inset:30% 0 0}.pan:not(.ouvert)::after{inset:0;background:linear-gradient(90deg,#0a1033b3,#0a103340 60%,#0a1033b3)}}
+@media(max-width:760px){.nb span{flex:none}.nb button{flex:0 1 44px;width:auto}}
