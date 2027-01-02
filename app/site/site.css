@@ -182,3 +182,4 @@ footer{background:var(--nuit);color:#c6d0ee;padding:0 var(--marge) 34px;font-siz
  .pan:not(.ouvert) .mini{display:block;right:22px;top:50%;translate:0 -50%;font-weight:700;font-size:21px;color:#fff}.pub .im{height:210px}.faq .c{grid-template-columns:1fr;gap:10px}.faq summary{font-size:18px}.b{padding-block:54px}.etapes li{padding:18px 0}.fil{gap:6px 16px;font-size:15px}}
 @media(min-width:761px){.etapes li:not(:has(.im)){grid-template-columns:minmax(4em,.8fr) 2.2fr}.etapes li:not(:has(.im)) p{max-width:38em}}
 .nb span{white-space:nowrap}@media(max-width:760px){.nb{gap:5px}.nb button{width:46px;min-height:46px}.nb span{font-size:16px}}
+.societe dd{flex:none}.pan::after{background:linear-gradient(#0a103300,#0a1033b8 45%,#0a1033f2)}@media(max-width:760px){.pan.ouvert::after{inset:30% 0 0}.pan:not(.ouvert)::after{inset:0;background:linear-gradient(90deg,#0a1033b3,#0a103340 60%,#0a1033b3)}}
