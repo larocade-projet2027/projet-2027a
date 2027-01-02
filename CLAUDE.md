@@ -235,3 +235,9 @@
 - Eaux ajoutées (Ivo, 02/01/2027) : eau plate 1,5 L à 2,50 € (sans marque), Perrier / San Pellegrino / Badoit 1 L à 4 €. Un prix se change dans la gestion (`/carte` du Cœur) : il part tout seul sur le site et à Pamiers.
 - Nouveau produit : ajouter sa traduction dans `_TR` ; oublis visibles sur `/sante` → `site_rocade.carte.pas_traduits`.
 - Mention « L'abus d'alcool… » obligatoire sous les boissons. Aucune photo de plat tant qu'Ivo n'en donne pas de vraies.
+
+## Options et soirée étape réservées sur le site (Ivo, 02/01/2027)
+- `app/options.py` : petits-déjeuners 10,90 € (nombre au choix), animal 10 € par animal et par nuit (chambre seulement, jamais au restaurant ni au petit-déjeuner ; chien guide ou d'assistance gratuit partout, c'est la loi), soirée étape : Supérieure 104,90, Premium + 10 €, 2 personnes à 2 lits séparés (Triple 101-103) 144,90. Le serveur recalcule toujours le total ; `app/site/reserver.js` ne fait que l'afficher.
+- Soirée étape refusée en ligne : dimanche soir, soir où Ivo ferme le restaurant (date sur `/gerer`, `resto_ferme`), ce soir après 20 h 30, plus de 2 adultes ou enfants. Une réservation = une chambre.
+- Facture MASEHO : une ligne par option (animal à 20 % de TVA par prudence, le reste à 10 % : à confirmer par le comptable), société possible (nom, adresse, SIRET). Commentaire Amenitiz : tout ce qui est déjà payé. Supplément Chateaubriand 360 g ou boisson en plus : à encaisser sur place, facture à la main.
+- CSS : `.infos` et `.carte` servent déjà au formulaire de réservation ; les styles de la page restaurant sont sous `.resto` / `.lacarte`. Toujours regarder `/reserver` sur grand écran après un changement de `site.css`.

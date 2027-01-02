@@ -78,7 +78,7 @@ def e(x): return html.escape(str(x), quote=True)
 def img(nom, alt, vite=False, tailles="100vw"):
     return (f'<img src="/photos/{nom}.jpg" srcset="/photos/{nom}-p.jpg 800w, /photos/{nom}.jpg 1600w" sizes="{tailles}" alt="{e(alt)}" ' + ('fetchpriority="high"' if vite else 'loading="lazy"') + ">")
 
-VERSION = "20270102a"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
+VERSION = "20270102b"  # a changer avec site.css / site.js : le navigateur des clients prend alors tout de suite la nouveaute
 def tete(l, t, titre=None):
     noindex = '<meta name="robots" content="noindex,nofollow">' if ESSAI else ""
     return (f'<!DOCTYPE html><html lang="{l}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
@@ -192,7 +192,7 @@ def reponse(h, m, ch):
     if ch == "/mentions-legales": return env(200, mentions())
     if ch == "/robots.txt": return env(200, "User-agent: *\n" + ("Disallow: /\n" if ESSAI else "Allow: /\n"), "text/plain; charset=utf-8")
     if ch == "/sante": return env(200, json.dumps(ETAT), "application/json", "no-store")
-    fichiers = {"/site/site.css": "text/css; charset=utf-8", "/site/site.js": "text/javascript; charset=utf-8", "/site/bricolage.woff2": "font/woff2", "/site/icone.svg": "image/svg+xml", "/site/toit.webp": "image/webp"}
+    fichiers = {"/site/site.css": "text/css; charset=utf-8", "/site/site.js": "text/javascript; charset=utf-8", "/site/reserver.js": "text/javascript; charset=utf-8", "/site/bricolage.woff2": "font/woff2", "/site/icone.svg": "image/svg+xml", "/site/toit.webp": "image/webp"}
     if ch in fichiers:
         with open(os.path.join(ICI, ch[6:]), "rb") as f: return env(200, f.read(), fichiers[ch], "public, max-age=86400" if ch.endswith("woff2") else "public, max-age=300")
     if ch.startswith("/photos/") and ch.endswith(".jpg") and ch[8:-4] in noms_photos():

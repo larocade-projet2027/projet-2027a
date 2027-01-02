@@ -160,7 +160,7 @@ def vue(d):
 
 def action(d):
     quoi = d.get("quoi")
-    if quoi in ("vente", "mediateur"): import vente_directe; return vente_directe.action(d)
+    if quoi in ("vente", "mediateur", "resto"): import vente_directe; return vente_directe.action(d)
     with V:
         v = lire()
         if quoi == "retour":

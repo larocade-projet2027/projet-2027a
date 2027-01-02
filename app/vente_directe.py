@@ -9,7 +9,7 @@
 import json, os, re, secrets, smtplib, ssl, time, urllib.error, urllib.parse
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
-import vente, paiement_qonto as Q
+import options as O, vente, paiement_qonto as Q
 V = vente.V; ETAT = {}
 DELAI = 30 * 60            # la chambre est gardee 30 min pendant le paiement
 OUVERTES_MAX, PAR_CLIENT, PAR_HEURE = 10, 2, 30
@@ -19,7 +19,7 @@ TVA_VENDEUR = "FR47941974222"   # verifie sur le site officiel de la Commission 
 SITE = "https://rocade.200-234-73-222.sslip.io"
 PRIX_PRIVE = 1.00
 BLOQUE = ("prepare", "attente")
-VERSION_CGV = "2027-01-01b"
+VERSION_CGV = "2027-01-02a"
 
 # ---------- Fichiers ----------
 def _lire(n, d):
@@ -112,17 +112,18 @@ def commander(q, l, m, offre, d, pers, r):
     if d[0] == maint.date() and (maint.hour, maint.minute) >= DERNIERE: return None, "e_tard"
     with V:
         import direct
-        o = next((x for x in direct.offres(*d, *pers) or [] if x["id"] == offre["id"]), None)   # relu sous verrou : jamais deux fois la meme chambre
+        o = next((x for x in direct.offres(*d, *pers, None, bool(offre.get("etape"))) or [] if x["id"] == offre["id"]), None)   # relu sous verrou : jamais deux fois la meme chambre
         if not o: return None, "e_pris"
+        o = O.completer(o, q, sum(pers), (d[1] - d[0]).days)
         if abs(o["total"] - offre["total"]) > 0.001: return None, "e_prix"
         l_ = commandes(); en_cours = [x for x in l_ if x["etat"] in BLOQUE]
         if len(en_cours) >= OUVERTES_MAX or sum(x.get("tel") == tel or x.get("mail") == mail for x in en_cours) >= PAR_CLIENT or sum(t - x["t"] < 3600 for x in l_) >= PAR_HEURE: return None, "e_trop"
         propre = lambda k: re.sub(r"[^\w\s'’.-]", "", " ".join(q[k].split()))[:40].strip()
         x = {"id": secrets.token_hex(5), "jeton": secrets.token_urlsafe(24), "t": t, "etat": "prepare", "mode": m, "l": l, "ch": o["id"], "n": o["n"], "du": d[0].isoformat(), "au": d[1].isoformat(),
-             "adultes": pers[0], "enfants": pers[1], "chambre": round(o["chambre"], 2), "taxe": o["taxe"], "total": o["total"], "a_payer": PRIX_PRIVE if m == "prive" else o["total"],
+             "adultes": pers[0], "enfants": pers[1], "chambre": round(o["chambre"], 2), "etape": bool(o.get("etape")), **{k: o[k] for k in ("pdj", "animaux", "p_pdj", "p_animaux")}, **O.societe(q)[0], "taxe": o["taxe"], "total": o["total"], "a_payer": PRIX_PRIVE if m == "prive" else o["total"],
              "prenom": propre("prenom"), "nom": propre("nom"), "tel": tel, "mail": mail, "cgv": VERSION_CGV, "cgv_le": maint.strftime("%d/%m/%Y %H:%M:%S")}
         _poser("commandes.json", l_ + [x])
-    titre = f"{vente.NOMS_SITE[l][o['id']]} {d[0]:%d/%m/%Y} - {d[1]:%d/%m/%Y}"; g = reglage(); a = x["a_payer"]
+    titre = f"{O.nom(l, o['id'], o.get('etape'))} {d[0]:%d/%m/%Y} - {d[1]:%d/%m/%Y}"; g = reglage(); a = x["a_payer"]
     try:
         essais = [("10", a), ("0", a)] if g.get("tva_lien") != "0" else [("0", a)]   # prix TTC : si Qonto ajoute la TVA, le montant ne tombe pas juste et on garde la 2e facon
         for i, (tva, pu) in enumerate(essais):
@@ -168,7 +169,7 @@ def jobs():
              "numeros": vente.NUMEROS[o["ch"]], "prix": o["chambre"], "commentaire": commentaire(o)} for o in commandes() if o["etat"] == "payee" and not o.get("cree_le") and o["au"] > auj]
 def commentaire(o):
     p = o["adultes"] + o["enfants"]
-    return f"{o['n']} OK // {o['prenom']} {o['nom']} // {p} pers. // payé site " + f"{o['total']:.2f} €".replace(".", ",") + " (facture MASEHO)" + (" // ESSAI" if o["mode"] == "prive" else "") + (" // espagnol" if o["l"] == "es" else "")
+    return f"{o['n']} OK // {o['prenom']} {o['nom']} // {p} pers.{O.pour_personnel(o)} // payé site " + f"{o['total']:.2f} €".replace(".", ",") + " (facture MASEHO)" + (" // ESSAI" if o["mode"] == "prive" else "") + (" // espagnol" if o["l"] == "es" else "")
 def tel_de(ref):
     """Numero du client d'une reservation du site, si Amenitiz ne l'a pas garde (sms_auto.py)."""
     try: return next((o.get("tel", "") for o in commandes() if ref and str(o.get("ref") or "") == str(ref)), "")
@@ -181,9 +182,10 @@ def facturer(r, o):
     if o.get("fact_essais"): f = next((x for x in F.vf_get(r, "invoices.json", {"period": "last_30_days", "per_page": 100}) if x.get("oid") == oid), None)
     if not f:
         du, au = date.fromisoformat(o["du"]), date.fromisoformat(o["au"]); nuits = (au - du).days; L = o["l"]; jour = date.fromtimestamp(o["paye_t"]).isoformat()
-        pos = [{"name": vente.NOMS_SITE[L][o["ch"]], "description": f"{du:%d/%m/%Y} - {au:%d/%m/%Y}", "quantity": 1 if prive else nuits, "total_price_gross": o["a_payer"] if prive else o["chambre"], "tax": 10}]
+        pos = [{"name": O.nom(L, o["ch"], o.get("etape")), "description": f"{du:%d/%m/%Y} - {au:%d/%m/%Y}" + (f", {o['prenom']} {o['nom']}" if o.get("societe") else ""), "quantity": 1 if prive else nuits, "total_price_gross": o["a_payer"] if prive else o["chambre"], "tax": 10}]
+        if not prive: pos += O.positions(o, L, nuits)
         if not prive: pos.append({"name": {"fr": "Taxe de séjour", "es": "Tasa turística", "en": "Tourist tax"}[L], "quantity": o["adultes"] * nuits, "total_price_gross": o["taxe"], "tax": "disabled"})
-        f = F.vf_creer(r, {"kind": "proforma" if prive else "vat", "department_id": DEPT, "seller_name": VENDEUR, "seller_tax_no": TVA_VENDEUR, "seller_street": "444 route de Laborde\nSIRET 941 974 222 00015", "seller_post_code": "81170", "seller_city": "Cordes-sur-Ciel", "seller_country": "FR", "oid": oid, "oid_unique": "yes", "buyer_name": f"{o['prenom']} {o['nom']}", "buyer_first_name": o["prenom"], "buyer_last_name": o["nom"], "buyer_company": False,
+        f = F.vf_creer(r, {"kind": "proforma" if prive else "vat", "department_id": DEPT, "seller_name": VENDEUR, "seller_tax_no": TVA_VENDEUR, "seller_street": "444 route de Laborde\nSIRET 941 974 222 00015", "seller_post_code": "81170", "seller_city": "Cordes-sur-Ciel", "seller_country": "FR", "oid": oid, "oid_unique": "yes", **({"buyer_name": o["societe"], "buyer_company": True, "buyer_street": o["adresse"], "buyer_tax_no": o.get("siret") or ""} if o.get("societe") else {"buyer_name": f"{o['prenom']} {o['nom']}", "buyer_first_name": o["prenom"], "buyer_last_name": o["nom"], "buyer_company": False}),
                            "buyer_email": o["mail"], "issue_date": jour, "sell_date": jour, "payment_to": jour, "payment_type": "card", "status": "paid", "paid_date": jour, "currency": "EUR", "lang": L, "place": "Pamiers",
                            "description": {"fr": "Hôtel La Rocade, Pamiers. Réservation payée en ligne par carte, non remboursable.", "es": "Hôtel La Rocade, Pamiers. Reserva pagada en línea con tarjeta, no reembolsable.", "en": "Hôtel La Rocade, Pamiers. Booking paid online by card, non-refundable."}[L], "positions": pos})
     if not f.get("id"): raise RuntimeError("VosFactures n'a pas créé la facture")
@@ -200,14 +202,14 @@ def _mail(r, a, objet, texte, pdf=None, nom_pdf="facture.pdf"):
 def confirmation(o):
     import direct as D
     t, l = M[o["l"]], o["l"]; fj = lambda j: D.jour_txt(date.fromisoformat(j), l) + " " + j[:4]
-    return t["m_objet"], t["m_texte"].format(prenom=o["prenom"], ch=vente.NOMS_SITE[l][o["ch"]], du=fj(o["du"]), au=fj(o["au"]), pers=o["adultes"] + o["enfants"], total=D.euros(o["a_payer"], l), ref=o["id"].upper()) + "\n\n" + t["cgv"].upper() + "\n\n" + "\n\n".join(f"{a}\n{b}" for a, b in cgv(l))
+    return t["m_objet"], t["m_texte"].format(prenom=o["prenom"], ch=O.nom(l, o["ch"], o.get("etape")), du=fj(o["du"]), au=fj(o["au"]), pers=str(o["adultes"] + o["enfants"]) + "".join(f"\n{a} : {b}" for a, b in O.resume(o, l, D.euros)) + ("\n\n" + O.T[l]["et_mail"] + "\n" if o.get("etape") else "") + ("\n" + O.T[l]["ani_mail"] + "\n" if o.get("animaux") else ""), total=D.euros(o["a_payer"], l), ref=o["id"].upper()) + "\n\n" + t["cgv"].upper() + "\n\n" + "\n\n".join(f"{a}\n{b}" for a, b in cgv(l))
 
 def etapes(r, o):
     """Apres le paiement : facture, e-mail au client, Ivo prevenu, Amenitiz. Chaque etape est notee ; un arret du serveur ne fait rien perdre."""
     import taches as T, facturation115 as F
     i, t = o["id"], time.time(); dire = lambda ob, tx: T.envoyer_mail(r, T.POUR_IVO, ob, "Bonjour Ivo,\n\n" + tx + "\n\nLe Cœur")
     fr = lambda j: f"{j[8:]}/{j[5:7]}/{j[:4]}"; E = "[ESSAI] " if o["mode"] == "prive" else ""
-    qui = f"{o['prenom']} {o['nom']}, {o['tel']}, {o['mail']}\n{vente.NOMS[o['ch']]}, chambre {o['n']}, du {fr(o['du'])} au {fr(o['au'])}, {o['adultes'] + o['enfants']} personne(s)\nPayé : {o['a_payer']:.2f} € par carte (Qonto MASEHO)"
+    qui = f"{o['prenom']} {o['nom']}, {o['tel']}, {o['mail']}\n{vente.NOMS[o['ch']]}, chambre {o['n']}{O.pour_personnel(o)}, du {fr(o['du'])} au {fr(o['au'])}, {o['adultes'] + o['enfants']} personne(s)\nPayé : {o['a_payer']:.2f} € par carte (Qonto MASEHO)"
     if o["etat"] == "a_voir":
         if not o.get("dit_voir"): dire("⚠️ Paiement reçu sur le site : À VOIR TOUT DE SUITE", f"Un client a payé mais sa réservation n'est pas sûre : {o.get('pourquoi')}.\n\n{qui}\n\nAppelez-le. Rien n'a été créé dans Amenitiz."); changer(i, dit_voir=True)
         return
@@ -244,7 +246,7 @@ def nettoyer():
         l = commandes(); t = time.time(); lim = (date.today() - timedelta(days=60)).isoformat(); ch = False
         for o in l:
             if o["etat"] == "prepare" and t - o["t"] > 300: o["etat"] = "ratee"; ch = True
-            if o.get("tel") and ((o["etat"] in ("expiree", "ratee") and t - o["t"] > 2 * 86400) or o["au"] < lim): o.update(prenom="", nom="", tel="", mail="", url=""); ch = True
+            if o.get("tel") and ((o["etat"] in ("expiree", "ratee") and t - o["t"] > 2 * 86400) or o["au"] < lim): o.update(prenom="", nom="", tel="", mail="", url="", societe="", adresse="", siret=""); ch = True
         if ch: _poser("commandes.json", l)
 def tour(r):
     err = ""
@@ -272,13 +274,19 @@ def manques():
     return m
 def vue():
     g = reglage(); mots = {"prepare": "en préparation", "attente": "attend le paiement", "payee": "PAYÉE", "expiree": "pas payée, chambre rendue", "ratee": "pas de lien de paiement", "a_voir": "PAYÉE, à voir tout de suite"}
-    return {"ouvert": bool(g.get("ouvert")), "lien": f"{SITE}/essai-prive/{g['cle']}", "manques": manques(), "mediateur": g.get("mediateur", ""),
+    return {"ouvert": bool(g.get("ouvert")), "lien": f"{SITE}/essai-prive/{g['cle']}", "manques": manques(), "mediateur": g.get("mediateur", ""), "resto_ferme": sorted(x for x in g.get("resto_ferme") or [] if x >= date.today().isoformat()),
             "liste": [{"n": o["n"], "nom": f"{o.get('prenom', '')} {o.get('nom', '')}".strip(), "du": o["du"], "au": o["au"], "total": o["a_payer"], "prive": o["mode"] == "prive",
                        "etat": mots[o["etat"]] + ("" if o["etat"] != "payee" else (", dans Amenitiz" if o.get("cree_le") else ", pas encore dans Amenitiz") + (f", facture {o.get('facture_no')}" if o.get("facture") else ", facture pas encore faite"))} for o in reversed(commandes()[-15:])]}
 def action(d):
     with V:
         g = reglage()
         if d["quoi"] == "mediateur": g["mediateur"] = " ".join(str(d.get("texte") or "").split())[:200]; _poser("directe.json", g); return "Médiateur enregistré dans les conditions de vente"
+        if d["quoi"] == "resto":   # soir ou le restaurant est ferme : pas de soiree etape vendue
+            try: j = date.fromisoformat(str(d.get("jour"))).isoformat()
+            except ValueError: raise vente.Refus("Choisissez une date")
+            s = {x for x in g.get("resto_ferme") or [] if x >= date.today().isoformat()}; s ^= {j}; g["resto_ferme"] = sorted(s); _poser("directe.json", g)
+            deja = sum(bool(o.get("etape")) and o["etat"] in ("payee", "attente", "prepare") and o["du"] <= j < o["au"] for o in commandes())
+            return ("Restaurant fermé ce soir-là : plus de soirée étape en ligne" + (f". ATTENTION : {deja} soirée étape déjà réservée, appelez le client" if deja else "")) if j in s else "Restaurant de nouveau ouvert ce soir-là"
         if d.get("ouvert") and manques(): raise vente.Refus("Pas possible maintenant : " + " et ".join(manques()))
         g["ouvert"] = bool(d.get("ouvert")); g["ouvert_le"] = time.strftime("%d/%m/%Y %H:%M"); _poser("directe.json", g)
         return "La vente est OUVERTE : les clients paient pour de vrai" if g["ouvert"] else "La vente est fermée"
@@ -303,7 +311,7 @@ def page(jeton, r):
         o = next(x for x in commandes() if x["id"] == o["id"])
     l, e = o["l"], S.e; t = M[l]; s = o["etat"]; a = D.euros(o["a_payer"], l); nb = (date.fromisoformat(o["au"]) - date.fromisoformat(o["du"])).days
     quand = D.T[l]["a"].format(a=D.jour_txt(date.fromisoformat(o["du"]), l), b=D.jour_txt(date.fromisoformat(o["au"]), l)); quand = quand[0].upper() + quand[1:] + f", {nb} {D.T[l]['nuits' if nb > 1 else 'nuit']}"
-    recap = f'<div class="recap"><h2>{e(vente.NOMS_SITE[l][o["ch"]])}</h2><p>{e(quand)}</p><p class="gros">{e(D.T[l]["tot"])} : {a}</p></div>'; tel = f'<a class="bt" href="tel:{S.TEL_LIEN}">{e(t["appel"])}</a>'; suite = False
+    recap = f'<div class="recap"><h2>{e(O.nom(l, o["ch"], o.get("etape")))}</h2><p>{e(quand)}</p>{"".join(f"<p>{e(a)} : {e(b)}</p>" for a, b in O.resume(o, l, D.euros))}<p class="gros">{e(D.T[l]["tot"])} : {a}</p></div>'; tel = f'<a class="bt" href="tel:{S.TEL_LIEN}">{e(t["appel"])}</a>'; suite = False
     if s == "attente" and o.get("cours"): suite = True; corps = f'<h1>{e(t["cours"])}</h1><p class="alerte ok" role="status">{e(t["cours2"])}</p>{recap}'
     elif s in BLOQUE:
         suite = True; fin = time.strftime("%H:%M", time.localtime(o["t"] + DELAI))
@@ -341,21 +349,21 @@ def cgv(l):
     med = reglage().get("mediateur") or ""
     if l == "es": return [
         ("Vendedor", "SASU MASEHO, SIRET 941 974 222 00015, TVA FR47941974222, 444 route de Laborde, 81170 Cordes-sur-Ciel, Francia, para el Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers. Teléfono: +33 6 60 89 84 17."),
-        ("Precio", "El precio se muestra en euros, con IVA y tasa turística incluidos. El desayuno y las comidas no están incluidos, salvo que se indique."), ("Pago", "El total se paga con tarjeta al reservar, en la página segura de Qonto. El hotel no ve ni guarda los datos de la tarjeta. La reserva queda confirmada cuando se recibe el pago."),
+        ("Precio", "El precio se muestra en euros, con IVA y tasa turística incluidos. El desayuno y las comidas no están incluidos, salvo que se indique."), ("Desayunos, mascotas y media pensión", "Los desayunos, el suplemento por mascota y la media pensión elegidos al reservar se pagan con la habitación y no se reembolsan si no se consumen. Las mascotas se admiten en la habitación, no en el restaurante ni en el desayuno; los perros guía y de asistencia se admiten gratis en todas partes. La media pensión incluye la cena (tres platos sin bebida, o dos platos y una bebida), la noche y el desayuno. La cena se sirve desde las 19:00, último pedido a las 21:00. El Chateaubriand de 360 g tiene un suplemento de 7 €."), ("Pago", "El total se paga con tarjeta al reservar, en la página segura de Qonto. El hotel no ve ni guarda los datos de la tarjeta. La reserva queda confirmada cuando se recibe el pago."),
         ("Sin cancelación ni reembolso", "La reserva no se puede cancelar, modificar ni reembolsar, tampoco si no se presenta, llega tarde o se marcha antes. Según el artículo L221-28 12° del Código de Consumo francés, no existe derecho de desistimiento para un alojamiento en fechas determinadas."),
         ("Si el hotel no puede alojarle", "Si la habitación no está disponible por causa del hotel, le proponemos una solución equivalente o le devolvemos todo lo pagado. Se mantienen sus derechos legales, también en caso de fuerza mayor."),
         ("Llegada y salida", "Habitación disponible a partir de las 14:00, salida antes de las 12:00. El código de entrada se envía por SMS al número indicado."), ("Datos personales", "Se usan para la reserva, la factura y el código. Puede pedir verlos, corregirlos o borrarlos llamando al hotel."),
         ("Reclamaciones", "Llame primero al hotel. Se aplica la ley francesa." + (f" Si no hay acuerdo, puede acudir gratis al mediador de consumo: {med}." if med else ""))]
     if l == "en": return [
         ("Seller", "SASU MASEHO, SIRET 941 974 222 00015, TVA FR47941974222, 444 route de Laborde, 81170 Cordes-sur-Ciel, France, for Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers. Phone: +33 6 60 89 84 17."),
-        ("Price", "Prices are in euros and include VAT and tourist tax. Breakfast and meals are not included unless stated."), ("Payment", "The full amount is paid by card when booking, on Qonto's secure page. The hotel never sees or keeps your card details. The booking is confirmed once payment is received."),
+        ("Price", "Prices are in euros and include VAT and tourist tax. Breakfast and meals are not included unless stated."), ("Breakfasts, pets and half board", "Breakfasts, the pet supplement and half board chosen when booking are paid with the room and are not refunded if not used. Pets are welcome in the room, not in the restaurant or at breakfast; guide and assistance dogs are welcome everywhere free of charge. Half board includes dinner (three courses without drink, or two courses and a drink), the night and breakfast. Dinner is served from 7 pm, last orders 9 pm. The 360 g Chateaubriand costs €7 extra."), ("Payment", "The full amount is paid by card when booking, on Qonto's secure page. The hotel never sees or keeps your card details. The booking is confirmed once payment is received."),
         ("No cancellation, no refund", "The booking cannot be cancelled, changed or refunded, including if you don't show up, arrive late or leave early. Under article L221-28 12° of the French Consumer Code, there is no right of withdrawal for accommodation on set dates."),
         ("If the hotel cannot host you", "If the room is unavailable because of the hotel, we offer an equivalent solution or refund everything you paid. Your legal rights still apply, including in cases of force majeure."),
         ("Arrival and departure", "Room available from 2 pm, departure before 12 noon. The entry code is texted to the number you give."), ("Personal data", "Used for the booking, the invoice and the code. You can ask to see, correct or delete it by calling the hotel."),
         ("Complaints", "Please call the hotel first. French law applies." + (f" If we cannot agree, you can use the consumer mediator free of charge: {med}." if med else ""))]
     return [
         ("Vendeur", "SASU MASEHO, SIRET 941 974 222 00015, TVA FR47941974222, 444 route de Laborde, 81170 Cordes-sur-Ciel, pour l'Hôtel La Rocade, 18 impasse Lavoisier, 09100 Pamiers. Téléphone : 06 60 89 84 17."),
-        ("Prix", "Le prix est en euros, TVA et taxe de séjour comprises. Le petit-déjeuner et les repas ne sont pas compris, sauf si c'est écrit."), ("Paiement", "Le total est payé par carte au moment de la réservation, sur la page sécurisée de Qonto. L'hôtel ne voit pas et ne garde pas votre carte. La réservation est confirmée quand le paiement est reçu."),
+        ("Prix", "Le prix est en euros, TVA et taxe de séjour comprises. Le petit-déjeuner et les repas ne sont pas compris, sauf si c'est écrit."), ("Petits-déjeuners, animaux et soirée étape", "Les petits-déjeuners, le supplément animal et la soirée étape choisis à la réservation sont payés avec la chambre et ne sont pas remboursés s'ils ne sont pas consommés. Les animaux sont acceptés dans la chambre, pas au restaurant ni au petit-déjeuner ; les chiens guides et d'assistance sont acceptés partout gratuitement. La soirée étape comprend le dîner (trois plats sans boisson, ou deux plats et une boisson), la nuit et le petit-déjeuner. Le dîner est servi à partir de 19 h, dernière commande à 21 h. Le Chateaubriand de 360 g est à 7 € de plus."), ("Paiement", "Le total est payé par carte au moment de la réservation, sur la page sécurisée de Qonto. L'hôtel ne voit pas et ne garde pas votre carte. La réservation est confirmée quand le paiement est reçu."),
         ("Ni annulation, ni remboursement", "La réservation ne peut pas être annulée, modifiée ni remboursée, même si vous ne venez pas, arrivez en retard ou partez plus tôt. Selon l'article L221-28 12° du Code de la consommation, il n'y a pas de droit de rétractation pour un hébergement à des dates fixées."),
         ("Si l'hôtel ne peut pas vous recevoir", "Si la chambre n'est pas disponible à cause de l'hôtel, nous vous proposons une solution équivalente ou nous vous remboursons tout ce que vous avez payé. Vos droits prévus par la loi restent valables, aussi en cas de force majeure."),
         ("Arrivée et départ", "Chambre disponible à partir de 14 h, départ avant 12 h. Le code d'entrée est envoyé par SMS au numéro donné."), ("Vos données", "Elles servent à la réservation, à la facture et au code. Vous pouvez demander à les voir, les corriger ou les effacer en appelant l'hôtel."),
